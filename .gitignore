@@ -1,0 +1,21 @@
+# .NET and Visual Studio
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+TestResults/
+
+# Go test binaries and coverage
+*.test
+coverage.out
+
+# TypeScript and Node.js
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Windows
+Thumbs.db
+Desktop.ini
