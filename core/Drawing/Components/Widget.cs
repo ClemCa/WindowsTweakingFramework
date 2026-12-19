@@ -1,0 +1,238 @@
+namespace WindowsTaskbarFramework.Core.Drawing.Components;
+
+/// <summary>
+/// Host-side state for one taskbar item. Schedule Render on Invalidated, and on resize.
+/// All operations, including signal writes, belong on the owning screen's thread.
+/// </summary>
+public sealed partial class Widget : IDisposable
+{
+    private readonly UiNode root;
+    private readonly Func<string, float, Size> measureText;
+    private readonly Dictionary<UiNode, State> nodes = [];
+    private readonly List<(PixelRect Bounds, Action Click)> buttons = [];
+    private DrawChain? itemChain;
+    private bool rendering, notifying, disposed;
+    private int frame;
+
+    public Widget(Func<WidgetLayout, UiNode> build, Func<string, float, Size> measureText)
+        : this(new WidgetLayout(), layout => build((WidgetLayout)layout), measureText) { }
+
+    public static Widget ForIcon(Func<Layout, UiNode> build, Func<string, float, Size> measureText) =>
+        new(new Layout(), build, measureText);
+
+    private Widget(Layout layout, Func<Layout, UiNode> build, Func<string, float, Size> measureText)
+    {
+        root = UI.Box(build);
+        nodes.Add(root, new State(root, Invalidate, layout));
+        this.measureText = measureText;
+    }
+
+    public WidgetSizeRequest RequestedSize { get; private set; }
+    /// <summary>Queue a container layout pass after this render. Do not render recursively.</summary>
+    public event Action<WidgetSizeRequest>? SizeRequested;
+
+    public bool NeedsRender { get; private set; } = true;
+    public event Action? Invalidated;
+
+    private void Invalidate()
+    {
+        if (rendering || NeedsRender || disposed) return;
+        NeedsRender = true;
+        Invalidated?.Invoke();
+    }
+
+    public IReadOnlyList<DrawBatch> Render(Interface.IItem item) =>
+        Render(item.Chain, item.Region.Bar.Orientation);
+
+    public IReadOnlyList<DrawBatch> Render(DrawChain allocation,
+        Orientation orientation = Orientation.Horizontal)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (rendering || notifying) throw new InvalidOperationException("Recursive rendering is unsupported.");
+        ArgumentNullException.ThrowIfNull(allocation);
+        if (allocation.Monitor.Worker is { } worker && !worker.CheckAccess())
+            throw new InvalidOperationException("Render on the owning screen thread.");
+        itemChain = allocation;
+        rendering = true;
+        frame++;
+        buttons.Clear();
+        List<DrawBatch> output = [];
+        WidgetSizeRequest request = default;
+        try
+        {
+            var state = Measure(root, allocation.GetSize())!;
+            Arrange(state, allocation, orientation, output);
+            if (state.Layout is WidgetLayout layout)
+            {
+                var (width, height) = state.Read(layout.ReadRequests);
+                request = new(width?.ToSize(width == UI.Auto ? state.Intrinsic(false) : 0),
+                              height?.ToSize(height == UI.Auto ? state.Intrinsic(true) : 0));
+            }
+            foreach (var (node, stale) in nodes.Where(pair => pair.Value.Frame != frame).ToArray())
+            {
+                stale.Dispose();
+                nodes.Remove(node);
+            }
+            NeedsRender = false;
+        }
+        finally { rendering = false; }
+
+        if (request != RequestedSize)
+        {
+            RequestedSize = request;
+            notifying = true;
+            try { SizeRequested?.Invoke(request); }
+            finally { notifying = false; }
+        }
+        return output;
+    }
+
+    /// <summary>Hit-test an item-local point against screen-relative button clips.</summary>
+    public bool Click(Point point)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (itemChain == null) return false;
+        var local = itemChain.Resolve(point);
+        var pixel = new PixelPoint(itemChain.Bounds.X + local.X, itemChain.Bounds.Y + local.Y);
+        for (int i = buttons.Count - 1; i >= 0; i--)
+        {
+            if (!buttons[i].Bounds.Contains(pixel)) continue;
+            buttons[i].Click();
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        foreach (var state in nodes.Values) state.Dispose();
+        nodes.Clear();
+        buttons.Clear();
+        Invalidated = null;
+        SizeRequested = null;
+    }
+
+    private sealed partial class State(UiNode node, Action invalidate, Layout? layout = null) : IDisposable
+    {
+        private readonly Dictionary<Delegate, Binding> bindings = [];
+        internal readonly UiNode Node = node;
+        internal readonly Layout Layout = layout ?? new();
+        internal readonly List<State> Children = [];
+        internal GridLayout? Grid;
+        internal int Frame;
+        internal Length Width, Height;
+        internal PixelSize Desired;
+        internal PixelSize Natural;
+        internal readonly Signal<DrawChain?> Chain = new(null);
+        internal string Content = "";
+        internal float Font;
+
+        // Auto measures content independently of the current allocation. Counting a Fill
+        // child as the full allocation plus its siblings would grow the request every pass.
+        internal float Intrinsic(bool vertical)
+        {
+            var size = (vertical ? Height : Width).ToSize(0);
+            if (size.Unit == SizeUnit.Pixels && (vertical ? Height : Width) != UI.Auto)
+                return size.Value;
+
+            float padding = 2 * Node.Inset;
+            if (Grid != null)
+                return padding + MeasureIntrinsicTracks(this, vertical);
+            if (Node.Kind is Kind.Text or Kind.Icon or Kind.Progress)
+                return padding + (vertical ? Natural.Height : Natural.Width);
+
+            bool stack = vertical ? Node.Kind == Kind.Column : Node.Kind == Kind.Row;
+            float extent = stack ? Math.Max(0, Children.Count - 1) * Node.Spacing : 0;
+            foreach (var child in Children)
+            {
+                float span = child.Intrinsic(vertical);
+                extent = stack ? extent + span : Math.Max(extent, span);
+            }
+            return padding + extent;
+        }
+
+        internal T Read<T>(Func<T> get)
+        {
+            if (!bindings.TryGetValue(get, out var binding))
+                bindings.Add(get, binding = new Binding(invalidate));
+            return binding.Read(get);
+        }
+
+        internal UiNode Build()
+        {
+            // A rebuilt component may no longer request one or both axes.
+            if (Layout is WidgetLayout widget) widget.ClearRequests();
+            return Node.Build!(Layout);
+        }
+
+        public void Dispose()
+        {
+            foreach (var binding in bindings.Values) binding.Dispose();
+        }
+    }
+
+    private static float Resolve(Length length, float available, float natural) =>
+        Math.Min(available, length.ToSize(natural).Resolve(available));
+
+    // Measure content first, then resolve tracks, then arrange children
+    private State? Measure(UiNode node, PixelSize available)
+    {
+        if (!nodes.TryGetValue(node, out var s))
+            nodes.Add(node, s = new State(node, Invalidate));
+        if (s.Frame == frame)
+            throw new InvalidOperationException("Each position needs its own UiNode instance.");
+        s.Frame = frame;
+        s.Children.Clear();
+        var children = node.Children;
+        if (node.Branch is { } branch)
+        {
+            if (s.Read(branch) is not { } child) return null;
+            // Show has no intrinsic size
+            if (node.Inset == 0 && s.Read(node.W) == UI.Auto && s.Read(node.H) == UI.Auto)
+                return Measure(child, available);
+            children = [child];
+        }
+
+        s.Width = s.Read(node.W);
+        s.Height = s.Read(node.H);
+        float padding = node.Inset * 2;
+        var inner = new PixelSize(
+            Math.Max(0, Resolve(s.Width, available.Width, available.Width) - padding),
+            Math.Max(0, Resolve(s.Height, available.Height, available.Height) - padding));
+
+        var natural = node.Kind switch
+        {
+            Kind.Text => MeasureText(s),
+            Kind.Icon => IconSize,
+            Kind.Progress => ProgressBarSize,
+            Kind.Grid => MeasureGrid(s, inner),
+            Kind.Box or Kind.Canvas => inner,
+            _ => MeasureStack(s, children, inner)
+        };
+        s.Natural = natural;
+        s.Desired = new(Resolve(s.Width, available.Width, natural.Width + padding),
+                        Resolve(s.Height, available.Height, natural.Height + padding));
+        return s;
+    }
+
+    private void Arrange(State s, DrawChain chain, Orientation orientation, List<DrawBatch> output)
+    {
+        var node = s.Node;
+        if (node.Kind == Kind.Button) DrawButton(s, chain, output);
+        float p = node.Inset;
+        if (p > 0) chain = chain.Child(new(p, p, Math.Max(0, chain.Bounds.Width - 2 * p),
+            Math.Max(0, chain.Bounds.Height - 2 * p)));
+        if (node.Kind != Kind.Box && (chain.Bounds.Width == 0 || chain.Bounds.Height == 0)) return;
+        switch (node.Kind)
+        {
+            case Kind.Box: ArrangeBox(s, chain, orientation, output); break;
+            case Kind.Grid: ArrangeGrid(s, chain, orientation, output); break;
+            case Kind.Canvas: output.Add(s.DrawCanvas(chain)); break;
+            case Kind.Icon: output.Add(DrawIcon(s, chain)); break;
+            case Kind.Text: output.Add(DrawText(s, chain)); break;
+            case Kind.Progress: output.Add(DrawProgressBar(s, chain)); break;
+            default: ArrangeStack(s, chain, orientation, output); break;
+        }
+    }
+}
