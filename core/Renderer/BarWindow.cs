@@ -121,6 +121,7 @@ public sealed class BarWindow : IDisposable
         if (!Enum.IsDefined(edge)) throw new ArgumentOutOfRangeException(nameof(edge));
         if (!float.IsFinite(thickness) || thickness <= 0) throw new ArgumentOutOfRangeException(nameof(thickness));
         var previous = this.edge;
+        if (previous != edge) tracking = false;
         (this.edge, this.thickness) = (edge, thickness);
         if (!visible) return;
         if (previous != edge) Reflow(previous);
@@ -129,15 +130,15 @@ public sealed class BarWindow : IDisposable
 
     private void Reflow(Edge side)
     {
-        bool hasFixed = false, hasOverlay = false;
+        bool hasFixed = false, hoveredStack = false;
         foreach (var window in screen.Windows)
         {
             if (!window.visible || window.edge != side) continue;
-            if (window.autoHide) hasOverlay = true;
-            else hasFixed = true;
+            if (!window.autoHide) hasFixed = true;
+            hoveredStack |= window.tracking || window.pressed != null;
             window.SchedulePosition();
         }
-        if (!hasOverlay) screen.Revealed.Remove(side);
+        if (!hoveredStack) screen.PinnedDepth.Remove(side);
         if (!hasFixed && screen.Reservations.Remove(side, out var reservation)) reservation.Dispose();
     }
 
@@ -157,7 +158,8 @@ public sealed class BarWindow : IDisposable
     }
 
     private bool explorerRevealed;
-    private bool Collapsed => autoHide && !explorerRevealed && !screen.Revealed.Contains(edge);
+    private int placedDepth;
+    private bool Collapsed => autoHide && !explorerRevealed && !screen.PinnedDepth.ContainsKey(edge);
 
     private void Position(bool motion = false)
     {
@@ -174,6 +176,13 @@ public sealed class BarWindow : IDisposable
         int depth = visible ? (screen.Explorer ??= new(screen)).Depth(info, edge) : 0;
         // Explorer can leave a narrow activation strip visible while hidden.
         explorerRevealed = depth > MathF.Ceiling(2 * scale);
+        // Explorer owns its hover policy. Keep our hit targets in place if it
+        // retreats, but still make room if it opens farther under our stack.
+        if (screen.PinnedDepth.TryGetValue(edge, out int pinned))
+            depth = screen.PinnedDepth[edge] = Math.Max(depth, pinned);
+        else if (Collapsed && slideEdge == edge && (concealed == false || slidingOut))
+            depth = Math.Max(depth, placedDepth);
+        placedDepth = depth;
         if (visible && fixedStack.Total > 0)
         {
             if (!screen.Reservations.TryGetValue(edge, out var reservation))
@@ -351,6 +360,7 @@ public sealed class BarWindow : IDisposable
     {
         Verify();
         visible = shown = false;
+        tracking = false;
         NativeWindow.ShowWindow(Handle, 0);
         ReleaseSurface();
         Reflow(edge);
@@ -486,16 +496,16 @@ public sealed class BarWindow : IDisposable
 
     private void Reveal(bool reveal)
     {
-        if (!(reveal ? screen.Revealed.Add(edge) : screen.Revealed.Remove(edge))) return;
+        if (!(reveal ? screen.PinnedDepth.TryAdd(edge, placedDepth) : screen.PinnedDepth.Remove(edge))) return;
         foreach (var window in screen.Windows)
-            if (window.visible && window.autoHide && window.edge == edge) window.ScheduleMovement();
+            if (window.visible && window.edge == edge) window.ScheduleMovement();
     }
 
     private void Leave()
     {
         var hwnd = NativeWindow.UnderPointer();
         foreach (var window in screen.Windows)
-            if (window.visible && window.autoHide && window.edge == edge && window.Handle == hwnd) return;
+            if (window.visible && window.edge == edge && window.Handle == hwnd) return;
         Reveal(false);
     }
 
@@ -521,7 +531,7 @@ public sealed class BarWindow : IDisposable
                 return 0;
             case 0x0200 when visible: // WM_MOUSEMOVE
                 if (!tracking) tracking = NativeWindow.TrackLeave(hwnd);
-                if (tracking && autoHide) Reveal(true);
+                if (tracking) Reveal(true);
                 QueuePointer(l, message);
                 return 0;
             case 0x02A3: // WM_MOUSELEAVE
@@ -576,7 +586,7 @@ public sealed class BarWindow : IDisposable
         var old = hovered;
         hovered = null;
         Dispatch(old, static (w, _) => w.PointerLeave());
-        if (autoHide && pressed == null) Leave();
+        if (pressed == null) Leave();
     }
 
     private void RoutePointer(int x, int y, uint message)
@@ -615,7 +625,7 @@ public sealed class BarWindow : IDisposable
             if (message == 0x0202)
             {
                 CancelPress();
-                if (autoHide && next == null) Leave();
+                if (next == null) Leave();
             }
         }
     }

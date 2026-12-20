@@ -16,7 +16,7 @@ public sealed partial class ScreenThread : IAsyncDisposable
     private readonly AutoResetEvent wake = new(false);
     internal readonly List<BarWindow> Windows = [];
     internal readonly Dictionary<Edge, AppBar> Reservations = [];
-    internal readonly HashSet<Edge> Revealed = [];
+    internal readonly Dictionary<Edge, int> PinnedDepth = [];
     internal ExplorerEdge? Explorer;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, (IPlugin Plugin, PluginContext Context)> plugins = [];

@@ -66,8 +66,11 @@ While the Explorer guard is active, bars inherit the preference from before supp
 When Explorer auto-hides, its taskbar and the bars on the same monitor and edge
 form a stack. Explorer's window movement reveals the overlays and moves the stack
 inward by the visible portion of the native taskbar. Fixed bars keep their original
-desktop reservation during the slide. As Explorer retreats, overlays collapse
-unless the pointer is still on one of them. The host listens for window events;
+desktop reservation during the slide. Hovering any framework bar, including a
+fixed bar, keeps the entire stack on that monitor edge open and in place.
+Explorer may retract independently, leaving a temporary gap where its taskbar
+was. Moving between framework bars keeps the stack pinned. Leaving the stack
+resumes following Explorer. The host listens for window events;
 it does not poll Explorer while idle.
 
 Fixed bars share one [appbar reservation](https://learn.microsoft.com/windows/win32/shell/application-desktop-toolbars)
