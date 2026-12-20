@@ -1,0 +1,80 @@
+using System.Buffers;
+using Vortice.Direct2D1;
+using Vortice.DXGI;
+using Vortice.WIC;
+using WindowsTaskbarFramework.Core.Drawing;
+
+namespace WindowsTaskbarFramework.Core.Renderer;
+
+public sealed partial class BarRenderer
+{
+    private readonly FrameCache<DrawCommand, ID2D1Bitmap1> images = new();
+    private IWICImagingFactory? imaging;
+
+    private void DrawImage(DrawCommand command, PixelRect bounds)
+    {
+        if (bounds.Width <= 0 || bounds.Height <= 0) return;
+        var bitmap = images.Find(command);
+        if (bitmap == null)
+        {
+            if (command is DrawIcon icon)
+            {
+                if (!File.Exists(icon.Source)) return;
+                imaging ??= Own(new IWICImagingFactory());
+                using var decoder = imaging.CreateDecoderFromFileName(icon.Source);
+                using var frame = decoder.GetFrame(0);
+                using var converter = imaging.CreateFormatConverter();
+                converter.Initialize(frame, PixelFormat.Format32bppRGBA).CheckError();
+                bitmap = Upload(converter.Size.Width, converter.Size.Height, icon.Tint, converter, default);
+            }
+            else
+            {
+                var pixels = (DrawPixels)command;
+                if (pixels.Width == 0 || pixels.Height == 0) return;
+                bitmap = Upload(pixels.Width, pixels.Height, Colors.White, null, pixels.Pixels.Span);
+            }
+            images.Add(command, bitmap);
+        }
+        var (x, y, width, height) = bounds;
+        context.DrawBitmap(bitmap, new Vortice.RawRectF(x, y, x + width, y + height), 1,
+            command is DrawPixels ? InterpolationMode.NearestNeighbor : InterpolationMode.Linear, null, null);
+    }
+
+    private ID2D1Bitmap1 Upload(int width, int height, Color tint, IWICBitmapSource? source,
+        ReadOnlySpan<Color> pixels)
+    {
+        int count = checked(width * height);
+        uint pitch = checked((uint)width * 4);
+        if (source == null && pixels.Length != count) throw new ArgumentException("Invalid RGBA dimensions.");
+        var buffer = ArrayPool<Color>.Shared.Rent(count);
+        try
+        {
+            var data = buffer.AsSpan(0, count);
+            if (source != null) source.CopyPixels(pitch, data);
+            else pixels.CopyTo(data);
+            for (int i = 0; i < count; i++)
+            {
+                var c = data[i];
+                byte a = (byte)((c.A * tint.A + 127) / 255);
+                data[i] = new(Multiply(c.R, tint.R, a), Multiply(c.G, tint.G, a), Multiply(c.B, tint.B, a), a);
+            }
+            var properties = new BitmapProperties1(new Vortice.DCommon.PixelFormat(
+                Format.R8G8B8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied), 96, 96);
+            var bitmap = context.CreateBitmap(new(width, height), properties);
+            try
+            {
+                bitmap.CopyFromMemory<Color>(data, pitch).CheckError();
+                return bitmap;
+            }
+            catch
+            {
+                bitmap.Dispose();
+                throw;
+            }
+        }
+        finally { ArrayPool<Color>.Shared.Return(buffer); }
+    }
+
+    private static byte Multiply(byte channel, byte tint, byte alpha) =>
+        (byte)((channel * tint * alpha + 32512) / 65025);
+}

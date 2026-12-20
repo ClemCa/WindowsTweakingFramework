@@ -4,4 +4,14 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />
+    <PackageReference Include="Vortice.Direct3D11" Version="3.9.0" />
+    <PackageReference Include="Vortice.DirectComposition" Version="3.9.0" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <ProjectReference Include="../TaskbarGuard/TaskbarGuard.csproj" ReferenceOutputAssembly="false" />
+    <None Include="../TaskbarGuard/bin/$(Configuration)/net10.0/TaskbarGuard.dll;../TaskbarGuard/bin/$(Configuration)/net10.0/TaskbarGuard.runtimeconfig.json;../TaskbarGuard/bin/$(Configuration)/net10.0/TaskbarGuard.deps.json"
+          Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

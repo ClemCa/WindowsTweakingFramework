@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using WindowsTaskbarFramework.Core.Drawing;
+using WindowsTaskbarFramework.Core.Interface;
 
 namespace WindowsTaskbarFramework.Core;
 
@@ -22,6 +23,14 @@ public sealed class PluginContext
     public PluginData Shared { get; }
     public CancellationToken Stopping { get; }
 
+    /// <summary>Join or create a screen-local menu. Entries are evaluated when it opens.</summary>
+    public IStartMenu CreateStartMenu(Func<IReadOnlyList<LauncherEntry>> entries,
+        string id = IStartMenu.DefaultId, int order = 0)
+    {
+        Stopping.ThrowIfCancellationRequested();
+        return screen.AddStartMenu(this, id, order, entries);
+    }
+
     /// <summary>Compute off the screen thread, then apply the result to local signals.</summary>
     public async Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply)
     {
@@ -41,7 +50,11 @@ public sealed class PluginContext
     internal void Stop()
     {
         try { lifetime.Cancel(); }
-        finally { lifetime.Dispose(); }
+        finally
+        {
+            screen.RemoveStartMenus(this);
+            lifetime.Dispose();
+        }
     }
 }
 

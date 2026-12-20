@@ -1,0 +1,381 @@
+using WindowsTaskbarFramework.Core.Drawing;
+using WindowsTaskbarFramework.Core.Drawing.Components;
+using WindowsTaskbarFramework.Core.Interface;
+
+namespace WindowsTaskbarFramework.Core.Renderer;
+
+/// <summary>
+/// One non-activating overlay on a screen thread. Coordinates passed to the constructor
+/// are any physical desktop point inside the desired monitor. Widgets remain caller-owned.
+/// </summary>
+public sealed class BarWindow : IDisposable
+{
+    private readonly ScreenThread screen;
+    private readonly NativeWindow.Procedure callback;
+    private readonly List<(Widget Widget, Func<DrawChain, DrawChain?> Allocate)> items = [];
+    private readonly List<(Widget Widget, PixelRect Bounds)> hits = [];
+    private readonly List<DrawBatch> batches = [];
+    private readonly Action draw;
+    private BarRenderer? renderer;
+    private DrawChain bar = null!;
+    private Edge edge;
+    private float thickness;
+    private int order;
+    private bool visible, shown, pending, reposition, autoHide, tracking;
+
+    public nint Handle { get; private set; }
+    public event Action<Exception>? Failed;
+    public Exception? LastError { get; private set; }
+
+    public BarWindow(ScreenThread screen, int x, int y, Edge edge, float thickness, int order = 0,
+        bool autoHide = false)
+    {
+        this.screen = screen;
+        this.order = order;
+        this.autoHide = autoHide;
+        if (!screen.CheckAccess()) throw new InvalidOperationException("Create windows on the screen thread.");
+        callback = OnMessage;
+        draw = Draw;
+        Handle = NativeWindow.Create(x, y, callback);
+        try
+        {
+            Resize(edge, thickness);
+            Position();
+            screen.Windows.Add(this);
+            screen.MonitorRolesChanged += Invalidate;
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
+    private void Verify()
+    {
+        ObjectDisposedException.ThrowIf(Handle == 0, this);
+        if (!screen.CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
+    }
+
+    /// <summary>Overlay applications on hover, sharing one reveal strip per edge.</summary>
+    public bool AutoHide
+    {
+        get => autoHide;
+        set
+        {
+            Verify();
+            if (autoHide == value) return;
+            autoHide = value;
+            if (visible) Reflow(edge);
+        }
+    }
+
+    /// <summary>Fixed bars first, then auto-hiding bars. Creation order breaks ties within each group.</summary>
+    public int Order
+    {
+        get => order;
+        set
+        {
+            Verify();
+            if (order == value) return;
+            order = value;
+            if (visible) Reflow(edge);
+        }
+    }
+
+    public void Resize(Edge edge, float thickness)
+    {
+        Verify();
+        if (!Enum.IsDefined(edge)) throw new ArgumentOutOfRangeException(nameof(edge));
+        if (!float.IsFinite(thickness) || thickness <= 0) throw new ArgumentOutOfRangeException(nameof(thickness));
+        var previous = this.edge;
+        (this.edge, this.thickness) = (edge, thickness);
+        if (!visible) return;
+        if (previous != edge) Reflow(previous);
+        Reflow(edge);
+    }
+
+    private void Reflow(Edge side)
+    {
+        bool hasFixed = false, hasOverlay = false;
+        foreach (var window in screen.Windows)
+        {
+            if (!window.visible || window.edge != side) continue;
+            if (window.autoHide) hasOverlay = true;
+            else hasFixed = true;
+            window.SchedulePosition();
+        }
+        if (!hasOverlay) screen.Revealed.Remove(side);
+        if (!hasFixed && screen.Reservations.Remove(side, out var reservation)) reservation.Dispose();
+    }
+
+    private (int Offset, int Size, int Total) Stack(float scale, bool overlay)
+    {
+        float logical = 0;
+        int total = 0, offset = 0, size = 0;
+        foreach (var window in screen.Windows.Where(w => w.visible && w.edge == edge && w.autoHide == overlay)
+                     .OrderBy(w => w.order))
+        {
+            logical += window.thickness;
+            int end = Math.Max(total + 1, checked((int)MathF.Round(logical * scale)));
+            if (window == this) (offset, size) = (total, end - total);
+            total = end;
+        }
+        return (offset, size, total);
+    }
+
+    private bool Collapsed => autoHide && !screen.Revealed.Contains(edge);
+
+    private void Position()
+    {
+        reposition = false;
+        var (info, scale) = NativeWindow.Monitor(Handle);
+        var root = Engine.Instance.SetScreen(screen.Monitor.Id, (info.Right - info.Left) / scale,
+            (info.Bottom - info.Top) / scale, scale);
+        var fixedStack = Stack(scale, false);
+        if (visible && fixedStack.Total > 0)
+        {
+            if (!screen.Reservations.TryGetValue(edge, out var reservation))
+            {
+                var side = edge;
+                var owner = screen;
+                reservation = new(side, info, () => owner.PostWindowAction(() =>
+                {
+                    foreach (var window in owner.Windows)
+                        if (window.visible && window.edge == side) window.SchedulePosition();
+                }));
+                screen.Reservations.Add(side, reservation);
+            }
+            var reserved = reservation.Arrange(info, fixedStack.Total);
+            if (!autoHide) info = reserved;
+            else
+            {
+                // The work-area broadcast can arrive after this frame.
+                switch (edge)
+                {
+                    case Edge.Left: info.WorkLeft = reserved.WorkRight; break;
+                    case Edge.Top: info.WorkTop = reserved.WorkBottom; break;
+                    case Edge.Right: info.WorkRight = reserved.WorkLeft; break;
+                    case Edge.Bottom: info.WorkBottom = reserved.WorkTop; break;
+                }
+            }
+        }
+        var area = root.Child(new Rect((info.WorkLeft - info.Left) / scale, (info.WorkTop - info.Top) / scale,
+            (info.WorkRight - info.WorkLeft) / scale, (info.WorkBottom - info.WorkTop) / scale));
+        var stack = autoHide ? Stack(scale, true) : fixedStack;
+        var next = Engine.CreateBarChain(area, edge, !visible ? thickness : Collapsed ? 1 / scale : stack.Size / scale,
+            Collapsed ? 0 : stack.Offset / scale);
+        var b = next.Bounds;
+        if (Collapsed || bar == null || bar.Scale != scale || bar.GetSize() != next.GetSize()) ReleaseSurface();
+        bar = next;
+        NativeWindow.Place(Handle, info.Left + (int)MathF.Round(b.X * scale), info.Top + (int)MathF.Round(b.Y * scale),
+            (int)MathF.Round(b.Width * scale), (int)MathF.Round(b.Height * scale));
+    }
+
+    /// <summary>Stable measurement callback across surface recreation.</summary>
+    public Size MeasureText(string text, float size)
+    {
+        Verify();
+        return (renderer ??= new(Handle, bar)).MeasureText(text, size);
+    }
+
+    /// <summary>Allocate an item relative to the bar each frame. Return null to hide it.</summary>
+    public void Add(Widget widget, Func<DrawChain, DrawChain?> allocate)
+    {
+        Verify();
+        ArgumentNullException.ThrowIfNull(widget);
+        ArgumentNullException.ThrowIfNull(allocate);
+        if (items.Any(item => item.Widget == widget)) throw new InvalidOperationException("Widget already attached.");
+        items.Add((widget, allocate));
+        widget.Invalidated += Invalidate;
+        Invalidate();
+    }
+
+    public void Remove(Widget widget)
+    {
+        Verify();
+        if (items.RemoveAll(item => item.Widget == widget) == 0) return;
+        hits.RemoveAll(item => item.Widget == widget);
+        widget.Invalidated -= Invalidate;
+        Invalidate();
+    }
+
+    /// <summary>Ask Windows to open its own Start menu. Windows chooses its placement.</summary>
+    public void ShowNativeStartMenu()
+    {
+        Verify();
+        if (shown) NativeWindow.DefWindowProcW(Handle, 0x0112, 0xF130, 0); // WM_SYSCOMMAND, SC_TASKLIST
+    }
+
+    /// <summary>Open a launcher at the inner edge of the bar, aligned to the last rendered item.</summary>
+    public void ShowStartMenu(Widget button, string id = IStartMenu.DefaultId)
+    {
+        Verify();
+        var index = hits.FindIndex(hit => hit.Widget == button);
+        if (index < 0 || !shown) return;
+        var bounds = hits[index].Bounds;
+        NativeMenu.Open(Handle, edge, (int)MathF.Round((bounds.X - bar.Bounds.X) * bar.Scale),
+            (int)MathF.Round((bounds.Y - bar.Bounds.Y) * bar.Scale), screen.GetStartMenuEntries(id));
+    }
+
+    public void Show()
+    {
+        Verify();
+        if (visible) { Invalidate(); return; }
+        visible = true;
+        Reflow(edge);
+    }
+
+    public void Hide()
+    {
+        Verify();
+        visible = shown = false;
+        NativeWindow.ShowWindow(Handle, 0);
+        ReleaseSurface();
+        Reflow(edge);
+    }
+
+    private void ReleaseSurface()
+    {
+        hits.Clear();
+        renderer?.Dispose();
+        renderer = null;
+    }
+
+    public void Invalidate()
+    {
+        Verify();
+        if (!visible || pending || (Collapsed && !reposition)) return;
+        pending = true;
+        screen.PostWindowAction(draw);
+    }
+
+    private void Draw()
+    {
+        pending = false;
+        if (Handle == 0 || !visible) return;
+        try
+        {
+            if (reposition) Position();
+            try { if (!Collapsed) Present(); }
+            catch (Exception e) when ((uint)e.HResult is 0x8899000C or 0x887A0005 or 0x887A0006 or 0x887A0007)
+            {
+                // D2DERR_RECREATE_TARGET or DXGI device removed, hung or reset. Retry once.
+                ReleaseSurface();
+                Present();
+            }
+            LastError = null;
+            if (!shown)
+            {
+                NativeWindow.ShowWindow(Handle, 4); // SW_SHOWNOACTIVATE
+                // The first present already covered the update region created by ShowWindow.
+                NativeWindow.ValidateRect(Handle, 0);
+                shown = true;
+            }
+        }
+        catch (Exception error)
+        {
+            LastError = error;
+            Failed?.Invoke(error);
+        }
+        finally { batches.Clear(); }
+    }
+
+    private void Present()
+    {
+        renderer ??= new(Handle, bar);
+        hits.Clear();
+        batches.Clear();
+        var orientation = edge is Edge.Top or Edge.Bottom ? Orientation.Horizontal : Orientation.Vertical;
+        foreach (var (widget, allocate) in items)
+        {
+            if (allocate(bar) is not { } item) continue;
+            if (item.Monitor != screen.Monitor) throw new InvalidOperationException("Widget belongs to another screen.");
+            batches.AddRange(widget.Render(item, orientation));
+            hits.Add((widget, item.Bounds));
+        }
+        renderer.Render(bar, batches);
+    }
+
+    private void SchedulePosition()
+    {
+        reposition = true;
+        Invalidate();
+    }
+
+    private void Reveal(bool reveal)
+    {
+        if (!(reveal ? screen.Revealed.Add(edge) : screen.Revealed.Remove(edge))) return;
+        foreach (var window in screen.Windows)
+            if (window.visible && window.autoHide && window.edge == edge) window.SchedulePosition();
+    }
+
+    private void Leave()
+    {
+        var hwnd = NativeWindow.UnderPointer();
+        foreach (var window in screen.Windows)
+            if (window.visible && window.autoHide && window.edge == edge && window.Handle == hwnd) return;
+        Reveal(false);
+    }
+
+    private nint OnMessage(nint hwnd, uint message, nuint w, nint l, nuint id, nuint data)
+    {
+        switch (message)
+        {
+            case 0x000F: // WM_PAINT
+                NativeWindow.ValidateRect(hwnd, 0);
+                Invalidate();
+                return 0;
+            case 0x0014: return 1; // WM_ERASEBKGND
+            case 0x0010: // WM_CLOSE
+                screen.PostWindowAction(Dispose);
+                return 0;
+            case 0x001A when w == 0x002F: // WM_SETTINGCHANGE, SPI_SETWORKAREA
+            case 0x007E: // WM_DISPLAYCHANGE
+            case 0x02E0: // WM_DPICHANGED
+                SchedulePosition();
+                return 0;
+            case 0x0200 when visible && autoHide: // WM_MOUSEMOVE
+                if (!tracking) tracking = NativeWindow.TrackLeave(hwnd);
+                if (tracking) Reveal(true);
+                return 0;
+            case 0x02A3: // WM_MOUSELEAVE
+                tracking = false;
+                screen.PostWindowAction(Leave);
+                return 0;
+            case 0x0202: // WM_LBUTTONUP
+                QueueClick(l);
+                return 0;
+        }
+        return NativeWindow.DefSubclassProc(hwnd, message, w, l);
+    }
+
+    private void QueueClick(nint point) =>
+        screen.PostWindowAction(() => Click((short)point, (short)(point >> 16)));
+
+    private void Click(int x, int y)
+    {
+        var point = new PixelPoint(bar.Bounds.X + x / bar.Scale, bar.Bounds.Y + y / bar.Scale);
+        for (int i = hits.Count - 1; i >= 0; i--)
+        {
+            var (widget, bounds) = hits[i];
+            if (bounds.Contains(point) && widget.Click(new(point.X - bounds.X, point.Y - bounds.Y))) break;
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Handle == 0) return;
+        Verify();
+        var wasVisible = visible;
+        visible = false;
+        screen.MonitorRolesChanged -= Invalidate;
+        foreach (var item in items) item.Widget.Invalidated -= Invalidate;
+        items.Clear();
+        ReleaseSurface();
+        NativeWindow.DestroyWindow(Handle);
+        Handle = 0;
+        screen.Windows.Remove(this);
+        if (wasVisible) Reflow(edge);
+    }
+}

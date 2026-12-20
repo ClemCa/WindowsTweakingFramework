@@ -5,7 +5,7 @@ namespace WindowsTaskbarFramework.Core.Interface;
 public enum Edge { Top, Right, Bottom, Left }
 
 /// <summary>
-/// Bars on the same monitor edge stack inward in order, starting at the screen edge.
+/// Fixed bars stack first, followed by auto-hiding bars. Order applies within each group.
 /// Thickness is in device-independent pixels, perpendicular to the edge.
 /// </summary>
 public interface IBar : IRegistration
@@ -13,6 +13,7 @@ public interface IBar : IRegistration
     string MonitorId { get; set; }
     Edge Edge { get; set; }
     float Thickness { get; set; }
+    bool AutoHide { get; set; }
     Orientation Orientation { get; }
 
     IReadOnlyList<IRegion> Regions { get; }

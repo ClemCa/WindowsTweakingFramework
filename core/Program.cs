@@ -40,10 +40,12 @@ public class Engine
     public ScreenThread StartScreenThread(string monitorId) => new(GetScreen(monitorId).Monitor);
 
     /// <summary>Offset is the total thickness of preceding bars on this edge, in logical pixels.</summary>
-    public DrawChain CreateBarChain(string monitorId, Edge edge, float thickness, float offset = 0)
+    public DrawChain CreateBarChain(string monitorId, Edge edge, float thickness, float offset = 0) =>
+        CreateBarChain(GetScreen(monitorId), edge, thickness, offset);
+
+    internal static DrawChain CreateBarChain(DrawChain screen, Edge edge, float thickness, float offset)
     {
         if (!float.IsFinite(offset) || offset < 0) throw new ArgumentOutOfRangeException(nameof(offset));
-        var screen = GetScreen(monitorId);
         var (w, h) = screen.GetSize();
         return screen.Child(edge switch
         {
@@ -59,7 +61,8 @@ public class Engine
     // Register built-ins before loading startup plugins, so replacements can unload them by ID.
     public static IReadOnlyList<PluginRegistration> BuiltInPlugins { get; } =
     [
-        new(TaskbarPlugin.PluginId, (desktop, _) => new TaskbarPlugin(desktop), AutoLoad: true)
+        new(TaskbarPlugin.PluginId, (desktop, _) => new TaskbarPlugin(desktop), AutoLoad: true),
+        new(StartMenuPlugin.PluginId, (_, _) => new StartMenuPlugin(), AutoLoad: true)
     ];
 
     private readonly List<IPlugin> _plugins = new List<IPlugin>();

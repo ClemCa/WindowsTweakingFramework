@@ -1,21 +1,25 @@
 using System.Collections.Concurrent;
 using WindowsTaskbarFramework.Core.Drawing;
 using WindowsTaskbarFramework.Core.Interface;
+using WindowsTaskbarFramework.Core.Renderer;
 
 namespace WindowsTaskbarFramework.Core;
 
 /// <summary>
 /// Serial owner of one screen's plugin instances, layout, input and drawing commands.
-/// Queue synchronous callbacks; await them from outside the worker. Native presentation
-/// and the window message pump remain with the host.
+/// Queue synchronous callbacks; await them from outside the worker.
 /// </summary>
-public sealed class ScreenThread : IAsyncDisposable
+public sealed partial class ScreenThread : IAsyncDisposable
 {
-    private readonly BlockingCollection<Action> queue = new();
+    private readonly ConcurrentQueue<Action> queue = new();
+    private readonly AutoResetEvent wake = new(false);
+    internal readonly List<BarWindow> Windows = [];
+    internal readonly Dictionary<Edge, AppBar> Reservations = [];
+    internal readonly HashSet<Edge> Revealed = [];
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, (IPlugin Plugin, PluginContext Context)> plugins = [];
     private readonly Thread thread;
-    private bool closing;
+    private volatile bool closing;
     private MonitorRoles? finalRoles;
 
     internal ScreenThread(MonitorContext monitor)
@@ -43,7 +47,7 @@ public sealed class ScreenThread : IAsyncDisposable
         lock (Monitor.Gate)
         {
             if (closing) return Task.FromException<T>(new ObjectDisposedException(nameof(ScreenThread)));
-            queue.Add(() =>
+            Enqueue(() =>
             {
                 try { result.SetResult(action()); }
                 catch (OperationCanceledException e) { result.SetCanceled(e.CancellationToken); }
@@ -61,7 +65,7 @@ public sealed class ScreenThread : IAsyncDisposable
             finalRoles = roles;
             return;
         }
-        queue.Add(() =>
+        Enqueue(() =>
         {
             Monitor.Apply(roles);
             MonitorRolesChanged?.Invoke();
@@ -100,12 +104,40 @@ public sealed class ScreenThread : IAsyncDisposable
         return true;
     }
 
+    internal void PostWindowAction(Action action)
+    {
+        lock (Monitor.Gate)
+            if (!closing) Enqueue(action);
+    }
+
+    private void Enqueue(Action action)
+    {
+        queue.Enqueue(action);
+        wake.Set();
+    }
+
     private void Run()
     {
         List<Exception> errors = [];
-        foreach (var action in queue.GetConsumingEnumerable())
+        bool windows = OperatingSystem.IsWindows();
+        if (windows) NativeWindow.EnablePerMonitorDpi();
+        while (true)
         {
-            try { action(); }
+            // Bound both sides so continuous input or queued plugin work cannot starve the other.
+            if (windows) NativeWindow.Pump();
+            for (int i = 0; i < 64 && queue.TryDequeue(out var action); i++)
+            {
+                try { action(); }
+                catch (Exception e) { errors.Add(e); }
+            }
+            if (closing && queue.IsEmpty) break;
+            if (!queue.IsEmpty) continue;
+            if (windows) NativeWindow.Wait(wake);
+            else wake.WaitOne();
+        }
+        foreach (var window in Windows.ToArray())
+        {
+            try { window.Dispose(); }
             catch (Exception e) { errors.Add(e); }
         }
         foreach (var id in plugins.Keys.Reverse().ToArray())
@@ -113,7 +145,7 @@ public sealed class ScreenThread : IAsyncDisposable
             try { Unload(id); }
             catch (Exception e) { errors.Add(e); }
         }
-        queue.Dispose();
+        lock (Monitor.Gate) wake.Dispose();
         while (true)
         {
             MonitorRoles next;
@@ -138,8 +170,9 @@ public sealed class ScreenThread : IAsyncDisposable
     {
         lock (Monitor.Gate)
         {
-            if (!closing) queue.CompleteAdding();
+            if (closing) return new(stopped.Task);
             closing = true;
+            wake.Set();
         }
         return new(stopped.Task);
     }
