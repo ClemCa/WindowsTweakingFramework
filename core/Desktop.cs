@@ -36,8 +36,10 @@ internal sealed class Desktop(Action<string, Exception> report)
     private sealed class Scope(Desktop desktop, PluginContext caller) : IDesktop
     {
         public IReadOnlyList<IBar> Bars => desktop.bars.Select(b => new BarHandle(b, caller)).ToArray();
-        public IBar GetBar(string id) => new BarHandle(desktop.bars.Single(b => b.Id == id), caller);
-        public IBar CreateBar(string id, Edge edge, float thickness, string? monitorId = null)
+        public IBar? FindBar(string id) =>
+            desktop.bars.Find(b => b.Id == id) is { } bar ? new BarHandle(bar, caller) : null;
+        public IBar GetBar(string id) => FindBar(id) ?? throw new InvalidOperationException($"Bar '{id}' not found.");
+        public IBar Bar(string id, Edge edge, float thickness, string? monitorId = null)
         {
             Check(caller);
             Unique(desktop.bars, id);
@@ -80,7 +82,7 @@ internal sealed class Desktop(Action<string, Exception> report)
     {
         protected PluginContext Caller => caller;
         public string Id => node.Id;
-        public IPlugin Owner => node.Owner.Instance;
+        public Plugin Owner => node.Owner.Instance;
         public DrawChain Chain => !node.Removed && node.Allocation is { } chain
             ? chain : throw new InvalidOperationException("No current allocation.");
         protected void Verify()
@@ -272,8 +274,11 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
         public Orientation Orientation => Edge is Edge.Left or Edge.Right ? Orientation.Vertical : Orientation.Horizontal;
         public IReadOnlyList<IRegion> Regions => bar.Regions.Select(r => new RegionHandle(r, Caller)).ToArray();
-        public IRegion GetRegion(string id) => new RegionHandle(bar.Regions.Single(r => r.Id == id), Caller);
-        public IRegion CreateRegion(string id, Length size)
+        public IRegion? FindRegion(string id) =>
+            bar.Regions.Find(r => r.Id == id) is { } region ? new RegionHandle(region, Caller) : null;
+        public IRegion GetRegion(string id) => FindRegion(id) ??
+            throw new InvalidOperationException($"Region '{id}' not found in bar '{Id}'.");
+        public IRegion Region(string id, Length size)
         {
             Verify();
             Unique(bar.Regions, id);
@@ -310,12 +315,15 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
         private IItem View(Item item) => item.Icon ? new IconHandle(item, Caller) : new WidgetHandle(item, Caller);
         public IReadOnlyList<IItem> Items => region.Items.Select(View).ToArray();
-        public IItem GetItem(string id) => View(region.Items.Single(i => i.Id == id));
-        public IIcon RegisterIcon(string id, string source, Action onClick) =>
-            RegisterIcon(id, _ => UI.Button(UI.Icon(source).Size(UI.Fill), onClick).Size(UI.Fill));
-        public IIcon RegisterIcon(string id, Func<Layout, UiNode> build) =>
-            (IIcon)Add(id, true, () => Widget.ForIcon(build, region.Root.Window.MeasureText));
-        public IWidget RegisterWidget(string id, Func<WidgetLayout, UiNode> build) =>
+        public IItem? FindItem(string id) =>
+            region.Items.Find(i => i.Id == id) is { } item ? View(item) : null;
+        public IItem GetItem(string id) => FindItem(id) ??
+            throw new InvalidOperationException($"Item '{id}' not found in region '{Id}'.");
+        public IIcon Icon(string id, string source, Action onClick) =>
+            Icon(id, _ => UI.Button(UI.Icon(source).Size(UI.Fill), onClick).Size(UI.Fill));
+        public IIcon Icon(string id, Func<Layout, UiNode> build) =>
+            (IIcon)Add(id, true, () => Drawing.Components.Widget.ForIcon(build, region.Root.Window.MeasureText));
+        public IWidget Widget(string id, Func<WidgetLayout, UiNode> build) =>
             (IWidget)Add(id, false, () => new Widget(build, region.Root.Window.MeasureText));
         private IItem Add(string id, bool icon, Func<Widget> create)
         {
@@ -352,10 +360,11 @@ internal sealed class Desktop(Action<string, Exception> report)
     {
         protected Widget Widget => item.Widget;
         public IRegion Region => new RegionHandle(item.Parent, Caller);
-        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null)
+        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+            PalettePreview? preview = null)
         {
             Verify();
-            item.Root.Window.ShowPalette(item.Widget, search, theme);
+            item.Root.Window.ShowPalette(item.Widget, search, theme, preview);
         }
         public void ShowMenu(string id)
         {

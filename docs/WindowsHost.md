@@ -24,7 +24,7 @@ await using var host = await WindowsHost.StartAsync(screen => screen.InvokeAsync
 await host.Completion;
 ```
 
-`StartAsync` waits for initialization on every connected display. The callback also runs on hotplug. Return `screen.InvokeAsync(...)` for screen-owned work, or await `screen.LoadAsync(...)` from outside the worker with your registered factory, desktop and plugin manager. Avoid synchronous waits on the worker. Keep initialization short and pass cancellation through to any external work. Initialization failure tears down the host and faults startup or `Completion`.
+`StartAsync` waits for initialization on every connected display. The callback also runs on hotplug. Return `screen.InvokeAsync(...)` for screen-owned work, or pass `runtime.AttachAsync` as the callback to attach a `PluginRuntime` to each screen. Avoid synchronous waits on the worker. Keep initialization short and pass cancellation through to any external work. Initialization failure tears down the host and faults startup or `Completion`.
 
 Use `host.Screens` for a snapshot of workers. Read `Display`, `ForegroundWindow`, `IsFullscreen` and `Applications` on the worker. `DesktopChanged` publishes the latest snapshot; intermediate updates may be coalesced. `MonitorRolesChanged` covers primary, foreground and pointer monitor changes. Windows display names identify current display routes and can change after reconnection. Coordinates in `DisplayInfo` are physical; bar thickness is in logical pixels.
 

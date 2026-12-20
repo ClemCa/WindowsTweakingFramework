@@ -72,9 +72,10 @@ public sealed partial class ScreenThread
         {
             if (menu.Active) bar.ShowMenu(button, items);
         }
-        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null)
+        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+            PalettePreview? preview = null)
         {
-            if (menu.Active) bar.ShowPalette(button, search, theme, menu);
+            if (menu.Active) bar.ShowPalette(button, search, theme, preview, menu);
         }
         public void ShowStartMenu(string id = IStartMenu.DefaultId)
         {

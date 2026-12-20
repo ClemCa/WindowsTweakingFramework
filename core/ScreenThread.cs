@@ -19,7 +19,7 @@ public sealed partial class ScreenThread : IAsyncDisposable
     internal readonly Dictionary<Edge, int> PinnedDepth = [];
     internal ExplorerEdge? Explorer;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Dictionary<string, (IPlugin Plugin, PluginContext Context)> plugins = [];
+    private readonly Dictionary<string, PluginContext> plugins = [];
     private readonly Thread thread;
     private volatile bool closing;
     private nint menuOwner;
@@ -128,30 +128,22 @@ public sealed partial class ScreenThread : IAsyncDisposable
         });
     }
 
-    /// <summary>Supply a screen-local desktop and manager. The factory runs on the worker.</summary>
-    public Task<bool> LoadAsync(PluginRegistration registration,
-        Func<PluginContext, IDesktop> desktop, IPluginManager manager) =>
-        InvokeAsync(() => Load(registration, desktop, manager));
-
     internal bool Load(PluginRegistration registration, Func<PluginContext, IDesktop> desktop, IPluginManager manager)
     {
         if (plugins.ContainsKey(registration.Id)) return false;
-        var context = new PluginContext(this, registration);
-        IPlugin? plugin = null;
+        var plugin = registration.Create();
+        var context = new PluginContext(this, registration, plugin);
         try
         {
-            plugin = registration.Create(desktop(context), manager);
-            context.Instance = plugin;
-            if (plugin.Id != registration.Id)
-                throw new InvalidOperationException($"Factory returned the wrong plugin for {registration.Id}.");
-            plugin.Initialize(context);
-            plugins.Add(registration.Id, (plugin, context));
+            plugin.Attach(registration.Metadata, desktop(context), manager, context);
+            plugin.Initialize();
+            plugins.Add(registration.Id, context);
             return true;
         }
         catch
         {
             try { context.Stop(); }
-            finally { plugin?.Dispose(); }
+            finally { plugin.Dispose(); }
             throw;
         }
     }
@@ -160,9 +152,9 @@ public sealed partial class ScreenThread : IAsyncDisposable
 
     internal bool Unload(string id)
     {
-        if (!plugins.Remove(id, out var item)) return false;
-        try { item.Context.Stop(); }
-        finally { item.Plugin.Dispose(); }
+        if (!plugins.Remove(id, out var context)) return false;
+        try { context.Stop(); }
+        finally { context.Instance.Dispose(); }
         return true;
     }
 

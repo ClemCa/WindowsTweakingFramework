@@ -26,6 +26,25 @@ public static class ShellLinks
 {
     public static string Icon(string parsingName) => "shell-icon:" + parsingName;
 
+    /// <summary>Shortcuts from the current user's and shared Start menu Programs folders.</summary>
+    public static IReadOnlyList<ShellLink> Programs()
+    {
+        var options = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = FileAttributes.ReparsePoint | FileAttributes.Hidden | FileAttributes.System
+        };
+        return new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms }
+            .Select(Environment.GetFolderPath)
+            .Where(Directory.Exists)
+            .SelectMany(folder => Directory.EnumerateFiles(folder, "*", options))
+            .Where(path => Path.GetExtension(path).ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms")
+            .Select(path => new ShellLink(Path.GetFileNameWithoutExtension(path), path))
+            .OrderBy(link => link.Name, StringComparer.CurrentCultureIgnoreCase)
+            .ToArray();
+    }
+
     private static readonly string StartState = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         @"Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState");
     private static readonly string Taskbar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),

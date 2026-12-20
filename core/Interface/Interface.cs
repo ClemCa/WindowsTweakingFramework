@@ -9,7 +9,7 @@ namespace WindowsTaskbarFramework.Core.Interface;
 public interface IRegistration
 {
     string Id { get; }
-    IPlugin Owner { get; }
+    Plugin Owner { get; }
 
     /// <summary>Current allocation in the screen → bar → region → item hierarchy.</summary>
     DrawChain Chain { get; }

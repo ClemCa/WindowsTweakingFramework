@@ -1,4 +1,5 @@
 using WindowsTaskbarFramework.Core.Default;
+using WindowsTaskbarFramework.Core.Default.Graph;
 using WindowsTaskbarFramework.Core.Default.Taskbar;
 using WindowsTaskbarFramework.Core.Drawing;
 using WindowsTaskbarFramework.Core.Interface;
@@ -64,25 +65,11 @@ public class Engine
         });
     }
 
-    #region Plugin Management
     // Register built-ins before loading startup plugins, so replacements can unload them by ID.
     public static IReadOnlyList<PluginRegistration> BuiltInPlugins { get; } =
     [
-        new(TaskbarPlugin.PluginId, (desktop, _) => new TaskbarPlugin(desktop), AutoLoad: true),
-        new(StartMenuPlugin.PluginId, (_, _) => new StartMenuPlugin(), AutoLoad: true)
+        new(typeof(TaskbarPlugin)),
+        new(typeof(CalculatorPlugin)),
+        new(typeof(GraphPlugin))
     ];
-
-    private readonly List<IPlugin> _plugins = new List<IPlugin>();
-    public IReadOnlyList<IPlugin> Plugins => _plugins.AsReadOnly();
-
-    public static void RegisterPlugin(IPlugin plugin)
-    {
-        if (!Instance._plugins.Contains(plugin))
-        {
-            plugin.OnEnabled += () => Instance._plugins.Add(plugin);
-            plugin.OnDisabled += () => Instance._plugins.Remove(plugin);
-            plugin.Initialize();
-        }
-    }
-    #endregion Plugin Management
 }

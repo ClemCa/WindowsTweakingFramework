@@ -5,7 +5,7 @@ public sealed class PluginRuntime(Action<string, Exception> report)
 {
     private readonly Dictionary<ScreenThread, PluginManager> screens = [];
     private readonly Dictionary<string, PluginRegistration> catalog = Engine.BuiltInPlugins.ToDictionary(p => p.Id);
-    private readonly HashSet<string> enabled = Engine.BuiltInPlugins.Where(p => p.AutoLoad).Select(p => p.Id).ToHashSet();
+    private readonly HashSet<string> enabled = Engine.BuiltInPlugins.Select(p => p.Id).ToHashSet();
 
     public Task AttachAsync(ScreenThread screen) => screen.InvokeAsync(() =>
     {

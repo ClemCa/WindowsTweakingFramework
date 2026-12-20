@@ -10,8 +10,11 @@ public interface IRegion : IRegistration
 
     IReadOnlyList<IItem> Items { get; }
 
-    IWidget RegisterWidget(string id, Func<WidgetLayout, UiNode> build);
-    IIcon RegisterIcon(string id, Func<Layout, UiNode> build);
-    IIcon RegisterIcon(string id, string source, Action onClick);
+    IWidget Widget(string id, Func<WidgetLayout, UiNode> build);
+    IIcon Icon(string id, Func<Layout, UiNode> build);
+    IIcon Icon(string id, string source, Action onClick);
+    /// <summary>Return the current widget or icon, or null if absent.</summary>
+    IItem? FindItem(string id);
+    /// <summary>Require an existing item. Throws if absent.</summary>
     IItem GetItem(string id);
 }

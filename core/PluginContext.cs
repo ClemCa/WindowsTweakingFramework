@@ -6,13 +6,14 @@ using WindowsTaskbarFramework.Core.Windows;
 namespace WindowsTaskbarFramework.Core;
 
 /// <summary>One lifetime per plugin instance on one screen. Keep local state in instance fields.</summary>
-public sealed class PluginContext
+internal sealed partial class PluginContext
 {
     private readonly CancellationTokenSource lifetime = new();
     private readonly ScreenThread screen;
 
-    internal PluginContext(ScreenThread screen, PluginRegistration registration)
+    internal PluginContext(ScreenThread screen, PluginRegistration registration, Plugin instance)
     {
+        Instance = instance;
         this.screen = screen;
         Id = registration.Id;
         Shared = registration.Shared;
@@ -27,7 +28,7 @@ public sealed class PluginContext
     public string PluginDirectory { get; }
     public bool IsDebug { get; }
     internal ScreenThread Screen => screen;
-    internal IPlugin Instance { get; set; } = null!;
+    internal Plugin Instance { get; }
     internal Action? Cleanup { get; set; }
     public MonitorContext Monitor => screen.Monitor;
     public IReadOnlyList<ApplicationWindow> Applications => screen.Applications;
@@ -47,7 +48,7 @@ public sealed class PluginContext
     public CancellationToken Stopping { get; }
 
     /// <summary>Join or create a screen-local menu. Entries are evaluated when it opens.</summary>
-    public IStartMenu CreateStartMenu(Func<IReadOnlyList<LauncherEntry>> entries,
+    public IStartMenu StartMenu(Func<IReadOnlyList<LauncherEntry>> entries,
         string id = IStartMenu.DefaultId, int order = 0)
     {
         Stopping.ThrowIfCancellationRequested();
@@ -55,7 +56,7 @@ public sealed class PluginContext
     }
 
     /// <summary>Take over presentation when a plugin opens this menu on this screen.</summary>
-    public IStartMenu CreateStandaloneMenu(string id, Action<IMenuHost> open, int order = 0)
+    public IStartMenu StandaloneMenu(string id, Action<IMenuHost> open, int order = 0)
     {
         Stopping.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(open);
@@ -97,6 +98,7 @@ public sealed class PluginContext
         try { lifetime.Cancel(); }
         finally
         {
+            screen.Contributions.Remove(this);
             screen.RemoveStartMenus(this);
             lifetime.Dispose();
             Cleanup?.Invoke();

@@ -33,7 +33,7 @@ public sealed class WindowsHost : IAsyncDisposable
     public IReadOnlyList<ScreenThread> Screens => screens;
     public Task Completion => finished.Task;
 
-    /// <summary>Called once per attached display. Use screen.InvokeAsync or LoadAsync for screen-owned work.</summary>
+    /// <summary>Called once per attached display. Use screen.InvokeAsync or PluginRuntime.AttachAsync for screen-owned work.</summary>
     public static async Task<WindowsHost> StartAsync(Func<ScreenThread, Task> initialize,
         CancellationToken stopping = default)
     {

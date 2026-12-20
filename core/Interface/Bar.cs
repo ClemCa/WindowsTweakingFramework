@@ -24,6 +24,9 @@ public interface IBar : IRegistration
     IReadOnlyList<IRegion> Regions { get; }
 
     /// <summary>Use Fill for equal shares, Flex for weighted shares, or a fixed length.</summary>
-    IRegion CreateRegion(string id, Length size);
+    IRegion Region(string id, Length size);
+    /// <summary>Return the current region or null if absent.</summary>
+    IRegion? FindRegion(string id);
+    /// <summary>Require an existing region. Throws if absent.</summary>
     IRegion GetRegion(string id);
 }

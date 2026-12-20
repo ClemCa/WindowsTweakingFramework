@@ -7,10 +7,16 @@ using static WindowsTaskbarFramework.Core.Drawing.Components.UI;
 
 namespace WindowsTaskbarFramework.Core.Default.Taskbar;
 
-public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
+public sealed record QueryProcessor(string Name, Func<string, double> Confidence, Action<string, DrawContext> Draw,
+    Func<string, IPaletteAction, bool>? Run = null, string ActionLabel = "Run",
+    Func<QueryInput>? Input = null);
+
+public sealed record QueryInput(Action<float, float>? RightDrag = null, Action<float>? Scroll = null, string? Hint = null);
+
+[Plugin("core.taskbar", Name = "Taskbar")]
+public sealed class TaskbarPlugin : Plugin
 {
-    public const string PluginId = "core.taskbar";
-    public override string Id => PluginId;
+    public const string QueryProcessors = "core.taskbar.query";
     public const string BarId = "taskbar";
     public const string StartRegionId = "start";
     public const string ApplicationsRegionId = "applications";
@@ -23,23 +29,23 @@ public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
     private static Gradient Highlight(float amount) => Gradient.Linear(
         new(43, 122, 165, (byte)(100 * amount)), new(70, 91, 156, (byte)(72 * amount)));
 
-    public override void Initialize(PluginContext context)
+    public override void Initialize()
     {
-        var bar = desktop.CreateBar(BarId, Edge.Bottom, 40);
-        var start = bar.CreateRegion(StartRegionId, Auto);
-        var apps = bar.CreateRegion(ApplicationsRegionId, Fill);
-        var tray = bar.CreateRegion(TrayRegionId, Auto);
-        var replacement = Signal(context.TaskbarReplaced);
+        var bar = Desktop.Bar(BarId, Edge.Bottom, 40);
+        var start = bar.Region(StartRegionId, Auto);
+        var apps = bar.Region(ApplicationsRegionId, Fill);
+        var tray = bar.Region(TrayRegionId, Auto);
+        var replacement = Signal(TaskbarReplaced);
         var pins = Signal<IReadOnlyList<ShellLink>>([]);
         IReadOnlyList<ShellLink> recent = [];
         var windows = Signal<IReadOnlyList<ApplicationWindow>>([]);
-        var focused = Signal(context.ForegroundWindow);
+        var focused = Signal(ForegroundWindow);
         var clock = Signal(DateTime.Now);
         var status = Signal("");
         var changes = new SemaphoreSlim(0, 1);
         void Refresh()
         {
-            bool full = context.TaskbarReplaced;
+            bool full = TaskbarReplaced;
             if (replacement.Value != full)
             {
                 replacement.Value = full;
@@ -47,8 +53,8 @@ public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
                 if (changes.CurrentCount == 0) changes.Release();
             }
             if (!full) return;
-            focused.Value = context.ForegroundWindow;
-            var next = context.Applications.Where(w => w.MonitorId == context.Monitor.Id)
+            focused.Value = ForegroundWindow;
+            var next = Applications.Where(w => w.MonitorId == Monitor.Id)
                 .OrderBy(w => w.Handle).ToArray();
             if (!next.SequenceEqual(windows.Value)) windows.Value = next;
         }
@@ -59,21 +65,22 @@ public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
         }
         Style();
         Refresh();
-        context.DesktopChanged += () =>
+        DesktopChanged += () =>
         {
             bool previous = replacement.Value;
             Refresh();
             if (previous != replacement.Value) Style();
         };
 
-        context.CreateStandaloneMenu("actions", host =>
+        var processors = ContributionType<QueryProcessor>(QueryProcessors);
+        StandaloneMenu("actions", host =>
         {
             var input = replacement.Value ? new Color(40, 42, 48) : new Color(24, 34, 51);
             var theme = new PaletteTheme(bar.Background with { A = 255 }, input, Accent, Muted, Highlight(1));
-            QuickActions.Open(host, context, pins.Value, recent, theme);
+            QuickActions.Open(host, Applications, pins.Value, recent, theme, processors);
         }, int.MaxValue);
         IWidget? launcher = null;
-        launcher = start.RegisterWidget("launcher", layout =>
+        launcher = start.Widget("launcher", layout =>
         {
             layout.RequestWidth(() => replacement.Value ? 184 : 120);
             var motion = new Motion(whileHover: 1, whilePressed: .5f, durationMs: 110);
@@ -87,32 +94,35 @@ public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
                     .Gap(8).Padding(8).Size(Fill).ContentAlign(Alignment.Left)
                 : actions.Align(Alignment.Center);
         });
+        launcher.VisibleWhen = monitor => monitor.IsPerceived;
         IWidget? tasks = null;
-        tasks = apps.RegisterWidget("windows", layout => replacement.Value
+        tasks = apps.Widget("windows", layout => replacement.Value
             ? Tasks(layout.Width, pins.Value, windows.Value, focused, status, tasks!)
             : Frequent(layout.Width, pins.Value, status));
-        tray.RegisterWidget("clock", layout =>
+        var trayControls = tray.Widget("clock", layout =>
         {
             layout.RequestWidth(() => replacement.Value ? 184 : 120);
             return replacement.Value
-                ? SystemTray(clock)
+                ? SystemTray(clock, Monitor)
                 : Tile(Glyph("\uE7F4", 17), ShellActions.ShowDesktop).Width(44).Align(Alignment.Center);
-        }).Order = int.MaxValue;
+        });
+        trayControls.Order = int.MaxValue;
+        trayControls.VisibleWhen = monitor => replacement.Value || monitor.IsPerceived;
 
         _ = WatchPins();
         _ = UpdateClock();
         async Task WatchPins()
         {
-            var token = context.Stopping;
+            var token = Stopping;
             try
             {
                 while (!token.IsCancellationRequested)
                 {
-                    bool full = context.TaskbarReplaced;
+                    bool full = TaskbarReplaced;
                     using var cycle = CancellationTokenSource.CreateLinkedTokenSource(token);
                     var edited = ShellLinks.WaitForChangeAsync(cycle.Token);
                     var switched = changes.WaitAsync(cycle.Token);
-                    await context.RunAsync(async ct =>
+                    await RunAsync(async ct =>
                     {
                         var usage = await ShellLinks.StartUsageAsync(ct).ConfigureAwait(false);
                         var latest = usage.OrderByDescending(p => p.LastLaunchFileTime).ToArray();
@@ -138,15 +148,15 @@ public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
         {
             try
             {
-                while (!context.Stopping.IsCancellationRequested)
+                while (!Stopping.IsCancellationRequested)
                 {
                     var now = DateTime.Now;
                     await Task.Delay(TimeSpan.FromTicks(TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute),
-                        context.Stopping).ConfigureAwait(false);
-                    await context.PostAsync(() => clock.Value = DateTime.Now).ConfigureAwait(false);
+                        Stopping).ConfigureAwait(false);
+                    await PostAsync(() => clock.Value = DateTime.Now).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (context.Stopping.IsCancellationRequested) { }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
             catch (ObjectDisposedException) { }
         }
     }
@@ -205,13 +215,14 @@ public sealed class TaskbarPlugin(IDesktop desktop) : PluginBase
         }
     }
 
-    private static UiNode SystemTray(Signal<DateTime> clock) =>
+    private static UiNode SystemTray(Signal<DateTime> clock, MonitorContext monitor) =>
         Row(Tile(Row(Glyph("\uE701", 15), Glyph("\uE767", 15)).Gap(7).ContentAlign(Alignment.Center),
                 ShellActions.QuickSettings).Width(58),
             Tile(Column(Text(() => clock.Value.ToShortTimeString()).FontSize(12),
                     Text(() => clock.Value.ToShortDateString()).FontSize(12)).ContentAlign(Alignment.Right),
                 ShellActions.Notifications).Width(98),
-            Tile(Canvas(c => c.Fill(Muted)).Width(1).Height(20), ShellActions.ShowDesktop).Width(10))
+            Show(() => monitor.IsPerceived, () =>
+                Tile(Canvas(c => c.Fill(Muted)).Width(1).Height(20), ShellActions.ShowDesktop).Width(10)))
             .Gap(3).Size(Fill).ContentAlign(Alignment.Center);
 
     private static UiNode Glyph(string code, float size = 19) => Text(code).Font(Symbols).FontSize(size);

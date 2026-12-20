@@ -98,6 +98,14 @@ internal sealed partial class Catalog : IAsyncDisposable
         }
     }
 
+    private static PluginRegistration Discover(Assembly assembly)
+    {
+        var entries = assembly.GetExportedTypes().Where(t => t.IsDefined(typeof(PluginAttribute), false)).ToArray();
+        if (entries.Length != 1)
+            throw new InvalidOperationException("Export exactly one public [Plugin] class per DLL.");
+        return new(entries[0]);
+    }
+
     private Module Prepare(string path, bool debug, string? expected)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
@@ -108,9 +116,7 @@ internal sealed partial class Catalog : IAsyncDisposable
         try
         {
             var assembly = context.ReadAssembly(path);
-            var module = assembly.GetExportedTypes().Single(t => !t.IsAbstract && typeof(IPluginModule).IsAssignableFrom(t));
-            var registration = ((IPluginModule)Activator.CreateInstance(module)!).Register();
-            ArgumentException.ThrowIfNullOrWhiteSpace(registration.Id);
+            var registration = Discover(assembly);
             registration.Directory = Path.GetDirectoryName(path);
             registration.Debug = debug;
             if (expected != null && registration.Id != expected)
@@ -250,7 +256,7 @@ internal sealed partial class Catalog : IAsyncDisposable
         }
         protected override Assembly? Load(AssemblyName name)
         {
-            var contract = typeof(IPluginModule).Assembly;
+            var contract = typeof(Plugin).Assembly;
             if (name.Name == contract.GetName().Name) return contract;
             return resolver.ResolveAssemblyToPath(name) is { } file ? ReadAssembly(file) : null;
         }

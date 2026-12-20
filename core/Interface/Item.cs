@@ -3,7 +3,25 @@ using WindowsTaskbarFramework.Core.Drawing.Components;
 
 namespace WindowsTaskbarFramework.Core.Interface;
 
-public sealed record PaletteEntry(string Label, string Category, Action Run, string Glyph = "\uE756");
+public sealed record PaletteEntry(string Label, string Category, Action Run, string Glyph = "\uE756")
+{
+    public double Confidence { get; init; }
+}
+
+/// <summary>Return null to show normal search results.</summary>
+public delegate PaletteResult? PalettePreview(string query, DrawContext area);
+
+/// <summary>Run returns true to close the palette, false to redraw it with feedback.</summary>
+public sealed record PaletteResult(string Heading, Func<IPaletteAction, bool>? Run = null, string ActionLabel = "Run",
+    double Confidence = 1, Action<DrawContext, float, float>? RightDrag = null,
+    Action<DrawContext, float>? Scroll = null, string? InputHint = null);
+
+public interface IPaletteAction
+{
+    bool CopyText(string text);
+    bool CopyImage(Action<DrawContext>? draw = null);
+    string? Feedback { get; set; }
+}
 
 public sealed record PaletteTheme(Color Background, Color Input, Color Accent, Color Muted, Paint Selection)
 {
@@ -18,7 +36,8 @@ public interface IItem : IRegistration
     void ShowStartMenu(string id = IStartMenu.DefaultId);
     void ShowMenu(string id);
     void ShowMenu(IReadOnlyList<LauncherEntry> entries);
-    void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null);
+    void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+        PalettePreview? preview = null);
 }
 
 /// <summary>The container assigns both dimensions and clips drawing to the allocation.</summary>

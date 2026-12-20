@@ -8,7 +8,8 @@ public interface IMenuHost
     string Id { get; }
     IReadOnlyList<LauncherEntry> Entries { get; }
     void ShowMenu(IReadOnlyList<LauncherEntry> entries);
-    void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null);
+    void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+        PalettePreview? preview = null);
     void ShowStartMenu(string id = IStartMenu.DefaultId);
     void ShowNativeStartMenu();
 }

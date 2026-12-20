@@ -1,3 +1,4 @@
+using WindowsTaskbarFramework.Core.Drawing;
 using WindowsTaskbarFramework.Core.Interface;
 using WindowsTaskbarFramework.Core.Windows;
 
@@ -8,8 +9,8 @@ internal static class QuickActions
     // Keep only identifiers, never callbacks or plugin instances from an earlier menu.
     private static readonly List<(string Category, string Label)> Recent = [];
 
-    public static void Open(IMenuHost launcher, PluginContext context, IReadOnlyList<ShellLink> pins,
-        IReadOnlyList<ShellLink> recent, PaletteTheme theme)
+    public static void Open(IMenuHost launcher, IReadOnlyList<ApplicationWindow> applications, IReadOnlyList<ShellLink> pins,
+        IReadOnlyList<ShellLink> recent, PaletteTheme theme, Contributions<QueryProcessor> processors)
     {
         List<PaletteEntry> entries =
         [
@@ -24,12 +25,44 @@ internal static class QuickActions
         entries.AddRange(launcher.Entries.Select(e => new PaletteEntry(e.Label, "Action", e.Launch)));
         var links = recent.Concat(pins).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToArray();
         entries.AddRange(links.Select(p => new PaletteEntry(p.Name, "Pinned", () => p.Launch(), "\uE718")));
-        entries.AddRange(context.Applications.Select(w => new PaletteEntry(w.Title, "Window", () => w.Activate(), "\uE737")));
-        entries.AddRange(StartMenuPlugin.Programs().Where(e => !links.Any(p =>
-                string.Equals(p.Name, e.Label, StringComparison.OrdinalIgnoreCase)))
-            .Select(e => new PaletteEntry(e.Label, "App", e.Launch, "\uECAA")));
+        entries.AddRange(applications.Select(w => new PaletteEntry(w.Title, "Window", () => w.Activate(), "\uE737")));
+        entries.Add(new("All apps", "App", () => new ShellLink("All apps", "shell:AppsFolder").Launch(), "\uECAA"));
+        entries.AddRange(ShellLinks.Programs().Where(e => !links.Any(p =>
+                string.Equals(p.Name, e.Name, StringComparison.OrdinalIgnoreCase)))
+            .Select(e => new PaletteEntry(e.Name, "App", () => e.Launch(), "\uECAA")));
         var ranked = Prioritize(entries, recent.Select(p => p.Name));
-        launcher.ShowPalette(query => Match(ranked, query), theme);
+        launcher.ShowPalette(query => Match(ranked, query), theme,
+            (query, area) => Preview(processors, query, area));
+    }
+
+    internal static PaletteResult? Preview(Contributions<QueryProcessor> processors, string query, DrawContext area)
+    {
+        double best = 0;
+        Contribution<QueryProcessor>? winner = null;
+        foreach (var candidate in processors.Get())
+        {
+            double score = 0;
+            if (candidate.TryInvoke(p => score = p.Confidence(query)) && score > best && score <= 1)
+                (winner, best) = (candidate, score);
+        }
+        PaletteResult? result = null;
+        if (winner == null || !winner.TryInvoke(p =>
+        {
+            p.Draw(query, area);
+            var input = p.Input?.Invoke();
+            result = new(p.Name, p.Run == null ? null : Run, p.ActionLabel, best,
+                input?.RightDrag is not { } drag ? null : (target, dx, dy) =>
+                    winner.TryInvoke(active => { drag(dx, dy); active.Draw(query, target); }),
+                input?.Scroll is not { } scroll ? null : (target, steps) =>
+                    winner.TryInvoke(active => { scroll(steps); active.Draw(query, target); }), input?.Hint);
+        })) return null;
+        return result;
+
+        bool Run(IPaletteAction action)
+        {
+            bool close = false;
+            return winner.TryInvoke(p => close = p.Run!(query, action)) && close;
+        }
     }
 
     internal static IReadOnlyList<PaletteEntry> Prioritize(List<PaletteEntry> entries, IEnumerable<string> seeds)
@@ -68,20 +101,20 @@ internal static class QuickActions
         if (terms.Length == 0) return entries;
         return entries.Select(e => (Entry: e, Score: Score(e.Label, terms)))
             .Where(m => m.Score >= 0).OrderByDescending(m => m.Score)
-            .ThenBy(m => m.Entry.Label.Length).Select(m => m.Entry).ToArray();
+            .ThenBy(m => m.Entry.Label.Length).Select(m => m.Entry with { Confidence = m.Score }).ToArray();
     }
 
     // Prefer exact names, consecutive letters and word starts; allow initials and gaps.
-    private static int Score(string label, string[] terms)
+    private static double Score(string label, string[] terms)
     {
-        int total = 0;
+        double total = 0;
         foreach (var term in terms)
         {
-            if (label.Equals(term, StringComparison.OrdinalIgnoreCase)) { total += 1000; continue; }
+            if (label.Equals(term, StringComparison.OrdinalIgnoreCase)) { total += 1; continue; }
             int contiguous = label.IndexOf(term, StringComparison.OrdinalIgnoreCase);
             if (contiguous >= 0)
             {
-                total += contiguous == 0 ? 500 : !char.IsLetterOrDigit(label[contiguous - 1]) ? 420 : 350;
+                total += contiguous == 0 ? .85 : !char.IsLetterOrDigit(label[contiguous - 1]) ? .8 : .7;
                 continue;
             }
             int best = -1;
@@ -99,8 +132,8 @@ internal static class QuickActions
                 if (matched == term.Length) best = Math.Max(best, Math.Clamp(score, 1, 300));
             }
             if (best < 0) return -1;
-            total += best;
+            total += .1 + best / 500d;
         }
-        return total;
+        return total / terms.Length;
     }
 }

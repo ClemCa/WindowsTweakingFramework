@@ -1,19 +1,26 @@
-using WindowsTaskbarFramework.Core.Interface;
+using System.Reflection;
 
 namespace WindowsTaskbarFramework.Core;
 
-/// <summary>One public, parameterless entry point per external assembly. Called once per assembly load.</summary>
-public interface IPluginModule
+/// <summary>Validated once per plugin type, shared by all screen instances.</summary>
+public sealed class PluginRegistration
 {
-    PluginRegistration Register();
-}
+    private readonly Type type;
 
-/// <summary>Kept after unload so a later load can create a fresh instance.</summary>
-public sealed record PluginRegistration(
-    string Id,
-    Func<IDesktop, IPluginManager, IPlugin> Create,
-    bool AutoLoad = false)
-{
+    public PluginRegistration(Type type)
+    {
+        if (!typeof(Plugin).IsAssignableFrom(type) || type.IsAbstract || type.ContainsGenericParameters ||
+            type.GetConstructor(Type.EmptyTypes) == null)
+            throw new InvalidOperationException($"{type.Name} must be a concrete Plugin with a public parameterless constructor.");
+        Metadata = type.GetCustomAttribute<PluginAttribute>()
+            ?? throw new InvalidOperationException($"{type.Name} needs a [Plugin] attribute.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(Metadata.Id);
+        this.type = type;
+    }
+
+    public PluginAttribute Metadata { get; }
+    public string Id => Metadata.Id;
+    internal Plugin Create() => (Plugin)Activator.CreateInstance(type)!;
     public PluginData Shared { get; } = new();
     internal string? Directory { get; set; }
     internal bool Debug { get; set; }

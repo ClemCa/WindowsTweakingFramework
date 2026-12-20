@@ -1,0 +1,62 @@
+using System.Globalization;
+using WindowsTaskbarFramework.Core.Default.Shared;
+using WindowsTaskbarFramework.Core.Default.Taskbar;
+using WindowsTaskbarFramework.Core.Drawing;
+
+namespace WindowsTaskbarFramework.Core.Default;
+
+[Plugin("core.calculator", Name = "Calculator")]
+public sealed class CalculatorPlugin : Plugin
+{
+    public override void Initialize()
+    {
+        Formula? expression = null;
+        List<string> steps = [];
+        string answer = "";
+        Contribute(TaskbarPlugin.QueryProcessors, new QueryProcessor("Calculator", query =>
+        {
+            expression = MathExpression.Parse(query, graph: false, out _, steps);
+            if (expression == null) return 0;
+            if (query.StartsWith('=')) return 1;
+            return double.TryParse(query.Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+                ? .2 : .9;
+        }, (query, area) =>
+        {
+            steps.Clear();
+            double result = expression!(0, 0);
+            answer = double.IsFinite(result) ? result.ToString("G15", CultureInfo.InvariantCulture)
+                : double.IsNaN(result) ? "Undefined" : "No finite result";
+            Draw(area, query.TrimStart('=').TrimStart(), answer, steps);
+        }, (_, action) =>
+        {
+            action.Feedback = action.CopyText(answer) ? "Copied!" : "Couldn’t copy. Try again.";
+            return false;
+        }, "Copy result"));
+    }
+
+    private static void Draw(DrawContext area, string query, string answer, List<string> steps)
+    {
+        Color accent = new(98, 205, 255), muted = new(173, 184, 195);
+        float width = area.Width - 28;
+        if (area.Height < 88)
+        {
+            float split = width * .5f;
+            area.Text(query, new(14, 0, split - 6, area.Height), 15, Colors.White, alignment: Alignment.Left);
+            area.Text($"= {answer}", new(14 + split, 0, width - split, area.Height),
+                Math.Min(18, split / (.65f * (answer.Length + 2))), accent, new(Weight: 600), Alignment.Right);
+            return;
+        }
+        area.Text(query, new(14, 0, width, 32), 19, Colors.White, alignment: Alignment.Left);
+        area.Text($"= {answer}", new(14, 32, width, 56), Math.Min(40, width / (.65f * (answer.Length + 2))),
+            accent, new(Weight: 600), Alignment.Left);
+        if (steps.Count < 2 || area.Height < 170) return;
+        area.Line(14, 101, area.Width - 14, 101, muted with { A = 48 });
+        area.Text("Calculation steps", new(14, 110, width, 26), 13, muted, new(Weight: 600), Alignment.Left);
+        int lines = (int)((area.Height - 140) / 26);
+        for (int i = 0; i < Math.Min(lines, steps.Count); i++)
+        {
+            string line = i == lines - 1 && steps.Count > lines ? $"…  {steps[^1]}" : steps[i];
+            area.Text(line, new(14, 140 + i * 26, width, 26), 15, Colors.White, alignment: Alignment.Left);
+        }
+    }
+}

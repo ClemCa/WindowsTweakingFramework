@@ -353,15 +353,16 @@ public sealed class BarWindow : IDisposable
         ShowMenu(button, entries);
     }
 
-    public void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null) =>
-        ShowPalette(button, search, theme, null);
+    public void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+        PalettePreview? preview = null) => ShowPalette(button, search, theme, preview, null);
 
     internal void ClosePalette(IStartMenu menu)
     {
         if (presenter == menu) palette?.Dispose();
     }
 
-    internal void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme, IStartMenu? menu)
+    internal void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme,
+        PalettePreview? preview, IStartMenu? menu)
     {
         Verify();
         if (!shown || !hits.Any(h => h.Widget == button)) return;
@@ -371,7 +372,7 @@ public sealed class BarWindow : IDisposable
             palette.Dispose();
             if (toggle) return;
         }
-        var popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, () =>
+        var popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, preview, () =>
         {
             palette = null;
             presenter = null;

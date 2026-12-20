@@ -127,18 +127,20 @@ last rendered position and the bar's current inner edge on all four sides.
 
 ```csharp
 Widget start = null!;
-start = new Widget(_ => Button(Text("Start"), () => window.ShowStartMenu(start)).Size(Fill),
+start = new Widget(_ => Button(Text("Start"), () => window.ShowStartMenu(start, nativeFallback: true)).Size(Fill),
     window.MeasureText);
 window.Add(start, bar => bar.Child(new Rect(0, 0, 72, bar.Bounds.Height)));
 ```
 
-Load `core.startmenu` through `ScreenThread.LoadAsync` on each screen to get
-user and shared Start shortcuts plus **All apps**. It is marked `AutoLoad` in
-`Engine.BuiltInPlugins`. Any plugin can add its own section in `Initialize`:
+The taskbar uses Windows Start when no plugin supplies a presenter or entries.
+`IItem.ShowStartMenu()` enables this fallback automatically for `start`.
+Any plugin can add its own section in `Initialize()`:
 
 ```csharp
-context.CreateStartMenu(() => [new LauncherEntry("Settings", OpenSettings)], order: -10);
-context.CreateStartMenu(() => [new LauncherEntry("Build", BuildProject)], id: "tools");
+StartMenu(() => [new LauncherEntry("Settings", OpenSettings)], order: -10);
+StartMenu(() => [new LauncherEntry("Build", BuildProject)], id: "tools");
+StartMenu(() => ShellLinks.Programs()
+    .Select(link => new LauncherEntry(link.Name, () => link.Launch())).ToArray());
 ```
 
 The default ID is `start`. Use `window.ShowStartMenu(start, "tools")` for the
@@ -150,11 +152,11 @@ and its own Start menu.
 
 ### Standalone menus
 
-`CreateStartMenu` adds entries. `CreateStandaloneMenu` lets a plugin decide how
+`StartMenu` adds entries. `StandaloneMenu` lets a plugin decide how
 to display a named menu when an item calls `item.ShowMenu("tools")`:
 
 ```csharp
-context.CreateStandaloneMenu("tools", host =>
+StandaloneMenu("tools", host =>
 {
     var tools = host.Entries;
     host.ShowPalette(query => tools
@@ -174,7 +176,7 @@ provider. With none available the framework displays the contributed entries.
 
 The default taskbar opens `actions` explicitly. Its provider uses `int.MaxValue`
 so plugins can take over at normal priority. Contribute with
-`context.CreateStartMenu(() => [new LauncherEntry("Build", BuildProject)], "actions")`.
+`StartMenu(() => [new LauncherEntry("Build", BuildProject)], "actions")`.
 Start extensions stay in `start`. Palettes center on the requesting monitor,
 accept mouse and keyboard input, and close on Escape, focus loss, removal of
 the invoking item, or hiding or unloading the provider. Custom windows remain
