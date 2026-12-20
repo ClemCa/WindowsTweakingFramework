@@ -144,7 +144,8 @@ public sealed class BarWindow : IDisposable
         return (offset, size, total);
     }
 
-    private bool Collapsed => autoHide && !screen.Revealed.Contains(edge);
+    private bool explorerRevealed;
+    private bool Collapsed => autoHide && !explorerRevealed && !screen.Revealed.Contains(edge);
 
     private void Position()
     {
@@ -158,6 +159,9 @@ public sealed class BarWindow : IDisposable
         var root = Engine.Instance.SetScreen(screen.Monitor.Id, (info.Right - info.Left) / scale,
             (info.Bottom - info.Top) / scale, scale);
         var fixedStack = Stack(scale, false);
+        int depth = visible ? (screen.Explorer ??= new(screen)).Depth(info, edge) : 0;
+        // Explorer can leave a narrow activation strip visible while hidden.
+        explorerRevealed = depth > MathF.Ceiling(2 * scale);
         if (visible && fixedStack.Total > 0)
         {
             if (!screen.Reservations.TryGetValue(edge, out var reservation))
@@ -172,6 +176,7 @@ public sealed class BarWindow : IDisposable
                 screen.Reservations.Add(side, reservation);
             }
             var reserved = reservation.Arrange(info, fixedStack.Total);
+            FollowExplorer(ref reserved, depth);
             if (!autoHide) info = reserved;
             else
             {
@@ -185,6 +190,7 @@ public sealed class BarWindow : IDisposable
                 }
             }
         }
+        else FollowExplorer(ref info, depth);
         var area = root.Child(new Rect((info.WorkLeft - info.Left) / scale, (info.WorkTop - info.Top) / scale,
             (info.WorkRight - info.WorkLeft) / scale, (info.WorkBottom - info.WorkTop) / scale));
         var stack = autoHide ? Stack(scale, true) : fixedStack;
@@ -195,6 +201,29 @@ public sealed class BarWindow : IDisposable
         bar = next;
         NativeWindow.Place(Handle, info.Left + (int)MathF.Round(b.X * scale), info.Top + (int)MathF.Round(b.Y * scale),
             (int)MathF.Round(b.Width * scale), (int)MathF.Round(b.Height * scale), screen.IsFullscreen);
+    }
+
+    // Move the entire stack inward without changing its shell reservation or counting
+    // space already excluded by the Windows work area a second time.
+    private void FollowExplorer(ref NativeWindow.MonitorInfo m, int depth)
+    {
+        if (depth <= 0) return;
+        int dx = edge switch
+        {
+            Edge.Left => Math.Max(0, m.Left + depth - m.WorkLeft),
+            Edge.Right => Math.Min(0, m.Right - depth - m.WorkRight),
+            _ => 0
+        };
+        int dy = edge switch
+        {
+            Edge.Top => Math.Max(0, m.Top + depth - m.WorkTop),
+            Edge.Bottom => Math.Min(0, m.Bottom - depth - m.WorkBottom),
+            _ => 0
+        };
+        m.WorkLeft += dx;
+        m.WorkRight += dx;
+        m.WorkTop += dy;
+        m.WorkBottom += dy;
     }
 
     /// <summary>Stable measurement callback across surface recreation.</summary>
@@ -384,10 +413,11 @@ public sealed class BarWindow : IDisposable
             case 0x0010: // WM_CLOSE
                 screen.PostWindowAction(Dispose);
                 return 0;
-            case 0x001A when w == 0x002F || autoHideOverride == null: // WM_SETTINGCHANGE
+            case 0x001A: // WM_SETTINGCHANGE also affects Explorer beside a fixed bar
             case var created when created != 0 && created == AppBar.TaskbarCreated:
             case 0x007E: // WM_DISPLAYCHANGE
             case 0x02E0: // WM_DPICHANGED
+                screen.Explorer?.Rediscover();
                 SchedulePosition();
                 return 0;
             case 0x0200 when visible: // WM_MOUSEMOVE
@@ -503,6 +533,11 @@ public sealed class BarWindow : IDisposable
         NativeWindow.DestroyWindow(Handle);
         Handle = 0;
         screen.Windows.Remove(this);
+        if (screen.Windows.Count == 0)
+        {
+            screen.Explorer?.Dispose();
+            screen.Explorer = null;
+        }
         if (wasVisible) Reflow(edge);
     }
 }

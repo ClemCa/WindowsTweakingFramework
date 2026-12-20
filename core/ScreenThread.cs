@@ -17,6 +17,7 @@ public sealed partial class ScreenThread : IAsyncDisposable
     internal readonly List<BarWindow> Windows = [];
     internal readonly Dictionary<Edge, AppBar> Reservations = [];
     internal readonly HashSet<Edge> Revealed = [];
+    internal ExplorerEdge? Explorer;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Dictionary<string, (IPlugin Plugin, PluginContext Context)> plugins = [];
     private readonly Thread thread;

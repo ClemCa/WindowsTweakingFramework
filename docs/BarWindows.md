@@ -63,6 +63,13 @@ Set it to `false` for a fixed bar or `true` for an overlay. Assign `null` to
 resume following Windows. `EffectiveAutoHide` reports the resolved behavior.
 While the Explorer guard is active, bars inherit the preference from before suppression.
 
+When Explorer auto-hides, its taskbar and the bars on the same monitor and edge
+form a stack. Explorer's window movement reveals the overlays and moves the stack
+inward by the visible portion of the native taskbar. Fixed bars keep their original
+desktop reservation during the slide. As Explorer retreats, overlays collapse
+unless the pointer is still on one of them. The host listens for window events;
+it does not poll Explorer while idle.
+
 Fixed bars share one [appbar reservation](https://learn.microsoft.com/windows/win32/shell/application-desktop-toolbars)
 per monitor edge, sized to their combined thickness. Maximized windows use the
 remaining space. Hiding or removing the last fixed bar releases that reservation.
