@@ -11,6 +11,8 @@ public sealed record ApplicationWindow(nint Handle, uint ProcessId, string Title
 {
     /// <summary>Windows may deny foreground activation. Stale handles are ignored.</summary>
     public bool Activate() => DesktopNative.Activate(this);
+    public bool Toggle() => DesktopNative.Activate(this, toggle: true);
+    public string? Executable => DesktopNative.Executable(ProcessId);
 }
 
 internal static class DesktopNative
@@ -78,13 +80,27 @@ internal static class DesktopNative
         return windows.AsReadOnly();
     }
 
-    internal static bool Activate(ApplicationWindow window)
+    internal static string? Executable(uint pid)
+    {
+        using var process = OpenProcess(0x1000, false, pid);
+        if (process.IsInvalid) return null;
+        var path = new StringBuilder(1024);
+        int size = path.Capacity;
+        return QueryFullProcessImageNameW(process, 0, path, ref size) ? path.ToString() : null;
+    }
+
+    internal static bool Activate(ApplicationWindow window, bool toggle = false)
     {
         GetWindowThreadProcessId(window.Handle, out var pid);
         if (pid == 0 || pid != window.ProcessId) return false;
+        if (toggle && GetForegroundWindow() == window.Handle) return ShowWindowAsync(window.Handle, 6);
         if (IsIconic(window.Handle)) ShowWindowAsync(window.Handle, 9);
         return SetForegroundWindow(window.Handle);
     }
+
+    [DllImport("kernel32")] private static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern bool QueryFullProcessImageNameW(Microsoft.Win32.SafeHandles.SafeProcessHandle process, uint flags, StringBuilder path, ref int length);
 
     private delegate bool MonitorCallback(nint monitor, nint dc, nint rect, nint data);
     private delegate bool WindowCallback(nint hwnd, nint data);

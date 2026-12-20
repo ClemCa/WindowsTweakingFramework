@@ -1,4 +1,5 @@
 using WindowsTaskbarFramework.Core.Default;
+using WindowsTaskbarFramework.Core.Default.Taskbar;
 using WindowsTaskbarFramework.Core.Drawing;
 using WindowsTaskbarFramework.Core.Interface;
 

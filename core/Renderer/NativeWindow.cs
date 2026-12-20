@@ -100,9 +100,9 @@ internal static class NativeWindow
     [DllImport("user32")] private static extern bool TranslateMessage(ref Message message);
     [DllImport("user32")] private static extern nint DispatchMessageW(ref Message message);
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
-    private static extern nint CreateWindowExW(uint ex, string name, string title, uint style, int x, int y,
+    internal static extern nint CreateWindowExW(uint ex, string name, string title, uint style, int x, int y,
         int width, int height, nint parent, nint menu, nint instance, nint param);
-    [DllImport("comctl32")] private static extern bool SetWindowSubclass(nint hwnd, Procedure callback, nuint id, nuint data);
+    [DllImport("comctl32")] internal static extern bool SetWindowSubclass(nint hwnd, Procedure callback, nuint id, nuint data);
     [DllImport("comctl32")] internal static extern nint DefSubclassProc(nint hwnd, uint message, nuint w, nint l);
     [DllImport("user32")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32", SetLastError = true)] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);

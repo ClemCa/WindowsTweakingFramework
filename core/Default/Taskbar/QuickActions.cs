@@ -1,0 +1,106 @@
+using WindowsTaskbarFramework.Core.Interface;
+using WindowsTaskbarFramework.Core.Windows;
+
+namespace WindowsTaskbarFramework.Core.Default.Taskbar;
+
+internal static class QuickActions
+{
+    // Keep only identifiers, never callbacks or plugin instances from an earlier menu.
+    private static readonly List<(string Category, string Label)> Recent = [];
+
+    public static void Open(IMenuHost launcher, PluginContext context, IReadOnlyList<ShellLink> pins,
+        IReadOnlyList<ShellLink> recent, PaletteTheme theme)
+    {
+        List<PaletteEntry> entries =
+        [
+            new("Open Start menu", "Action", () => launcher.ShowStartMenu(), "\uE71D"),
+            new("Quick settings", "Action", ShellActions.QuickSettings, "\uE713"),
+            new("Show desktop", "Action", ShellActions.ShowDesktop, "\uE7F4"),
+            new("Task view", "Action", ShellActions.TaskView, "\uE7C4"),
+            new("Notifications and calendar", "Action", ShellActions.Notifications, "\uE787"),
+            new("Windows Search", "Action", ShellActions.Search, "\uE721"),
+            new("Open Windows settings", "Action", () => new ShellLink("Settings", "ms-settings:").Launch(), "\uE713")
+        ];
+        entries.AddRange(launcher.Entries.Select(e => new PaletteEntry(e.Label, "Action", e.Launch)));
+        var links = recent.Concat(pins).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToArray();
+        entries.AddRange(links.Select(p => new PaletteEntry(p.Name, "Pinned", () => p.Launch(), "\uE718")));
+        entries.AddRange(context.Applications.Select(w => new PaletteEntry(w.Title, "Window", () => w.Activate(), "\uE737")));
+        entries.AddRange(StartMenuPlugin.Programs().Where(e => !links.Any(p =>
+                string.Equals(p.Name, e.Label, StringComparison.OrdinalIgnoreCase)))
+            .Select(e => new PaletteEntry(e.Label, "App", e.Launch, "\uECAA")));
+        var ranked = Prioritize(entries, recent.Select(p => p.Name));
+        launcher.ShowPalette(query => Match(ranked, query), theme);
+    }
+
+    internal static IReadOnlyList<PaletteEntry> Prioritize(List<PaletteEntry> entries, IEnumerable<string> seeds)
+    {
+        List<PaletteEntry> top = [];
+        lock (Recent)
+        {
+            foreach (var key in Recent.Concat(seeds.Select(name => ("Pinned", name))).Distinct())
+            {
+                var match = entries.Find(e => (e.Category, e.Label) == key);
+                if (match == null) continue;
+                top.Add(match);
+                if (top.Count == 3) break;
+            }
+        }
+        return top.Concat(entries.Except(top)).Select(entry => entry with
+        {
+            Category = top.Contains(entry) ? "Recent" : entry.Category,
+            Run = () =>
+            {
+                entry.Run();
+                lock (Recent)
+                {
+                    var key = (entry.Category, entry.Label);
+                    Recent.Remove(key);
+                    Recent.Insert(0, key);
+                    if (Recent.Count > 3) Recent.RemoveAt(3);
+                }
+            }
+        }).ToArray();
+    }
+
+    internal static IReadOnlyList<PaletteEntry> Match(IReadOnlyList<PaletteEntry> entries, string query)
+    {
+        var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (terms.Length == 0) return entries;
+        return entries.Select(e => (Entry: e, Score: Score(e.Label, terms)))
+            .Where(m => m.Score >= 0).OrderByDescending(m => m.Score)
+            .ThenBy(m => m.Entry.Label.Length).Select(m => m.Entry).ToArray();
+    }
+
+    // Prefer exact names, consecutive letters and word starts; allow initials and gaps.
+    private static int Score(string label, string[] terms)
+    {
+        int total = 0;
+        foreach (var term in terms)
+        {
+            if (label.Equals(term, StringComparison.OrdinalIgnoreCase)) { total += 1000; continue; }
+            int contiguous = label.IndexOf(term, StringComparison.OrdinalIgnoreCase);
+            if (contiguous >= 0)
+            {
+                total += contiguous == 0 ? 500 : !char.IsLetterOrDigit(label[contiguous - 1]) ? 420 : 350;
+                continue;
+            }
+            int best = -1;
+            for (int start = 0; start < label.Length; start++)
+            {
+                if (char.ToUpperInvariant(label[start]) != char.ToUpperInvariant(term[0])) continue;
+                int score = start == 0 ? 60 : !char.IsLetterOrDigit(label[start - 1]) ? 45 : 10;
+                int matched = 1;
+                for (int j = start + 1; j < label.Length && matched < term.Length; j++)
+                {
+                    if (char.ToUpperInvariant(label[j]) != char.ToUpperInvariant(term[matched])) { score--; continue; }
+                    score += !char.IsLetterOrDigit(label[j - 1]) || char.IsUpper(label[j]) ? 22 : 6;
+                    matched++;
+                }
+                if (matched == term.Length) best = Math.Max(best, Math.Clamp(score, 1, 300));
+            }
+            if (best < 0) return -1;
+            total += best;
+        }
+        return total;
+    }
+}

@@ -53,7 +53,19 @@ ctx.Text("Ready", badge, 13, Colors.White, face, Alignment.Center);
 var batch = ctx.Finish(new Shadow(new Color(0, 0, 0, 150)));
 ```
 
-`Paint` accepts a solid `Color` or a two-color `Gradient`. Linear angles run clockwise from horizontal in degrees. Radial gradients follow the ellipse inscribed in the bounds. Gradients work on shape fills and strokes, lines, text, button backgrounds and progress fills. Icons use a solid tint.
+`Paint` accepts a solid `Color` or a two-color `Gradient`. Linear angles run clockwise from horizontal in degrees. Radial gradients follow the ellipse inscribed in the bounds. Gradients work on shape fills and strokes, lines, text, button backgrounds and progress fills. Icons use a solid tint. Use `Icon(ShellLinks.Icon(path))` for a Windows shortcut, executable or shell parsing name.
+
+### Pointer animation
+
+Every component accepts `animation:` alongside the pointer callbacks. Use one `WindowsTaskbarFramework.Core.Animation.Motion` per component. For rows, columns and grids pass children as an array when using named callbacks or animations.
+
+```csharp
+var highlight = new Motion(whileHover: 1, whilePressed: .4f, durationMs: 100);
+return Button(Text("Launch"), launch, animation: highlight)
+    .Color(() => new Color(90, 180, 255, (byte)(20 + 55 * highlight.Value)));
+```
+
+Bind any reactive property to `Value`. Press takes precedence over hover. Transitions reverse from the current value and ease out by default (`linear: true` selects linear interpolation). The screen thread stops scheduling frames at rest. Standalone drawings without a screen thread use the target immediately.
 
 `Finish(shadow)` shadows a recorded batch. On a component, `.Shadow(...)` uses the alpha of the whole subtree. Blur is Gaussian standard deviation in logical pixels (0–250). Shadows add no layout space or hit area. Leave room inside the enclosing clip for the blur and offset; item boundaries always clip.
 

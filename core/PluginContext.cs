@@ -20,6 +20,7 @@ public sealed class PluginContext
         IsDebug = registration.Debug;
         Stopping = lifetime.Token;
         screen.DesktopChanged += PublishDesktop;
+        Renderer.ExplorerTaskbar.Changed += OnReplacementChanged;
     }
 
     public string Id { get; }
@@ -32,6 +33,10 @@ public sealed class PluginContext
     public IReadOnlyList<ApplicationWindow> Applications => screen.Applications;
     public nint ForegroundWindow => screen.ForegroundWindow;
     public event Action? DesktopChanged;
+    public bool TaskbarReplaced => Renderer.ExplorerTaskbar.IsReplaced;
+    public IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId) =>
+        screen.GetStartMenuEntries(id);
+    private void OnReplacementChanged() => _ = PostAsync(PublishDesktop);
     private void PublishDesktop()
     {
         try { DesktopChanged?.Invoke(); }
@@ -47,6 +52,14 @@ public sealed class PluginContext
     {
         Stopping.ThrowIfCancellationRequested();
         return screen.AddStartMenu(this, id, order, entries);
+    }
+
+    /// <summary>Take over presentation when a plugin opens this menu on this screen.</summary>
+    public IStartMenu CreateStandaloneMenu(string id, Action<IMenuHost> open, int order = 0)
+    {
+        Stopping.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(open);
+        return screen.AddStartMenu(this, id, order, static () => [], open);
     }
 
     /// <summary>Compute off the screen thread, then apply the result to local signals.</summary>
@@ -79,6 +92,7 @@ public sealed class PluginContext
     internal void Stop()
     {
         screen.DesktopChanged -= PublishDesktop;
+        Renderer.ExplorerTaskbar.Changed -= OnReplacementChanged;
         DesktopChanged = null;
         try { lifetime.Cancel(); }
         finally

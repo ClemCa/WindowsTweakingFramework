@@ -144,10 +144,41 @@ context.CreateStartMenu(() => [new LauncherEntry("Build", BuildProject)], id: "t
 The default ID is `start`. Use `window.ShowStartMenu(start, "tools")` for the
 second menu. Providers run on the screen thread at open, lowest order first.
 Keep the returned `IStartMenu` to change order, hide or dispose that section.
-Unloading a plugin removes only its sections. An empty menu opens no popup.
-The native popup runs a
+Unloading a plugin removes its sections. The native popup runs a
 modal menu loop until dismissed. Windows still handles the Windows key, search
 and its own Start menu.
+
+### Standalone menus
+
+`CreateStartMenu` adds entries. `CreateStandaloneMenu` lets a plugin decide how
+to display a named menu when an item calls `item.ShowMenu("tools")`:
+
+```csharp
+context.CreateStandaloneMenu("tools", host =>
+{
+    var tools = host.Entries;
+    host.ShowPalette(query => tools
+        .Where(e => e.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
+        .Select(e => new PaletteEntry(e.Label, "Tool", e.Launch))
+        .ToArray());
+});
+```
+
+`host.Entries` snapshots extensions for this ID on first access. A provider can
+also call `host.ShowMenu(entries)` for a native popup, open its own UI, or
+delegate to another ID via `host.ShowStartMenu()`. Avoid recursive requests.
+The first visible standalone provider by ascending order, then registration time,
+handles the request. The shared host logs opening errors and tries the next
+provider. With none available the framework displays the contributed entries.
+`item.ShowStartMenu()` falls back to Windows Start if `start` is empty.
+
+The default taskbar opens `actions` explicitly. Its provider uses `int.MaxValue`
+so plugins can take over at normal priority. Contribute with
+`context.CreateStartMenu(() => [new LauncherEntry("Build", BuildProject)], "actions")`.
+Start extensions stay in `start`. Palettes center on the requesting monitor,
+accept mouse and keyboard input, and close on Escape, focus loss, removal of
+the invoking item, or hiding or unloading the provider. Custom windows remain
+the provider's responsibility.
 
 [TranslucentTB's worker](https://github.com/TranslucentTB/TranslucentTB/blob/release/TranslucentTB/taskbar/taskbarattributeworker.cpp)
 listens for `TaskbarCreated` and window show/hide events. Its

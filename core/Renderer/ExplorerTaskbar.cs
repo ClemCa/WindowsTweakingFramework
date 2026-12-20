@@ -9,6 +9,9 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
     private readonly Process guard;
     private int disposed;
     private static int originalAutoHide = -1;
+    private static int replaced;
+    public static bool IsReplaced => Volatile.Read(ref replaced) != 0;
+    internal static event Action? Changed;
 
     // The guard temporarily forces auto-hide for Explorer, including on other monitors.
     internal static bool AutoHide => Volatile.Read(ref originalAutoHide) switch
@@ -21,13 +24,19 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
     {
         this.stop = stop;
         this.guard = guard;
+        Volatile.Write(ref replaced, 1);
+        Changed?.Invoke();
         Exited = WaitForRestoration(guard);
     }
 
     private static async Task WaitForRestoration(Process guard)
     {
         try { await guard.WaitForExitAsync().ConfigureAwait(false); }
-        finally { Volatile.Write(ref originalAutoHide, -1); }
+        finally
+        {
+            if (Interlocked.Exchange(ref replaced, 0) != 0) Changed?.Invoke();
+            Volatile.Write(ref originalAutoHide, -1);
+        }
     }
 
     private static async Task CleanupFailedStart(Process guard, EventWaitHandle stop)

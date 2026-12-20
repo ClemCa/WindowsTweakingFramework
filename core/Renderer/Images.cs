@@ -19,10 +19,12 @@ public sealed partial class BarRenderer
         {
             if (command is DrawIcon icon)
             {
-                if (!File.Exists(icon.Source)) return;
                 imaging ??= Own(new IWICImagingFactory());
-                using var decoder = imaging.CreateDecoderFromFileName(icon.Source);
-                using var frame = decoder.GetFrame(0);
+                bool shell = icon.Source.StartsWith("shell-icon:", StringComparison.Ordinal);
+                if (!shell && !File.Exists(icon.Source)) return;
+                using var decoder = shell ? null : imaging.CreateDecoderFromFileName(icon.Source);
+                using IWICBitmapSource? frame = shell ? ShellBitmap(icon.Source[11..]) : decoder!.GetFrame(0);
+                if (frame == null) return;
                 using var converter = imaging.CreateFormatConverter();
                 converter.Initialize(frame, PixelFormat.Format32bppRGBA).CheckError();
                 bitmap = Upload(converter.Size.Width, converter.Size.Height, icon.Tint, converter, default);

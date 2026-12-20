@@ -15,6 +15,8 @@ public sealed class BarWindow : IDisposable
     private readonly List<(Widget Widget, Func<DrawChain, DrawChain?> Allocate)> items = [];
     private readonly List<(Widget Widget, PixelRect Bounds, PixelRect Clip)> hits = [];
     private Widget? hovered, pressed;
+    private PaletteWindow? palette;
+    private IStartMenu? presenter;
     private (int X, int Y)? pointer;
     private readonly List<DrawBatch> batches = [];
     private readonly Action draw;
@@ -135,7 +137,7 @@ public sealed class BarWindow : IDisposable
         {
             if (!window.visible || window.edge != side) continue;
             if (!window.autoHide) hasFixed = true;
-            hoveredStack |= window.tracking || window.pressed != null;
+            hoveredStack |= window.tracking || window.pressed != null || window.palette != null;
             window.SchedulePosition();
         }
         if (!hoveredStack) screen.PinnedDepth.Remove(side);
@@ -315,6 +317,7 @@ public sealed class BarWindow : IDisposable
     {
         Verify();
         if (items.RemoveAll(item => item.Widget == widget) == 0) return;
+        if (palette?.Owner == widget) palette.Dispose();
         hits.RemoveAll(item => item.Widget == widget);
         widget.Invalidated -= Invalidate;
         if (hovered == widget) hovered = null;
@@ -334,18 +337,73 @@ public sealed class BarWindow : IDisposable
     public void ShowStartMenu(Widget button, string id = IStartMenu.DefaultId, bool nativeFallback = false)
     {
         Verify();
-        var index = hits.FindIndex(hit => hit.Widget == button);
-        if (index < 0 || !shown) return;
-        var bounds = hits[index].Bounds;
+        if (!shown || !hits.Any(h => h.Widget == button)) return;
+        if (palette?.Owner == button && presenter?.Id == id)
+        {
+            palette.Dispose();
+            return;
+        }
+        if (screen.TryOpenMenu(id, this, button)) return;
         var entries = screen.GetStartMenuEntries(id);
         if (entries.Count == 0 && nativeFallback)
         {
             ShowNativeStartMenu();
             return;
         }
+        ShowMenu(button, entries);
+    }
+
+    public void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null) =>
+        ShowPalette(button, search, theme, null);
+
+    internal void ClosePalette(IStartMenu menu)
+    {
+        if (presenter == menu) palette?.Dispose();
+    }
+
+    internal void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme, IStartMenu? menu)
+    {
+        Verify();
+        if (!shown || !hits.Any(h => h.Widget == button)) return;
+        if (palette != null)
+        {
+            bool toggle = palette.Owner == button && presenter == menu;
+            palette.Dispose();
+            if (toggle) return;
+        }
+        var popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, () =>
+        {
+            palette = null;
+            presenter = null;
+            if (visible) Leave();
+        }, error =>
+        {
+            if (menu != null && screen.ReportFailure != null) screen.ReportFailure(menu.OwnerId, error);
+            else ItemFailed?.Invoke(button, error);
+        });
+        presenter = menu;
+        palette = popup;
+        try
+        {
+            Reveal(true);
+            popup.Open(Handle);
+        }
+        catch { popup.Dispose(); throw; }
+    }
+
+    public void ShowMenu(Widget button, string id) => ShowStartMenu(button, id);
+
+    public void ShowMenu(Widget button, IReadOnlyList<LauncherEntry> entries)
+    {
+        Verify();
+        var index = hits.FindIndex(hit => hit.Widget == button);
+        if (index < 0 || !shown) return;
+        var bounds = hits[index].Bounds;
         var origin = (painted ?? bar).Bounds;
-        screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, (int)MathF.Round((bounds.X - origin.X) * bar.Scale),
-            (int)MathF.Round((bounds.Y - origin.Y) * bar.Scale), entries));
+        int x = (int)MathF.Round((bounds.X - origin.X) * bar.Scale);
+        int y = (int)MathF.Round((bounds.Y - origin.Y) * bar.Scale);
+        if (hovered == button && pointer is { } p) (x, y) = p;
+        screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, x, y, entries));
     }
 
     public void Show()
@@ -368,6 +426,7 @@ public sealed class BarWindow : IDisposable
 
     private void ReleaseSurface()
     {
+        palette?.Dispose();
         settle?.Dispose();
         settle = null;
         slideVersion++;
@@ -477,6 +536,7 @@ public sealed class BarWindow : IDisposable
             hits.Add((widget, item.Bounds, item.Clip));
         }
         renderer.Render(bar, batches);
+        if (palette != null && !hits.Any(hit => hit.Widget == palette.Owner)) palette.Dispose();
         painted = bar;
         if (pressed != null && !hits.Any(hit => hit.Widget == pressed)) CancelPress();
         if (pointer is { } p) RoutePointer(p.X, p.Y, 0x0200);
@@ -505,7 +565,7 @@ public sealed class BarWindow : IDisposable
     {
         var hwnd = NativeWindow.UnderPointer();
         foreach (var window in screen.Windows)
-            if (window.visible && window.edge == edge && window.Handle == hwnd) return;
+            if (window.visible && window.edge == edge && (window.Handle == hwnd || window.palette != null)) return;
         Reveal(false);
     }
 
@@ -529,6 +589,11 @@ public sealed class BarWindow : IDisposable
                 screen.Explorer?.Rediscover();
                 SchedulePosition();
                 return 0;
+            // STATIC defaults to HTTRANSPARENT, so real pointer input would pass through
+            // even though directly posted mouse messages worked in tests.
+            case 0x0084 when visible: return 1; // WM_NCHITTEST: HTCLIENT
+            // Keep the palette focused until the bar finishes handling the click.
+            case 0x0021 when palette != null && (l >> 16) == 0x0201: return 3; // MA_NOACTIVATE
             case 0x0200 when visible: // WM_MOUSEMOVE
                 if (!tracking) tracking = NativeWindow.TrackLeave(hwnd);
                 if (tracking) Reveal(true);
@@ -543,7 +608,9 @@ public sealed class BarWindow : IDisposable
                 QueuePointer(l, message);
                 return 0;
             case 0x0202: // WM_LBUTTONUP
+                var previousPalette = palette;
                 QueuePointer(l, message);
+                if (previousPalette != null) screen.PostWindowAction(previousPalette.Dispose);
                 if (NativeWindow.GetCapture() == hwnd) NativeWindow.ReleaseCapture();
                 return 0;
             case 0x0215: // WM_CAPTURECHANGED

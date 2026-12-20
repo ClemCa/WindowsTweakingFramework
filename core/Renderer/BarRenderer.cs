@@ -34,6 +34,9 @@ public sealed partial class BarRenderer : IDisposable
     private bool disposed;
 
     public BarRenderer(nint window, DrawChain bar, bool software = false)
+        : this(window, bar, software, true) { }
+
+    internal BarRenderer(nint window, DrawChain bar, bool software, bool aboveChildren)
     {
         monitor = bar.Monitor;
         VerifyAccess();
@@ -68,7 +71,7 @@ public sealed partial class BarRenderer : IDisposable
                 using var buffer = swapChain.GetBuffer<IDXGISurface>(0);
                 target = Own(context.CreateBitmapFromDxgiSurface(buffer, properties));
                 composition = Own(DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgi));
-                composition.CreateTargetForHwnd(window, true, out var root).CheckError();
+                composition.CreateTargetForHwnd(window, aboveChildren, out var root).CheckError();
                 Own(root);
                 visual = Own(composition.CreateVisual());
                 visual.SetContent(swapChain).CheckError();

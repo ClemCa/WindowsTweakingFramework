@@ -149,11 +149,12 @@ public sealed partial class Widget
         finally { dispatching = false; }
     }
 
-    private static void Notify(State s, Flags next)
+    private void Notify(State s, Flags next)
     {
         var changed = s.Active ^ next;
         s.Active = next;
         var events = s.Node.Events!;
+        events.Animation?.Update(itemChain?.Monitor.Worker, (next & Flags.Hover) != 0, (next & Flags.Pressed) != 0);
         if ((changed & Flags.Hover) != 0) events.Hover?.Invoke((next & Flags.Hover) != 0);
         if ((changed & Flags.InHover) != 0) events.InHover?.Invoke((next & Flags.InHover) != 0);
         if ((changed & Flags.Pressed) != 0) events.Pressed?.Invoke((next & Flags.Pressed) != 0);

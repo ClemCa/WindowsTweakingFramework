@@ -239,6 +239,12 @@ internal sealed class Desktop(Action<string, Exception> report)
 
     private sealed class BarHandle(Bar bar, PluginContext caller) : Handle(bar, caller), IBar
     {
+        public Task<ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default)
+        {
+            Verify();
+            return ExplorerTaskbar.HideAsync(bar.Window, token);
+        }
+
         public string MonitorId
         {
             get => bar.MonitorId;
@@ -346,6 +352,21 @@ internal sealed class Desktop(Action<string, Exception> report)
     {
         protected Widget Widget => item.Widget;
         public IRegion Region => new RegionHandle(item.Parent, Caller);
+        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null)
+        {
+            Verify();
+            item.Root.Window.ShowPalette(item.Widget, search, theme);
+        }
+        public void ShowMenu(string id)
+        {
+            Verify();
+            item.Root.Window.ShowMenu(item.Widget, id);
+        }
+        public void ShowMenu(IReadOnlyList<LauncherEntry> entries)
+        {
+            Verify();
+            item.Root.Window.ShowMenu(item.Widget, entries);
+        }
         public void ShowStartMenu(string id = IStartMenu.DefaultId)
         {
             Verify();

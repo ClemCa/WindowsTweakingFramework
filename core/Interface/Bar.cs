@@ -18,6 +18,8 @@ public interface IBar : IRegistration
     /// <summary>Null follows the Windows taskbar preference.</summary>
     bool? AutoHide { get; set; }
     Orientation Orientation { get; }
+    /// <summary>Opt in after this bar is visible. One guard covers the entire session.</summary>
+    Task<Renderer.ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default);
 
     IReadOnlyList<IRegion> Regions { get; }
 
