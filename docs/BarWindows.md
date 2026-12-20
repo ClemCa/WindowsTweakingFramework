@@ -58,7 +58,12 @@ alone. To add a second bottom bar, use `new BarWindow(screen, x, y, Edge.Bottom,
 and call `Show()`. Windows auto-hide may leave no reserved space when the
 native bar is hidden.
 
-Fixed bars (the default) share one [appbar reservation](https://learn.microsoft.com/windows/win32/shell/application-desktop-toolbars)
+`AutoHide` defaults to `null`, following the Windows taskbar auto-hide preference.
+Set it to `false` for a fixed bar or `true` for an overlay. Assign `null` to
+resume following Windows. `EffectiveAutoHide` reports the resolved behavior.
+While the Explorer guard is active, bars inherit the preference from before suppression.
+
+Fixed bars share one [appbar reservation](https://learn.microsoft.com/windows/win32/shell/application-desktop-toolbars)
 per monitor edge, sized to their combined thickness. Maximized windows use the
 remaining space. Hiding or removing the last fixed bar releases that reservation.
 

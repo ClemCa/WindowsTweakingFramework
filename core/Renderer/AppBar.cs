@@ -7,7 +7,7 @@ namespace WindowsTaskbarFramework.Core.Renderer;
 internal sealed class AppBar : IDisposable
 {
     private const uint Callback = 0x8001;
-    private static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
+    internal static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private readonly NativeWindow.Procedure procedure;
     private readonly Action changed;
     private Data data;
@@ -25,6 +25,12 @@ internal sealed class AppBar : IDisposable
         public uint Message, Side;
         public Bounds Rect;
         public nint Parameter;
+    }
+
+    internal static bool ReadAutoHide()
+    {
+        var state = new Data { Size = (uint)Marshal.SizeOf<Data>() };
+        return (SHAppBarMessage(4, ref state) & 1) != 0; // ABM_GETSTATE, ABS_AUTOHIDE
     }
 
     internal AppBar(Edge edge, NativeWindow.MonitorInfo monitor, Action changed)
@@ -81,7 +87,7 @@ internal sealed class AppBar : IDisposable
             accepted = null;
             changed();
         }
-        else if (message == Callback && w == 1) changed(); // ABN_POSCHANGED
+        else if (message == Callback && w is 0 or 1) changed(); // ABN_STATECHANGE, ABN_POSCHANGED
         else if (message == 0x0010) return 0; // WM_CLOSE: the stack owns this window
         return NativeWindow.DefSubclassProc(hwnd, message, w, l);
     }

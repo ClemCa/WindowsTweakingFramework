@@ -8,12 +8,33 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
     private readonly EventWaitHandle stop;
     private readonly Process guard;
     private int disposed;
+    private static int originalAutoHide = -1;
+
+    // The guard temporarily forces auto-hide for Explorer, including on other monitors.
+    internal static bool AutoHide => Volatile.Read(ref originalAutoHide) switch
+    {
+        -1 => AppBar.ReadAutoHide(),
+        var value => value != 0
+    };
 
     private ExplorerTaskbar(EventWaitHandle stop, Process guard)
     {
         this.stop = stop;
         this.guard = guard;
-        Exited = guard.WaitForExitAsync();
+        Exited = WaitForRestoration(guard);
+    }
+
+    private static async Task WaitForRestoration(Process guard)
+    {
+        try { await guard.WaitForExitAsync().ConfigureAwait(false); }
+        finally { Volatile.Write(ref originalAutoHide, -1); }
+    }
+
+    private static async Task CleanupFailedStart(Process guard, EventWaitHandle stop)
+    {
+        using (guard)
+        using (stop)
+            await WaitForRestoration(guard).ConfigureAwait(false);
     }
 
     /// <summary>Completes when the guard exits, including emergency restoration.</summary>
@@ -36,9 +57,12 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
                 ArgumentList = { "--guard", Environment.ProcessId.ToString(), replacement.Handle.ToString(), id }
             }
         };
+        bool acquired = false, started = false;
         try
         {
-            guard.Start();
+            acquired = Interlocked.CompareExchange(ref originalAutoHide, AppBar.ReadAutoHide() ? 1 : 0, -1) == -1;
+            if (!acquired) throw new InvalidOperationException("Explorer suppression is already active.");
+            started = guard.Start();
             if (await guard.StandardOutput.ReadLineAsync(token).AsTask()
                 .WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false) != "ready")
                 throw new InvalidOperationException("Explorer taskbar suppression failed. Check the visible replacement window and recovery hotkey.");
@@ -47,8 +71,14 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
         catch
         {
             stop.Set();
-            stop.Dispose();
-            guard.Dispose();
+            // Preserve the startup timeout even if Explorer is unresponsive.
+            if (started) _ = CleanupFailedStart(guard, stop);
+            else
+            {
+                if (acquired) Volatile.Write(ref originalAutoHide, -1);
+                stop.Dispose();
+                guard.Dispose();
+            }
             throw;
         }
     }

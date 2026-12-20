@@ -13,7 +13,8 @@ public interface IBar : IRegistration
     string MonitorId { get; set; }
     Edge Edge { get; set; }
     float Thickness { get; set; }
-    bool AutoHide { get; set; }
+    /// <summary>Null follows the Windows taskbar preference.</summary>
+    bool? AutoHide { get; set; }
     Orientation Orientation { get; }
 
     IReadOnlyList<IRegion> Regions { get; }

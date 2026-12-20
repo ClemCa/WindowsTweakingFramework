@@ -22,18 +22,20 @@ public sealed class BarWindow : IDisposable
     private float thickness;
     private int order;
     private bool visible, shown, pending, reposition, autoHide, tracking;
+    private bool? autoHideOverride;
 
     public nint Handle { get; private set; }
     public event Action<Exception>? Failed;
     public Exception? LastError { get; private set; }
 
     public BarWindow(ScreenThread screen, int x, int y, Edge edge, float thickness, int order = 0,
-        bool autoHide = false)
+        bool? autoHide = null)
     {
         this.screen = screen;
         this.order = order;
-        this.autoHide = autoHide;
         if (!screen.CheckAccess()) throw new InvalidOperationException("Create windows on the screen thread.");
+        autoHideOverride = autoHide;
+        this.autoHide = autoHide ?? ExplorerTaskbar.AutoHide;
         callback = OnMessage;
         draw = Draw;
         Handle = NativeWindow.Create(x, y, callback);
@@ -57,17 +59,26 @@ public sealed class BarWindow : IDisposable
         if (!screen.CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
     }
 
-    /// <summary>Overlay applications on hover, sharing one reveal strip per edge.</summary>
-    public bool AutoHide
+    /// <summary>Null follows Windows; true overlays applications and false reserves space.</summary>
+    public bool? AutoHide
     {
-        get => autoHide;
+        get => autoHideOverride;
         set
         {
             Verify();
-            if (autoHide == value) return;
-            autoHide = value;
-            if (visible) Reflow(edge);
+            autoHideOverride = value;
+            RefreshAutoHide();
         }
+    }
+
+    public bool EffectiveAutoHide => autoHide;
+
+    private void RefreshAutoHide()
+    {
+        var next = autoHideOverride ?? ExplorerTaskbar.AutoHide;
+        if (next == autoHide) return;
+        autoHide = next;
+        if (visible) Reflow(edge);
     }
 
     /// <summary>Fixed bars first, then auto-hiding bars. Creation order breaks ties within each group.</summary>
@@ -256,7 +267,11 @@ public sealed class BarWindow : IDisposable
         if (Handle == 0 || !visible) return;
         try
         {
-            if (reposition) Position();
+            if (reposition)
+            {
+                RefreshAutoHide();
+                Position();
+            }
             try { if (!Collapsed) Present(); }
             catch (Exception e) when ((uint)e.HResult is 0x8899000C or 0x887A0005 or 0x887A0006 or 0x887A0007)
             {
@@ -330,7 +345,8 @@ public sealed class BarWindow : IDisposable
             case 0x0010: // WM_CLOSE
                 screen.PostWindowAction(Dispose);
                 return 0;
-            case 0x001A when w == 0x002F: // WM_SETTINGCHANGE, SPI_SETWORKAREA
+            case 0x001A when w == 0x002F || autoHideOverride == null: // WM_SETTINGCHANGE
+            case var created when created != 0 && created == AppBar.TaskbarCreated:
             case 0x007E: // WM_DISPLAYCHANGE
             case 0x02E0: // WM_DPICHANGED
                 SchedulePosition();
