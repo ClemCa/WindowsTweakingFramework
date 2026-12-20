@@ -6,6 +6,7 @@ using Vortice.DirectWrite;
 using Vortice.DXGI;
 using Vortice.Mathematics;
 using WindowsTaskbarFramework.Core.Drawing;
+using WindowsTaskbarFramework.Core.Interface;
 using AlphaMode = Vortice.DCommon.AlphaMode;
 using PixelFormat = Vortice.DCommon.PixelFormat;
 
@@ -24,6 +25,8 @@ public sealed partial class BarRenderer : IDisposable
     private readonly ID2D1SolidColorBrush brush;
     private readonly IDWriteFactory write;
     private readonly IDXGISwapChain1? swapChain;
+    private readonly IDCompositionDevice? composition;
+    private readonly IDCompositionVisual? visual;
     private readonly ID2D1Bitmap1 target;
     private readonly MonitorContext monitor;
     private readonly SizeI size;
@@ -64,10 +67,10 @@ public sealed partial class BarRenderer : IDisposable
                 swapChain = Own(factory.CreateSwapChainForComposition(device, description, null));
                 using var buffer = swapChain.GetBuffer<IDXGISurface>(0);
                 target = Own(context.CreateBitmapFromDxgiSurface(buffer, properties));
-                var composition = Own(DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgi));
+                composition = Own(DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgi));
                 composition.CreateTargetForHwnd(window, true, out var root).CheckError();
                 Own(root);
-                var visual = Own(composition.CreateVisual());
+                visual = Own(composition.CreateVisual());
                 visual.SetContent(swapChain).CheckError();
                 root.SetRoot(visual).CheckError();
                 composition.Commit().CheckError();
@@ -81,6 +84,36 @@ public sealed partial class BarRenderer : IDisposable
             Dispose();
             throw;
         }
+    }
+
+    // The HWND clips the translated swap chain. DWM samples the curve at display
+    // refresh rate, independently of Explorer's location events and widget draws.
+    internal void Slide(Edge edge, float from, float to, float seconds)
+    {
+        VerifyAccess();
+        bool horizontal = edge is Edge.Left or Edge.Right;
+        float distance = (horizontal ? size.Width : size.Height) * (edge is Edge.Left or Edge.Top ? -1 : 1);
+        visual!.SetOffsetX(0f).CheckError();
+        visual.SetOffsetY(0f).CheckError();
+        if (seconds <= 0)
+        {
+            if (horizontal) visual.SetOffsetX(distance * to).CheckError();
+            else visual.SetOffsetY(distance * to).CheckError();
+        }
+        else
+        {
+            composition!.CreateAnimation(out var animation).CheckError();
+            using (animation)
+            {
+                float delta = distance * (to - from);
+                animation.AddCubic(0, distance * from, 2 * delta / seconds,
+                    -delta / (seconds * seconds), 0).CheckError();
+                animation.End(seconds, distance * to).CheckError();
+                if (horizontal) visual.SetOffsetX(animation).CheckError();
+                else visual.SetOffsetY(animation).CheckError();
+            }
+        }
+        composition!.Commit().CheckError();
     }
 
     private T Own<T>(T resource) where T : IDisposable
@@ -119,7 +152,8 @@ public sealed partial class BarRenderer : IDisposable
             images.EndFrame();
             result.CheckError();
         }
-        swapChain?.Present(1, PresentFlags.None).CheckError();
+        // Flip sequential: allow DWM to take the newest update on the next refresh.
+        swapChain?.Present(0, PresentFlags.None).CheckError();
     }
 
     public void Dispose()

@@ -13,6 +13,9 @@ public sealed partial class Widget : IDisposable
     private DrawChain? itemChain;
     private bool rendering, notifying, disposed;
     private int frame;
+    private List<DrawBatch>? retained;
+    private bool layoutDirty = true;
+    private readonly List<(State Button, DrawChain Chain, List<DrawBatch> Output, int Index)> buttons = [];
 
     public Widget(Func<WidgetLayout, UiNode> build, Func<string, float, Size> measureText)
         : this(build, (text, size, _) => measureText(text, size)) { }
@@ -42,6 +45,12 @@ public sealed partial class Widget : IDisposable
 
     private void Invalidate()
     {
+        layoutDirty = true;
+        InvalidatePaint();
+    }
+
+    private void InvalidatePaint()
+    {
         if (rendering || NeedsRender || disposed) return;
         NeedsRender = true;
         Invalidated?.Invoke();
@@ -52,6 +61,22 @@ public sealed partial class Widget : IDisposable
 
     public IReadOnlyList<DrawBatch> Render(DrawChain allocation,
         Orientation orientation = Orientation.Horizontal)
+        => RenderCore(allocation, orientation, false);
+
+    // Only the window may reuse a mutable recording. Public Render results remain snapshots.
+    internal List<DrawBatch> Record(DrawChain allocation, Orientation orientation)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (retained == null || layoutDirty || orientation != currentOrientation || allocation != itemChain)
+            return RenderCore(allocation, orientation, true);
+        if (!NeedsRender) return retained;
+        foreach (var (button, chain, output, index) in buttons)
+            if (button.InkDirty) output[index] = ButtonBackground(button, chain);
+        NeedsRender = false;
+        return retained;
+    }
+
+    private List<DrawBatch> RenderCore(DrawChain allocation, Orientation orientation, bool retain)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (rendering || notifying) throw new InvalidOperationException("Recursive rendering is unsupported.");
@@ -64,7 +89,11 @@ public sealed partial class Widget : IDisposable
         frame++;
         targets.Clear();
         listeners.Clear();
-        List<DrawBatch> output = [];
+        buttons.Clear();
+        var output = retained ?? [];
+        output.Clear();
+        retained = retain ? output : null;
+        layoutDirty = true;
         WidgetSizeRequest request = default;
         try
         {
@@ -82,6 +111,7 @@ public sealed partial class Widget : IDisposable
                 nodes.Remove(node);
             }
             NeedsRender = false;
+            layoutDirty = false;
         }
         finally { rendering = false; }
 
@@ -104,6 +134,8 @@ public sealed partial class Widget : IDisposable
         ResetPointer();
         foreach (var state in nodes.Values) state.Dispose();
         nodes.Clear();
+        retained = null;
+        buttons.Clear();
         targets.Clear();
         listeners.Clear();
         Invalidated = null;
@@ -169,6 +201,7 @@ public sealed partial class Widget : IDisposable
 
         public void Dispose()
         {
+            ButtonInk?.Dispose();
             foreach (var binding in bindings.Values) binding.Dispose();
         }
     }

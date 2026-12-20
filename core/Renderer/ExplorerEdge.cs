@@ -32,7 +32,7 @@ internal sealed class ExplorerEdge : IDisposable
         }
         else if (type == 0x8001) discover = true; // destroyed
         else if (type is not (0x8002 or 0x8003 or 0x800B)) return; // show, hide, location
-        foreach (var window in screen.Windows) window.SchedulePosition();
+        foreach (var window in screen.Windows) window.ScheduleMovement();
     }
 
     private static bool IsTray(nint hwnd)

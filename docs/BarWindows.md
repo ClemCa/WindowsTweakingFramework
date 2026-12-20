@@ -77,8 +77,10 @@ remaining space. Hiding or removing the last fixed bar releases that reservation
 Use `autoHide: true` or set `window.AutoHide` on the worker to overlay applications
 without reserving space. Moving the pointer onto the shared one-physical-pixel
 strip just inside the fixed bars reveals the whole auto-hiding group. Leaving
-the group collapses it and releases its drawing surfaces. The strip stays visible
-to the Explorer guard. Explicit `Hide()` removes the bar from the stack entirely.
+the group slides each bar toward the edge, clipped to its window. DirectComposition
+animates the last frame. Auto-hide keeps a full-size surface per bar ready for
+the next reveal and defers widget redraws while collapsed. The strip stays visible
+to the Explorer guard. Explicit `Hide()` removes the bar and releases the surface.
 
 Choose the action independently for each button: `window.ShowNativeStartMenu`
 requests Windows Start at its system placement, while `() => window.ShowStartMenu(start)`
