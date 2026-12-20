@@ -2,6 +2,10 @@ namespace WindowsTaskbarFramework.Core.Drawing.Components;
 
 public enum Orientation { Horizontal, Vertical }
 
+/// <summary>Called on entry (true) and exit (false). In variants include targets above this node.</summary>
+internal sealed record Interaction(Action<bool>? Hover = null, Action<bool>? InHover = null,
+    Action<bool>? Pressed = null, Action<bool>? InPressed = null);
+
 /// <summary>Auto uses the measured size. Explicit lengths use the drawing API's units.</summary>
 public readonly record struct Length
 {
@@ -45,6 +49,7 @@ public sealed class UiNode
     internal Func<UiNode?>? Branch { get; init; }
     internal Action<DrawContext>? Paint { get; init; }
     internal Action? Click { get; init; }
+    internal Interaction? Events { get; init; }
     internal Func<float>? Progress { get; init; }
     internal Func<Length> W = () => UI.Auto, H = () => UI.Auto;
     internal Func<float> FontHeight = () => 14;
@@ -118,42 +123,107 @@ public static class UI
 
     public static Signal<T> Signal<T>(T initial) => new(initial);
 
-    public static UiNode Button(UiNode child, Action onClick) =>
-        new(Kind.Button, child) { Click = onClick, Tint = () => new Color(255, 255, 255, 32) };
+    private static Interaction? Events(Action<bool>? onHover, Action<bool>? inHover,
+        Action<bool>? onPressed, Action<bool>? inPressed) =>
+        onHover == null && inHover == null && onPressed == null && inPressed == null
+            ? null : new(onHover, inHover, onPressed, inPressed);
 
-    public static UiNode Text(string text) => Text(() => text);
-    public static UiNode Text(Func<string> text) => new(Kind.Text) { Content = text };
+    public static UiNode Button(UiNode child, Action onClick,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Button, child)
+        {
+            Click = onClick, Tint = () => new Color(255, 255, 255, 32),
+            Events = Events(onHover, inHover, onPressed, inPressed)
+        };
 
-    public static UiNode Icon(string source) => Icon(() => source);
-    public static UiNode Icon(Func<string> source) => new(Kind.Icon) { Content = source };
+    public static UiNode Text(string text,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        Text(() => text, onHover, inHover, onPressed, inPressed);
 
-    public static UiNode ProgressBar(float value) => ProgressBar(() => value);
-    public static UiNode ProgressBar(Func<float> value) => new(Kind.Progress) { Progress = value };
+    public static UiNode Text(Func<string> text,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Text) { Content = text, Events = Events(onHover, inHover, onPressed, inPressed) };
 
-    public static UiNode Canvas(Action<DrawContext> paint) =>
-        new UiNode(Kind.Canvas) { Paint = paint }.Size(Fill);
+    public static UiNode Icon(string source,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        Icon(() => source, onHover, inHover, onPressed, inPressed);
 
-    public static UiNode Canvas(Func<PixelSize> measure, Action<DrawContext> paint) =>
-        new(Kind.Canvas) { MeasureContent = measure, Paint = paint };
+    public static UiNode Icon(Func<string> source,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Icon) { Content = source, Events = Events(onHover, inHover, onPressed, inPressed) };
+
+    public static UiNode ProgressBar(float value,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        ProgressBar(() => value, onHover, inHover, onPressed, inPressed);
+
+    public static UiNode ProgressBar(Func<float> value,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Progress) { Progress = value, Events = Events(onHover, inHover, onPressed, inPressed) };
+
+    public static UiNode Canvas(Action<DrawContext> paint,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new UiNode(Kind.Canvas) { Paint = paint, Events = Events(onHover, inHover, onPressed, inPressed) }.Size(Fill);
+
+    public static UiNode Canvas(Func<PixelSize> measure, Action<DrawContext> paint,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Canvas) { MeasureContent = measure, Paint = paint, Events = Events(onHover, inHover, onPressed, inPressed) };
 
     public static UiNode Row(params UiNode[] children) => new(Kind.Row, children);
     public static UiNode Column(params UiNode[] children) => new(Kind.Column, children);
+    public static UiNode Row(UiNode[] children,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Row, children) { Events = Events(onHover, inHover, onPressed, inPressed) };
 
-    public static UiNode Box(Func<Layout, UiNode> build) =>
-        new UiNode(Kind.Box) { Build = build }.Size(Fill);
+    public static UiNode Column(UiNode[] children,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Column, children) { Events = Events(onHover, inHover, onPressed, inPressed) };
+
+    public static UiNode Box(Func<Layout, UiNode> build,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new UiNode(Kind.Box) { Build = build, Events = Events(onHover, inHover, onPressed, inPressed) }.Size(Fill);
 
     /// <summary>Measure the returned subtree before placing it. Auto axes receive the available size during measurement.</summary>
-    public static UiNode Component(Func<Layout, UiNode> build) => new(Kind.Box) { Build = build };
-    public static UiNode Component(Func<UiNode> build) => Component(_ => build());
+    public static UiNode Component(Func<Layout, UiNode> build,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Box) { Build = build, Events = Events(onHover, inHover, onPressed, inPressed) };
 
-    public static UiNode Show(Func<bool> when, Func<UiNode> then, Func<UiNode>? otherwise = null) =>
-        new(Kind.Show) { Branch = () => when() ? then() : otherwise?.Invoke() };
+    public static UiNode Component(Func<UiNode> build,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        Component(_ => build(), onHover, inHover, onPressed, inPressed);
+
+    public static UiNode Show(Func<bool> when, Func<UiNode> then, Func<UiNode>? otherwise = null,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null) =>
+        new(Kind.Show) { Branch = () => when() ? then() : otherwise?.Invoke(), Events = Events(onHover, inHover, onPressed, inPressed) };
 
     /// <summary>Unpositioned children fill available cells left to right, then top to bottom.</summary>
     public static UiNode Grid(Length[] columns, Length[] rows, params UiNode[] children)
+        => Grid(columns, rows, children, onHover: null);
+
+    public static UiNode Grid(Length[] columns, Length[] rows, UiNode[] children,
+        Action<bool>? onHover = null, Action<bool>? inHover = null,
+        Action<bool>? onPressed = null, Action<bool>? inPressed = null)
     {
         ArgumentOutOfRangeException.ThrowIfZero(columns.Length);
         ArgumentOutOfRangeException.ThrowIfZero(rows.Length);
-        return new(Kind.Grid, children) { Columns = [.. columns], Rows = [.. rows] };
+        return new(Kind.Grid, children)
+        {
+            Columns = [.. columns], Rows = [.. rows],
+            Events = Events(onHover, inHover, onPressed, inPressed)
+        };
     }
 }

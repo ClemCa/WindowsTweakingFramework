@@ -45,7 +45,12 @@ public sealed partial class ScreenThread
     public IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId)
     {
         VerifyMenuAccess();
-        return menus.Where(menu => menu.Id == id && menu.Visible)
-            .OrderBy(menu => menu.Order).SelectMany(menu => menu.Entries()).ToArray();
+        List<LauncherEntry> result = [];
+        foreach (var menu in menus.Where(menu => menu.Id == id && menu.Visible).OrderBy(menu => menu.Order))
+        {
+            try { result.AddRange(menu.Entries()); }
+            catch (Exception error) when (ReportFailure != null) { ReportFailure(menu.OwnerId, error); }
+        }
+        return result;
     }
 }

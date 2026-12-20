@@ -6,7 +6,6 @@ public sealed partial class Widget
     private void DrawButton(State s, DrawChain chain, List<DrawBatch> output)
     {
         if (chain.Bounds.Width == 0 || chain.Bounds.Height == 0) return;
-        buttons.Add((chain.Clip, s.Node.Click!));
         var ctx = new DrawContext(chain);
         ctx.Rectangle(ctx.Bounds, fill: s.Ink, cornerRadius: 4);
         output.Add(ctx.Finish());

@@ -56,3 +56,31 @@ var batch = ctx.Finish(new Shadow(new Color(0, 0, 0, 150)));
 `Paint` accepts a solid `Color` or a two-color `Gradient`. Linear angles run clockwise from horizontal in degrees. Radial gradients follow the ellipse inscribed in the bounds. Gradients work on shape fills and strokes, lines, text, button backgrounds and progress fills. Icons use a solid tint.
 
 `Finish(shadow)` shadows a recorded batch. On a component, `.Shadow(...)` uses the alpha of the whole subtree. Blur is Gaussian standard deviation in logical pixels (0–250). Shadows add no layout space or hit area. Leave room inside the enclosing clip for the blur and offset; item boundaries always clip.
+
+## Pointer states
+
+Pass handlers directly as optional arguments. They receive `true` when the state starts and `false` when it ends. Use a signal to drive styling:
+
+```csharp
+var over = Signal(false);
+var down = Signal(false);
+var button = Button(Text("Launch"),
+    onClick: Launch,
+    onHover: value => over.Value = value,
+    onPressed: value => down.Value = value)
+    .Padding(6)
+    .Color(() => new Color(255, 255, 255, (byte)(down.Value ? 90 : over.Value ? 60 : 32)));
+```
+
+From the perspective of the component receiving the callback:
+
+| State | Direct target |
+| --- | --- |
+| `onHover` | This component or a descendant |
+| `inHover` | This component or an ancestor |
+| `onPressed` | This component or a descendant when pressed |
+| `inPressed` | This component or an ancestor when pressed |
+
+The deepest visible component under the pointer is the direct target. Its own two variants are both true. Hovering a button's padding sets `inHover` on its label. Hovering the label sets `onHover` on the button. A sibling of the label receives neither in the latter case.
+
+For rows, columns and grids with handlers, group children in an array: `Row([Icon("app.png"), Text("Launch")], onHover: Highlight)`. The press stays with its original target until release or cancellation. A click requires pressing and releasing inside the same button. Removing the pressed target cancels the gesture.

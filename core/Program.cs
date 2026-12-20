@@ -36,6 +36,12 @@ public class Engine
 
     public DrawChain GetScreen(string monitorId) => screens[monitorId];
 
+    internal void ForgetScreen(MonitorContext monitor)
+    {
+        if (screens.TryGetValue(monitor.Id, out var root) && root.Monitor == monitor)
+            screens.TryRemove(new KeyValuePair<string, DrawChain>(monitor.Id, root));
+    }
+
     /// <summary>Call on the host after SetScreen, before creating this monitor's widgets.</summary>
     public ScreenThread StartScreenThread(string monitorId) => new(GetScreen(monitorId).Monitor);
 

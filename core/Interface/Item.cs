@@ -6,6 +6,7 @@ namespace WindowsTaskbarFramework.Core.Interface;
 public interface IItem : IRegistration
 {
     IRegion Region { get; }
+    void ShowStartMenu(string id = IStartMenu.DefaultId);
 }
 
 /// <summary>The container assigns both dimensions and clips drawing to the allocation.</summary>

@@ -13,7 +13,9 @@ public sealed class BarWindow : IDisposable
     private readonly ScreenThread screen;
     private readonly NativeWindow.Procedure callback;
     private readonly List<(Widget Widget, Func<DrawChain, DrawChain?> Allocate)> items = [];
-    private readonly List<(Widget Widget, PixelRect Bounds)> hits = [];
+    private readonly List<(Widget Widget, PixelRect Bounds, PixelRect Clip)> hits = [];
+    private Widget? hovered, pressed;
+    private (int X, int Y)? pointer;
     private readonly List<DrawBatch> batches = [];
     private readonly Action draw;
     private BarRenderer? renderer;
@@ -27,6 +29,13 @@ public sealed class BarWindow : IDisposable
     public nint Handle { get; private set; }
     public event Action<Exception>? Failed;
     public Exception? LastError { get; private set; }
+    internal Action<DrawChain>? ArrangeItems { get; set; }
+    internal Action<Widget, Exception>? ItemFailed { get; set; }
+    internal Color Background { get; set; }
+
+    public BarWindow(ScreenThread screen, Edge edge, float thickness, int order = 0, bool? autoHide = null)
+        : this(screen, (screen.Display ?? throw new InvalidOperationException("Requires a WindowsHost display.")).X,
+            screen.Display.Y, edge, thickness, order, autoHide) { }
 
     public BarWindow(ScreenThread screen, int x, int y, Edge edge, float thickness, int order = 0,
         bool? autoHide = null)
@@ -141,6 +150,11 @@ public sealed class BarWindow : IDisposable
     {
         reposition = false;
         var (info, scale) = NativeWindow.Monitor(Handle);
+        if (screen.Display is { } display && (info.Left != display.X || info.Top != display.Y))
+        {
+            NativeWindow.Place(Handle, display.X, display.Y, 1, 1, screen.IsFullscreen);
+            (info, scale) = NativeWindow.Monitor(Handle);
+        }
         var root = Engine.Instance.SetScreen(screen.Monitor.Id, (info.Right - info.Left) / scale,
             (info.Bottom - info.Top) / scale, scale);
         var fixedStack = Stack(scale, false);
@@ -180,7 +194,7 @@ public sealed class BarWindow : IDisposable
         if (Collapsed || bar == null || bar.Scale != scale || bar.GetSize() != next.GetSize()) ReleaseSurface();
         bar = next;
         NativeWindow.Place(Handle, info.Left + (int)MathF.Round(b.X * scale), info.Top + (int)MathF.Round(b.Y * scale),
-            (int)MathF.Round(b.Width * scale), (int)MathF.Round(b.Height * scale));
+            (int)MathF.Round(b.Width * scale), (int)MathF.Round(b.Height * scale), screen.IsFullscreen);
     }
 
     /// <summary>Stable measurement callback across surface recreation.</summary>
@@ -208,6 +222,9 @@ public sealed class BarWindow : IDisposable
         if (items.RemoveAll(item => item.Widget == widget) == 0) return;
         hits.RemoveAll(item => item.Widget == widget);
         widget.Invalidated -= Invalidate;
+        if (hovered == widget) hovered = null;
+        if (pressed == widget) pressed = null;
+        widget.ResetPointer();
         Invalidate();
     }
 
@@ -219,14 +236,20 @@ public sealed class BarWindow : IDisposable
     }
 
     /// <summary>Open a launcher at the inner edge of the bar, aligned to the last rendered item.</summary>
-    public void ShowStartMenu(Widget button, string id = IStartMenu.DefaultId)
+    public void ShowStartMenu(Widget button, string id = IStartMenu.DefaultId, bool nativeFallback = false)
     {
         Verify();
         var index = hits.FindIndex(hit => hit.Widget == button);
         if (index < 0 || !shown) return;
         var bounds = hits[index].Bounds;
-        NativeMenu.Open(Handle, edge, (int)MathF.Round((bounds.X - bar.Bounds.X) * bar.Scale),
-            (int)MathF.Round((bounds.Y - bar.Bounds.Y) * bar.Scale), screen.GetStartMenuEntries(id));
+        var entries = screen.GetStartMenuEntries(id);
+        if (entries.Count == 0 && nativeFallback)
+        {
+            ShowNativeStartMenu();
+            return;
+        }
+        screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, (int)MathF.Round((bounds.X - bar.Bounds.X) * bar.Scale),
+            (int)MathF.Round((bounds.Y - bar.Bounds.Y) * bar.Scale), entries));
     }
 
     public void Show()
@@ -248,6 +271,8 @@ public sealed class BarWindow : IDisposable
 
     private void ReleaseSurface()
     {
+        pointer = null;
+        ClearInput();
         hits.Clear();
         renderer?.Dispose();
         renderer = null;
@@ -301,18 +326,32 @@ public sealed class BarWindow : IDisposable
         renderer ??= new(Handle, bar);
         hits.Clear();
         batches.Clear();
+        ArrangeItems?.Invoke(bar);
+        if (Background.A != 0)
+        {
+            var canvas = new DrawContext(bar);
+            canvas.Fill(Background);
+            batches.Add(canvas.Finish());
+        }
         var orientation = edge is Edge.Top or Edge.Bottom ? Orientation.Horizontal : Orientation.Vertical;
         foreach (var (widget, allocate) in items)
         {
             if (allocate(bar) is not { } item) continue;
             if (item.Monitor != screen.Monitor) throw new InvalidOperationException("Widget belongs to another screen.");
-            batches.AddRange(widget.Render(item, orientation));
-            hits.Add((widget, item.Bounds));
+            try { batches.AddRange(widget.Render(item, orientation)); }
+            catch (Exception error) when (ItemFailed != null)
+            {
+                ItemFailed(widget, error);
+                continue;
+            }
+            hits.Add((widget, item.Bounds, item.Clip));
         }
         renderer.Render(bar, batches);
+        if (pressed != null && !hits.Any(hit => hit.Widget == pressed)) CancelPress();
+        if (pointer is { } p) RoutePointer(p.X, p.Y, 0x0200);
     }
 
-    private void SchedulePosition()
+    internal void SchedulePosition()
     {
         reposition = true;
         Invalidate();
@@ -351,31 +390,96 @@ public sealed class BarWindow : IDisposable
             case 0x02E0: // WM_DPICHANGED
                 SchedulePosition();
                 return 0;
-            case 0x0200 when visible && autoHide: // WM_MOUSEMOVE
+            case 0x0200 when visible: // WM_MOUSEMOVE
                 if (!tracking) tracking = NativeWindow.TrackLeave(hwnd);
-                if (tracking) Reveal(true);
+                if (tracking && autoHide) Reveal(true);
+                QueuePointer(l, message);
                 return 0;
             case 0x02A3: // WM_MOUSELEAVE
                 tracking = false;
-                screen.PostWindowAction(Leave);
+                screen.PostWindowAction(PointerLeft);
+                return 0;
+            case 0x0201 when visible: // WM_LBUTTONDOWN
+                NativeWindow.SetCapture(hwnd);
+                QueuePointer(l, message);
                 return 0;
             case 0x0202: // WM_LBUTTONUP
-                QueueClick(l);
+                QueuePointer(l, message);
+                if (NativeWindow.GetCapture() == hwnd) NativeWindow.ReleaseCapture();
                 return 0;
+            case 0x0215: // WM_CAPTURECHANGED
+            case 0x001F: // WM_CANCELMODE
+                screen.PostWindowAction(CancelPress);
+                break;
         }
         return NativeWindow.DefSubclassProc(hwnd, message, w, l);
     }
 
-    private void QueueClick(nint point) =>
-        screen.PostWindowAction(() => Click((short)point, (short)(point >> 16)));
+    private void QueuePointer(nint point, uint message) =>
+        screen.PostWindowAction(() => RoutePointer((short)point, (short)(point >> 16), message));
 
-    private void Click(int x, int y)
+    private void CancelPress()
     {
+        var old = pressed;
+        pressed = null;
+        old?.CancelPress();
+    }
+
+    private void ClearInput()
+    {
+        if (Handle != 0 && NativeWindow.GetCapture() == Handle) NativeWindow.ReleaseCapture();
+        CancelPress();
+        var old = hovered;
+        hovered = null;
+        old?.PointerLeave();
+    }
+
+    private void PointerLeft()
+    {
+        pointer = null;
+        var old = hovered;
+        hovered = null;
+        old?.PointerLeave();
+        if (autoHide && pressed == null) Leave();
+    }
+
+    private void RoutePointer(int x, int y, uint message)
+    {
+        if (Handle == 0 || !visible || Collapsed) return;
+        pointer = (x, y);
         var point = new PixelPoint(bar.Bounds.X + x / bar.Scale, bar.Bounds.Y + y / bar.Scale);
+        Widget? next = null;
+        Point local = default;
         for (int i = hits.Count - 1; i >= 0; i--)
         {
-            var (widget, bounds) = hits[i];
-            if (bounds.Contains(point) && widget.Click(new(point.X - bounds.X, point.Y - bounds.Y))) break;
+            var (widget, bounds, clip) = hits[i];
+            if (!clip.Contains(point)) continue;
+            next = widget;
+            local = new(point.X - bounds.X, point.Y - bounds.Y);
+            break;
+        }
+        var old = hovered;
+        hovered = next;
+        if (old != next) old?.PointerLeave();
+        if (message == 0x0201)
+        {
+            CancelPress();
+            pressed = next;
+            next?.PointerDown(local);
+        }
+        else if (message == 0x0202 && pressed != null && pressed == next)
+        {
+            pressed = null;
+            next.PointerUp(local);
+        }
+        else
+        {
+            next?.PointerMove(local);
+            if (message == 0x0202)
+            {
+                CancelPress();
+                if (autoHide && next == null) Leave();
+            }
         }
     }
 

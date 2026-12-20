@@ -62,9 +62,9 @@ internal static class NativeWindow
         return (info, GetDpiForWindow(hwnd) / 96f);
     }
 
-    internal static void Place(nint hwnd, int x, int y, int width, int height)
+    internal static void Place(nint hwnd, int x, int y, int width, int height, bool behind = false)
     {
-        if (!SetWindowPos(hwnd, -1, x, y, width, height, 0x0010)) throw new Win32Exception();
+        if (!SetWindowPos(hwnd, behind ? 1 : -1, x, y, width, height, 0x0010)) throw new Win32Exception();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -82,6 +82,12 @@ internal static class NativeWindow
     }
 
     internal static nint UnderPointer() => GetCursorPos(out var point) ? WindowFromPoint(point) : 0;
+    internal static void CancelMenu(nint hwnd) => PostMessageW(hwnd, 0x001F, 0, 0); // WM_CANCELMODE
+
+    [DllImport("user32")] private static extern bool PostMessageW(nint hwnd, uint message, nuint w, nint l);
+    [DllImport("user32")] internal static extern nint SetCapture(nint hwnd);
+    [DllImport("user32")] internal static extern nint GetCapture();
+    [DllImport("user32")] internal static extern bool ReleaseCapture();
 
     [DllImport("user32")] private static extern bool TrackMouseEvent(ref Tracking tracking);
     [DllImport("user32")] private static extern bool GetCursorPos(out long point);

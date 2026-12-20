@@ -45,7 +45,7 @@ await screen.InvokeAsync(() =>
 omit an item. Call `Invalidate()` after changing external layout or visibility
 state. Widget invalidations and monitor role changes schedule a frame automatically.
 `Hide()` releases the whole surface. `Remove()` detaches a widget; its owner
-disposes it. Screen shutdown destroys remaining windows before unloading plugins.
+disposes it. Screen shutdown unloads plugins and then destroys remaining windows.
 `Resize(edge, thickness)`, changes to `Order`, showing, hiding and disposing a
 bar automatically reflow the affected stacks. Display/DPI and work-area notifications
 trigger a new layout, and device loss triggers one retry. Check `Failed` or

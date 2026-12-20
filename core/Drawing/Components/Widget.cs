@@ -10,7 +10,6 @@ public sealed partial class Widget : IDisposable
     private readonly Func<string, float, Typeface, Size> measureText;
     private Orientation currentOrientation;
     private readonly Dictionary<UiNode, State> nodes = [];
-    private readonly List<(PixelRect Bounds, Action Click)> buttons = [];
     private DrawChain? itemChain;
     private bool rendering, notifying, disposed;
     private int frame;
@@ -63,7 +62,8 @@ public sealed partial class Widget : IDisposable
         currentOrientation = orientation;
         rendering = true;
         frame++;
-        buttons.Clear();
+        targets.Clear();
+        listeners.Clear();
         List<DrawBatch> output = [];
         WidgetSizeRequest request = default;
         try
@@ -85,6 +85,8 @@ public sealed partial class Widget : IDisposable
         }
         finally { rendering = false; }
 
+        RefreshPointer();
+
         if (request != RequestedSize)
         {
             RequestedSize = request;
@@ -95,28 +97,15 @@ public sealed partial class Widget : IDisposable
         return output;
     }
 
-    /// <summary>Hit-test an item-local point against screen-relative button clips.</summary>
-    public bool Click(Point point)
-    {
-        ObjectDisposedException.ThrowIf(disposed, this);
-        if (itemChain == null) return false;
-        var local = itemChain.Resolve(point);
-        var pixel = new PixelPoint(itemChain.Bounds.X + local.X, itemChain.Bounds.Y + local.Y);
-        for (int i = buttons.Count - 1; i >= 0; i--)
-        {
-            if (!buttons[i].Bounds.Contains(pixel)) continue;
-            buttons[i].Click();
-            return true;
-        }
-        return false;
-    }
-
     public void Dispose()
     {
+        if (disposed) return;
         disposed = true;
+        ResetPointer();
         foreach (var state in nodes.Values) state.Dispose();
         nodes.Clear();
-        buttons.Clear();
+        targets.Clear();
+        listeners.Clear();
         Invalidated = null;
         SizeRequested = null;
     }
@@ -201,7 +190,7 @@ public sealed partial class Widget : IDisposable
         {
             if (s.Read(branch) is not { } child) return null;
             // Show has no intrinsic size
-            if (node.Inset == 0 && node.Placement == null && node.ContentPlacement == null &&
+            if (node.Events == null && node.Inset == 0 && node.Placement == null && node.ContentPlacement == null &&
                 node.Effect == null && s.Read(node.W) == UI.Auto && s.Read(node.H) == UI.Auto)
                 return Measure(child, available);
             children = [child];
@@ -232,6 +221,23 @@ public sealed partial class Widget : IDisposable
     }
 
     private void Arrange(State s, DrawChain chain, Orientation orientation, List<DrawBatch> output)
+    {
+        var parent = arranging;
+        s.Parent = parent;
+        s.HitBounds = chain.Clip;
+        s.First = targets.Count;
+        targets.Add(s);
+        if (s.Node.Events != null) listeners.Add(s);
+        arranging = s;
+        try { ArrangeWithEffect(s, chain, orientation, output); }
+        finally
+        {
+            s.End = targets.Count;
+            arranging = parent;
+        }
+    }
+
+    private void ArrangeWithEffect(State s, DrawChain chain, Orientation orientation, List<DrawBatch> output)
     {
         var node = s.Node;
         if (node.Effect is { } effect && s.Read(effect) is { } shadow)

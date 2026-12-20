@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using WindowsTaskbarFramework.Core.Drawing;
 using WindowsTaskbarFramework.Core.Interface;
+using WindowsTaskbarFramework.Core.Windows;
 
 namespace WindowsTaskbarFramework.Core;
 
@@ -16,10 +17,23 @@ public sealed class PluginContext
         Id = registration.Id;
         Shared = registration.Shared;
         Stopping = lifetime.Token;
+        screen.DesktopChanged += PublishDesktop;
     }
 
     public string Id { get; }
+    internal ScreenThread Screen => screen;
+    internal IPlugin Instance { get; set; } = null!;
+    internal Action? Cleanup { get; set; }
     public MonitorContext Monitor => screen.Monitor;
+    public IReadOnlyList<ApplicationWindow> Applications => screen.Applications;
+    public nint ForegroundWindow => screen.ForegroundWindow;
+    public event Action? DesktopChanged;
+    private void PublishDesktop()
+    {
+        try { DesktopChanged?.Invoke(); }
+        catch (Exception e) when (screen.ReportFailure != null) { screen.ReportFailure(Id, e); }
+    }
+
     public PluginData Shared { get; }
     public CancellationToken Stopping { get; }
 
@@ -49,11 +63,14 @@ public sealed class PluginContext
 
     internal void Stop()
     {
+        screen.DesktopChanged -= PublishDesktop;
+        DesktopChanged = null;
         try { lifetime.Cancel(); }
         finally
         {
             screen.RemoveStartMenus(this);
             lifetime.Dispose();
+            Cleanup?.Invoke();
         }
     }
 }

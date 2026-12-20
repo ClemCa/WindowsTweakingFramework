@@ -2,6 +2,12 @@ using WindowsTaskbarFramework.Core.Interface;
 
 namespace WindowsTaskbarFramework.Core;
 
+/// <summary>One public, parameterless entry point per external assembly. Called once by the host.</summary>
+public interface IPluginModule
+{
+    PluginRegistration Register();
+}
+
 /// <summary>Kept after unload so a later load can create a fresh instance.</summary>
 public sealed record PluginRegistration(
     string Id,
@@ -22,4 +28,46 @@ public interface IPluginManager
 
     /// <summary>Dispose the instance and remove its desktop contributions. Returns false if absent.</summary>
     bool Unload(string id);
+}
+
+/// <summary>All lifecycle calls run synchronously on the owning screen.</summary>
+internal sealed class PluginManager(ScreenThread screen, Action<string, Exception> report) : IPluginManager
+{
+    private readonly Desktop desktop = new(report);
+    private readonly Dictionary<string, PluginRegistration> registered = [];
+    private readonly HashSet<string> loaded = [], changing = [];
+    public IReadOnlyCollection<string> RegisteredIds => registered.Keys.ToArray();
+    public IReadOnlyCollection<string> LoadedIds => loaded.ToArray();
+
+    internal void Register(PluginRegistration registration) => registered.TryAdd(registration.Id, registration);
+
+    private void Verify()
+    {
+        if (!screen.CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
+    }
+
+    public bool Load(string id)
+    {
+        Verify();
+        if (!registered.TryGetValue(id, out var registration) || loaded.Contains(id) || !changing.Add(id))
+            return false;
+        try
+        {
+            if (!screen.Load(registration, desktop.Open, this)) return false;
+            return loaded.Add(id);
+        }
+        finally { changing.Remove(id); }
+    }
+
+    public bool Unload(string id)
+    {
+        Verify();
+        if (!loaded.Contains(id) || !changing.Add(id)) return false;
+        try
+        {
+            loaded.Remove(id);
+            return screen.Unload(id);
+        }
+        finally { changing.Remove(id); }
+    }
 }

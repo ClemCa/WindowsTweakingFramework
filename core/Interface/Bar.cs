@@ -1,4 +1,5 @@
 using WindowsTaskbarFramework.Core.Drawing.Components;
+using WindowsTaskbarFramework.Core.Drawing;
 
 namespace WindowsTaskbarFramework.Core.Interface;
 
@@ -13,6 +14,7 @@ public interface IBar : IRegistration
     string MonitorId { get; set; }
     Edge Edge { get; set; }
     float Thickness { get; set; }
+    Color Background { get; set; }
     /// <summary>Null follows the Windows taskbar preference.</summary>
     bool? AutoHide { get; set; }
     Orientation Orientation { get; }
