@@ -70,12 +70,15 @@ public static class Colors
 public sealed record DrawBatch(PixelRect Bounds, IReadOnlyList<DrawCommand> Commands)
 {
     public PixelRect Clip { get; init; } = Bounds;
+    public Shadow? Shadow { get; init; }
+    internal IReadOnlyList<DrawBatch>? Group { get; init; }
 }
 public abstract record DrawCommand;
-public sealed record DrawRectangle(PixelRect Rect, Color? Fill, Color? Stroke, float Thickness, float CornerRadius) : DrawCommand;
-public sealed record DrawEllipse(PixelRect Rect, Color? Fill, Color? Stroke, float Thickness) : DrawCommand;
-public sealed record StrokeLine(PixelPoint Start, PixelPoint End, Color Color, float Thickness) : DrawCommand;
-public sealed record DrawText(string Text, PixelRect Rect, float FontSize, Color Color) : DrawCommand;
+public sealed record DrawRectangle(PixelRect Rect, Paint? Fill, Paint? Stroke, float Thickness, float CornerRadius) : DrawCommand;
+public sealed record DrawEllipse(PixelRect Rect, Paint? Fill, Paint? Stroke, float Thickness) : DrawCommand;
+public sealed record StrokeLine(PixelPoint Start, PixelPoint End, Paint Color, float Thickness) : DrawCommand;
+public sealed record DrawText(string Text, PixelRect Rect, float FontSize, Paint Color,
+    Typeface? Typeface = null, Alignment Alignment = default) : DrawCommand;
 public sealed record DrawIcon(string Source, PixelRect Rect, Color Tint) : DrawCommand;
 /// <summary>Composite row-major RGBA pixels over Rect, which is in logical units.</summary>
 public sealed record DrawPixels(PixelRect Rect, int Width, int Height, ReadOnlyMemory<Color> Pixels) : DrawCommand;
@@ -91,13 +94,14 @@ public sealed class DrawContext
     public float Height => Size.Height;
     public float Scale => Chain.Scale;
     public PixelRect Bounds => new(0, 0, Width, Height);
-    public DrawBatch Finish() => new(Chain.Bounds, commands.ToArray()) { Clip = Chain.Clip };
+    public DrawBatch Finish(Shadow? shadow = null) =>
+        new(Chain.Bounds, commands.ToArray()) { Clip = Chain.Clip, Shadow = shadow };
 
     /// <summary>Paint the entire local canvas.</summary>
-    public void Fill(Color color) => Rectangle(Bounds, fill: color);
+    public void Fill(Paint color) => Rectangle(Bounds, fill: color);
 
     /// <summary>Corner percentages use the shorter side. At 50% the corners meet.</summary>
-    public void Rectangle(Rect rect, Color? fill = null, Color? stroke = null,
+    public void Rectangle(Rect rect, Paint? fill = null, Paint? stroke = null,
         float thickness = 1, SizeValue cornerRadius = default)
     {
         ValidatePaint(fill, stroke, thickness);
@@ -108,30 +112,30 @@ public sealed class DrawContext
     }
 
     public void Rectangle(PositionValue x, PositionValue y, SizeValue width, SizeValue height,
-        Color? fill = null, Color? stroke = null, float thickness = 1, SizeValue cornerRadius = default) =>
+        Paint? fill = null, Paint? stroke = null, float thickness = 1, SizeValue cornerRadius = default) =>
         Rectangle(new(x, y, width, height), fill, stroke, thickness, cornerRadius);
 
     /// <summary>Draw an ellipse inside the given bounding rectangle.</summary>
-    public void Ellipse(Rect rect, Color? fill = null, Color? stroke = null, float thickness = 1)
+    public void Ellipse(Rect rect, Paint? fill = null, Paint? stroke = null, float thickness = 1)
     {
         ValidatePaint(fill, stroke, thickness);
         commands.Add(new DrawEllipse(Chain.Resolve(rect), fill, stroke, thickness));
     }
 
     public void Ellipse(PositionValue x, PositionValue y, SizeValue width, SizeValue height,
-        Color? fill = null, Color? stroke = null, float thickness = 1) =>
+        Paint? fill = null, Paint? stroke = null, float thickness = 1) =>
         Ellipse(new Rect(x, y, width, height), fill, stroke, thickness);
 
     /// <summary>Radius percentages use the canvas width and height respectively.</summary>
     public void Ellipse(Point center, SizeValue radiusX, SizeValue radiusY,
-        Color? fill = null, Color? stroke = null, float thickness = 1)
+        Paint? fill = null, Paint? stroke = null, float thickness = 1)
     {
         var (x, y) = Chain.Resolve(center);
         float rx = radiusX.Resolve(Width), ry = radiusY.Resolve(Height);
         Ellipse(new Rect(x - rx, y - ry, 2 * rx, 2 * ry), fill, stroke, thickness);
     }
 
-    private static void ValidatePaint(Color? fill, Color? stroke, float thickness)
+    private static void ValidatePaint(Paint? fill, Paint? stroke, float thickness)
     {
         if (fill is null && stroke is null)
             throw new ArgumentException("Specify a fill, a stroke, or both.");
@@ -139,20 +143,24 @@ public sealed class DrawContext
             throw new ArgumentOutOfRangeException(nameof(thickness));
     }
 
-    public void Line(PositionValue x1, PositionValue y1, PositionValue x2, PositionValue y2, Color color, float thickness = 1) =>
+    public void Line(PositionValue x1, PositionValue y1, PositionValue x2, PositionValue y2, Paint color, float thickness = 1) =>
         Line(new(x1, y1), new(x2, y2), color, thickness);
 
-    public void Line(Point start, Point end, Color color, float thickness = 1) =>
+    public void Line(Point start, Point end, Paint color, float thickness = 1) =>
         commands.Add(new StrokeLine(Chain.Resolve(start), Chain.Resolve(end), color, thickness));
 
-    public void Polyline(ReadOnlySpan<Point> points, Color color, float thickness = 1)
+    public void Polyline(ReadOnlySpan<Point> points, Paint color, float thickness = 1)
     {
         for (int i = 1; i < points.Length; i++)
             Line(points[i - 1], points[i], color, thickness);
     }
 
-    public void Text(string text, Rect rect, float fontSize, Color color) =>
-        commands.Add(new DrawText(text, Chain.Resolve(rect), fontSize, color));
+    public void Text(string text, Rect rect, float fontSize, Paint color,
+        Typeface? font = null, Alignment alignment = default) =>
+        commands.Add(new DrawText(text, Chain.Resolve(rect), fontSize, color, font, alignment));
+
+    public void Text(string text, float fontSize, Paint color, Typeface? font = null, Alignment alignment = default) =>
+        Text(text, Bounds, fontSize, color, font, alignment);
 
     public void Icon(string source, Rect rect, Color tint) =>
         commands.Add(new DrawIcon(source, Chain.Resolve(rect), tint));

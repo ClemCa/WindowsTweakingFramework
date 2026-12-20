@@ -47,7 +47,12 @@ public sealed class UiNode
     internal Action? Click { get; init; }
     internal Func<float>? Progress { get; init; }
     internal Func<Length> W = () => UI.Auto, H = () => UI.Auto;
-    internal Func<float> Font = () => 14;
+    internal Func<float> FontHeight = () => 14;
+    internal Func<Typeface> Face = () => Typeface.Default;
+    internal Func<Alignment>? Placement, ContentPlacement;
+    internal Func<Shadow?>? Effect;
+    internal Func<Gradient>? Ramp;
+    internal Func<PixelSize>? MeasureContent;
     internal Func<Color> Tint = () => Colors.White;
     internal float Spacing, Inset;
     internal Length[] Columns { get; init; } = [];
@@ -85,9 +90,19 @@ public sealed class UiNode
     public UiNode Size(Length value) => Width(value).Height(value);
     public UiNode Size(Func<Length> get) => Width(get).Height(get);
     public UiNode FontSize(float value) => FontSize(() => value);
-    public UiNode FontSize(Func<float> get) { Font = get; return this; }
+    public UiNode FontSize(Func<float> get) { FontHeight = get; return this; }
+    public UiNode Font(Typeface value) => Font(() => value);
+    public UiNode Font(Func<Typeface> get) { Face = get; return this; }
+    public UiNode Align(Alignment value) => Align(() => value);
+    public UiNode Align(Func<Alignment> get) { Placement = get; return this; }
+    public UiNode ContentAlign(Alignment value) => ContentAlign(() => value);
+    public UiNode ContentAlign(Func<Alignment> get) { ContentPlacement = get; return this; }
+    public UiNode Shadow(Shadow value) => Shadow(() => value);
+    public UiNode Shadow(Func<Shadow?> get) { Effect = get; return this; }
+    public UiNode Gradient(Gradient value) => Gradient(() => value);
+    public UiNode Gradient(Func<Gradient> get) { Ramp = get; return this; }
     public UiNode Color(Color value) => Color(() => value);
-    public UiNode Color(Func<Color> get) { Tint = get; return this; }
+    public UiNode Color(Func<Color> get) { Tint = get; Ramp = null; return this; }
     public UiNode Gap(float value) { Spacing = UI.Distance(value); return this; }
     public UiNode Padding(float value) { Inset = UI.Distance(value); return this; }
 }
@@ -118,11 +133,18 @@ public static class UI
     public static UiNode Canvas(Action<DrawContext> paint) =>
         new UiNode(Kind.Canvas) { Paint = paint }.Size(Fill);
 
+    public static UiNode Canvas(Func<PixelSize> measure, Action<DrawContext> paint) =>
+        new(Kind.Canvas) { MeasureContent = measure, Paint = paint };
+
     public static UiNode Row(params UiNode[] children) => new(Kind.Row, children);
     public static UiNode Column(params UiNode[] children) => new(Kind.Column, children);
 
     public static UiNode Box(Func<Layout, UiNode> build) =>
         new UiNode(Kind.Box) { Build = build }.Size(Fill);
+
+    /// <summary>Measure the returned subtree before placing it. Auto axes receive the available size during measurement.</summary>
+    public static UiNode Component(Func<Layout, UiNode> build) => new(Kind.Box) { Build = build };
+    public static UiNode Component(Func<UiNode> build) => Component(_ => build());
 
     public static UiNode Show(Func<bool> when, Func<UiNode> then, Func<UiNode>? otherwise = null) =>
         new(Kind.Show) { Branch = () => when() ? then() : otherwise?.Invoke() };

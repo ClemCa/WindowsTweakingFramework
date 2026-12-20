@@ -10,6 +10,13 @@ public readonly record struct PixelPoint(float X, float Y);
 
 public readonly record struct PixelRect(float X, float Y, float Width, float Height)
 {
+    public PixelRect Align(Size size, Alignment alignment, float x = 0, float y = 0)
+    {
+        float w = size.Width.Resolve(Width), h = size.Height.Resolve(Height);
+        return new(X + Alignment.Offset(alignment.Horizontal, Width - w) + x,
+            Y + Alignment.Offset(alignment.Vertical, Height - h) + y, w, h);
+    }
+
     public static implicit operator Rect(PixelRect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
     public bool Contains(PixelPoint p) =>

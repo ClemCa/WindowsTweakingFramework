@@ -17,7 +17,8 @@ public sealed partial class Widget
             var (width, height) = cell.GetSize();
             float w = Resolve(child.Width, width, child.Desired.Width);
             float h = Resolve(child.Height, height, child.Desired.Height);
-            if (w != width || h != height) cell = cell.Child(new(0, 0, w, h));
+            if (w != width || h != height)
+                cell = cell.Child(new PixelRect(0, 0, width, height).Align(new(w, h), child.AlignWithin(s)));
             Arrange(child, cell, orientation, output);
         }
     }

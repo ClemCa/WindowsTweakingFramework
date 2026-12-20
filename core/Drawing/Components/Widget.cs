@@ -7,7 +7,8 @@ namespace WindowsTaskbarFramework.Core.Drawing.Components;
 public sealed partial class Widget : IDisposable
 {
     private readonly UiNode root;
-    private readonly Func<string, float, Size> measureText;
+    private readonly Func<string, float, Typeface, Size> measureText;
+    private Orientation currentOrientation;
     private readonly Dictionary<UiNode, State> nodes = [];
     private readonly List<(PixelRect Bounds, Action Click)> buttons = [];
     private DrawChain? itemChain;
@@ -15,12 +16,18 @@ public sealed partial class Widget : IDisposable
     private int frame;
 
     public Widget(Func<WidgetLayout, UiNode> build, Func<string, float, Size> measureText)
+        : this(build, (text, size, _) => measureText(text, size)) { }
+
+    public Widget(Func<WidgetLayout, UiNode> build, Func<string, float, Typeface, Size> measureText)
         : this(new WidgetLayout(), layout => build((WidgetLayout)layout), measureText) { }
 
     public static Widget ForIcon(Func<Layout, UiNode> build, Func<string, float, Size> measureText) =>
+        ForIcon(build, (text, size, _) => measureText(text, size));
+
+    public static Widget ForIcon(Func<Layout, UiNode> build, Func<string, float, Typeface, Size> measureText) =>
         new(new Layout(), build, measureText);
 
-    private Widget(Layout layout, Func<Layout, UiNode> build, Func<string, float, Size> measureText)
+    private Widget(Layout layout, Func<Layout, UiNode> build, Func<string, float, Typeface, Size> measureText)
     {
         root = UI.Box(build);
         nodes.Add(root, new State(root, Invalidate, layout));
@@ -53,6 +60,7 @@ public sealed partial class Widget : IDisposable
         if (allocation.Monitor.Worker is { } worker && !worker.CheckAccess())
             throw new InvalidOperationException("Render on the owning screen thread.");
         itemChain = allocation;
+        currentOrientation = orientation;
         rendering = true;
         frame++;
         buttons.Clear();
@@ -127,6 +135,10 @@ public sealed partial class Widget : IDisposable
         internal readonly Signal<DrawChain?> Chain = new(null);
         internal string Content = "";
         internal float Font;
+        internal Typeface Face = Typeface.Default;
+        internal Alignment ContentAlignment => Node.ContentPlacement is { } get ? Read(get) : default;
+        internal Alignment AlignWithin(State parent) => Node.Placement is { } get ? Read(get) : parent.ContentAlignment;
+        internal Paint Ink => Node.Ramp is { } get ? (Paint)Read(get) : Read(Node.Tint);
 
         // Auto measures content independently of the current allocation. Counting a Fill
         // child as the full allocation plus its siblings would grow the request every pass.
@@ -139,7 +151,7 @@ public sealed partial class Widget : IDisposable
             float padding = 2 * Node.Inset;
             if (Grid != null)
                 return padding + MeasureIntrinsicTracks(this, vertical);
-            if (Node.Kind is Kind.Text or Kind.Icon or Kind.Progress)
+            if (Node.Kind is Kind.Text or Kind.Icon or Kind.Progress || Node.MeasureContent != null)
                 return padding + (vertical ? Natural.Height : Natural.Width);
 
             bool stack = vertical ? Node.Kind == Kind.Column : Node.Kind == Kind.Row;
@@ -189,7 +201,8 @@ public sealed partial class Widget : IDisposable
         {
             if (s.Read(branch) is not { } child) return null;
             // Show has no intrinsic size
-            if (node.Inset == 0 && s.Read(node.W) == UI.Auto && s.Read(node.H) == UI.Auto)
+            if (node.Inset == 0 && node.Placement == null && node.ContentPlacement == null &&
+                node.Effect == null && s.Read(node.W) == UI.Auto && s.Read(node.H) == UI.Auto)
                 return Measure(child, available);
             children = [child];
         }
@@ -207,6 +220,8 @@ public sealed partial class Widget : IDisposable
             Kind.Icon => IconSize,
             Kind.Progress => ProgressBarSize,
             Kind.Grid => MeasureGrid(s, inner),
+            Kind.Box when s.Width == UI.Auto || s.Height == UI.Auto => MeasureBox(s, inner),
+            Kind.Canvas when node.MeasureContent != null => s.Read(node.MeasureContent),
             Kind.Box or Kind.Canvas => inner,
             _ => MeasureStack(s, children, inner)
         };
@@ -217,6 +232,21 @@ public sealed partial class Widget : IDisposable
     }
 
     private void Arrange(State s, DrawChain chain, Orientation orientation, List<DrawBatch> output)
+    {
+        var node = s.Node;
+        if (node.Effect is { } effect && s.Read(effect) is { } shadow)
+        {
+            List<DrawBatch> group = [];
+            ArrangeContent(s, chain, orientation, group);
+            if (group.Count > 0)
+                output.Add(new(chain.Bounds, []) { Shadow = shadow, Group = group,
+                    Clip = (chain.Parent?.Clip ?? chain.Clip).Intersect(itemChain!.Clip) });
+            return;
+        }
+        ArrangeContent(s, chain, orientation, output);
+    }
+
+    private void ArrangeContent(State s, DrawChain chain, Orientation orientation, List<DrawBatch> output)
     {
         var node = s.Node;
         if (node.Kind == Kind.Button) DrawButton(s, chain, output);

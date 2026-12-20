@@ -184,10 +184,10 @@ public sealed class BarWindow : IDisposable
     }
 
     /// <summary>Stable measurement callback across surface recreation.</summary>
-    public Size MeasureText(string text, float size)
+    public Size MeasureText(string text, float size, Typeface? font = null)
     {
         Verify();
-        return (renderer ??= new(Handle, bar)).MeasureText(text, size);
+        return (renderer ??= new(Handle, bar)).MeasureText(text, size, font);
     }
 
     /// <summary>Allocate an item relative to the bar each frame. Return null to hide it.</summary>

@@ -8,7 +8,7 @@ public sealed partial class Widget
     {
         var ctx = new DrawContext(chain);
         float fraction = Math.Clamp(s.Read(s.Node.Progress!), 0, 1);
-        ctx.Rectangle(0, 0, ctx.Width * fraction, ctx.Height, fill: s.Read(s.Node.Tint));
+        ctx.Rectangle(0, 0, ctx.Width * fraction, ctx.Height, fill: s.Ink);
         return ctx.Finish();
     }
 }

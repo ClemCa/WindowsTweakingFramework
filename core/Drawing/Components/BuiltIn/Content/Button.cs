@@ -8,7 +8,7 @@ public sealed partial class Widget
         if (chain.Bounds.Width == 0 || chain.Bounds.Height == 0) return;
         buttons.Add((chain.Clip, s.Node.Click!));
         var ctx = new DrawContext(chain);
-        ctx.Rectangle(ctx.Bounds, fill: s.Read(s.Node.Tint), cornerRadius: 4);
+        ctx.Rectangle(ctx.Bounds, fill: s.Ink, cornerRadius: 4);
         output.Add(ctx.Finish());
     }
 }

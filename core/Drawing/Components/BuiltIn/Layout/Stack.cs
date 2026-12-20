@@ -27,10 +27,27 @@ public sealed partial class Widget
             var c = parent.Children[i];
             sizes[i] = new(c.Width.ToSize(c.Desired.Width), c.Height.ToSize(c.Desired.Height));
         }
-        var children = parent.Node.Kind == Kind.Column
+        bool vertical = parent.Node.Kind == Kind.Column;
+        var children = vertical
             ? chain.Column(sizes, parent.Node.Spacing)
             : chain.Row(sizes, parent.Node.Spacing);
+        if (children.Length == 0) return;
+        var bounds = chain.Bounds;
+        var last = children[^1].Bounds;
+        var group = children.Length == 1 ? parent.Children[0].AlignWithin(parent) : parent.ContentAlignment;
+        float shift = vertical
+            ? Alignment.Offset(group.Vertical, bounds.Y + bounds.Height - last.Y - last.Height)
+            : Alignment.Offset(group.Horizontal, bounds.X + bounds.Width - last.X - last.Width);
         for (int i = 0; i < children.Length; i++)
-            Arrange(parent.Children[i], children[i], orientation, output);
+        {
+            var child = parent.Children[i];
+            var b = children[i].Bounds;
+            var align = child.AlignWithin(parent);
+            float dx = vertical ? Alignment.Offset(align.Horizontal, bounds.Width - b.Width) : shift;
+            float dy = vertical ? shift : Alignment.Offset(align.Vertical, bounds.Height - b.Height);
+            var slot = dx == 0 && dy == 0 ? children[i] :
+                chain.Child(new(b.X - bounds.X + dx, b.Y - bounds.Y + dy, b.Width, b.Height));
+            Arrange(child, slot, orientation, output);
+        }
     }
 }

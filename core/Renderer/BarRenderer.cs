@@ -1,4 +1,3 @@
-using System.Numerics;
 using Vortice.Direct2D1;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
@@ -110,26 +109,13 @@ public sealed partial class BarRenderer : IDisposable
         try
         {
             context.Clear(new Color4(0, 0, 0, 0));
-            for (int i = 0; i < batches.Count; i++)
-            {
-                var batch = batches[i];
-                var clip = batch.Clip.Intersect(bar.Clip);
-                if (clip.Width <= 0 || clip.Height <= 0) continue;
-                var bounds = batch.Bounds;
-                context.Transform = Matrix3x2.CreateTranslation(bounds.X - bar.Bounds.X, bounds.Y - bar.Bounds.Y);
-                float x = clip.X - bounds.X, y = clip.Y - bounds.Y;
-                context.PushAxisAlignedClip(new(x, y, x + clip.Width, y + clip.Height), AntialiasMode.Aliased);
-                try
-                {
-                    for (int j = 0; j < batch.Commands.Count; j++) Draw(batch.Commands[j]);
-                }
-                finally { context.PopAxisAlignedClip(); }
-            }
+            for (int i = 0; i < batches.Count; i++) DrawBatch(bar, batches[i], target);
         }
         finally
         {
             var result = context.EndDraw();
             layouts.EndFrame();
+            gradients.EndFrame();
             images.EndFrame();
             result.CheckError();
         }
@@ -142,6 +128,7 @@ public sealed partial class BarRenderer : IDisposable
         VerifyAccess();
         disposed = true;
         images.Dispose();
+        gradients.Dispose();
         layouts.Dispose();
         while (resources.TryPop(out var resource)) resource.Dispose();
     }

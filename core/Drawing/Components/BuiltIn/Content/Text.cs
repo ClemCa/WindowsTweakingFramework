@@ -5,8 +5,9 @@ public sealed partial class Widget
     private PixelSize MeasureText(State s)
     {
         s.Content = s.Read(s.Node.Content!);
-        s.Font = UI.Distance(s.Read(s.Node.Font));
-        var measured = measureText(s.Content, s.Font);
+        s.Font = UI.Distance(s.Read(s.Node.FontHeight));
+        s.Face = s.Read(s.Node.Face);
+        var measured = measureText(s.Content, s.Font, s.Face);
         if (measured.Width.Unit != SizeUnit.Pixels || measured.Height.Unit != SizeUnit.Pixels)
             throw new InvalidOperationException("Text measurements must be in logical pixels.");
         return new(measured.Width.Resolve(0), measured.Height.Resolve(0));
@@ -15,7 +16,7 @@ public sealed partial class Widget
     private static DrawBatch DrawText(State s, DrawChain chain)
     {
         var ctx = new DrawContext(chain);
-        ctx.Text(s.Content, ctx.Bounds, s.Font, s.Read(s.Node.Tint));
+        ctx.Text(s.Content, s.Font, s.Ink, s.Face, s.ContentAlignment);
         return ctx.Finish();
     }
 }
