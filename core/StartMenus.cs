@@ -48,7 +48,15 @@ public sealed partial class ScreenThread
         List<LauncherEntry> result = [];
         foreach (var menu in menus.Where(menu => menu.Id == id && menu.Visible).OrderBy(menu => menu.Order))
         {
-            try { result.AddRange(menu.Entries()); }
+            try
+            {
+                foreach (var entry in menu.Entries())
+                    result.Add(entry with { Launch = () =>
+                    {
+                        try { entry.Launch(); }
+                        catch (Exception e) when (ReportFailure != null) { ReportFailure(menu.OwnerId, e); }
+                    } });
+            }
             catch (Exception error) when (ReportFailure != null) { ReportFailure(menu.OwnerId, error); }
         }
         return result;

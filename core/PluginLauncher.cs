@@ -10,6 +10,9 @@ public static class PluginLauncher
     public static Task RegisterAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default) =>
         SendAsync("register", Path.GetFullPath(assemblyPath), hostPath, token);
 
+    public static Task DebugAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default) =>
+        SendAsync("debug", Path.GetFullPath(assemblyPath), hostPath, token);
+
     public static Task DisableAsync(string id, CancellationToken token = default) =>
         SendAsync("disable", id, null, token);
 
@@ -28,10 +31,10 @@ public static class PluginLauncher
         using var pipe = new NamedPipeClientStream(".", LaunchPipe.Name, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try { await pipe.ConnectAsync(150, timeout.Token).ConfigureAwait(false); }
-        catch (TimeoutException) when (command is "register" or "start")
+        catch (TimeoutException) when (command is "register" or "debug" or "start")
         {
             hostPath ??= Path.Combine(AppContext.BaseDirectory, "TaskbarHost.exe");
-            using var child = Process.Start(new ProcessStartInfo(Path.GetFullPath(hostPath), "--serve")
+            using var child = Process.Start(new ProcessStartInfo(Path.GetFullPath(hostPath), "--watch")
                 { UseShellExecute = false, CreateNoWindow = true });
             await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
         }

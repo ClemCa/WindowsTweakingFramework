@@ -2,7 +2,7 @@ using WindowsTaskbarFramework.Core.Interface;
 
 namespace WindowsTaskbarFramework.Core;
 
-/// <summary>One public, parameterless entry point per external assembly. Called once by the host.</summary>
+/// <summary>One public, parameterless entry point per external assembly. Called once per assembly load.</summary>
 public interface IPluginModule
 {
     PluginRegistration Register();
@@ -15,6 +15,8 @@ public sealed record PluginRegistration(
     bool AutoLoad = false)
 {
     public PluginData Shared { get; } = new();
+    internal string? Directory { get; set; }
+    internal bool Debug { get; set; }
 }
 
 /// <summary>Plugin-facing controls for plugins already registered by the host.</summary>
@@ -40,6 +42,12 @@ internal sealed class PluginManager(ScreenThread screen, Action<string, Exceptio
     public IReadOnlyCollection<string> LoadedIds => loaded.ToArray();
 
     internal void Register(PluginRegistration registration) => registered.TryAdd(registration.Id, registration);
+
+    internal void Unregister(string id)
+    {
+        registered.Remove(id);
+        Unload(id);
+    }
 
     private void Verify()
     {

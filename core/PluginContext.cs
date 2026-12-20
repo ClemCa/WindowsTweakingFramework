@@ -16,11 +16,15 @@ public sealed class PluginContext
         this.screen = screen;
         Id = registration.Id;
         Shared = registration.Shared;
+        PluginDirectory = registration.Directory ?? AppContext.BaseDirectory;
+        IsDebug = registration.Debug;
         Stopping = lifetime.Token;
         screen.DesktopChanged += PublishDesktop;
     }
 
     public string Id { get; }
+    public string PluginDirectory { get; }
+    public bool IsDebug { get; }
     internal ScreenThread Screen => screen;
     internal IPlugin Instance { get; set; } = null!;
     internal Action? Cleanup { get; set; }
@@ -48,7 +52,13 @@ public sealed class PluginContext
     /// <summary>Compute off the screen thread, then apply the result to local signals.</summary>
     public async Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply)
     {
-        var result = await Task.Run(() => compute(Stopping), Stopping).ConfigureAwait(false);
+        T result;
+        try { result = await Task.Run(() => compute(Stopping), Stopping).ConfigureAwait(false); }
+        catch (Exception e) when (!Stopping.IsCancellationRequested && screen.ReportFailure != null)
+        {
+            screen.ReportFailure(Id, e);
+            throw;
+        }
         await PostAsync(() => apply(result)).ConfigureAwait(false);
     }
 
@@ -58,7 +68,12 @@ public sealed class PluginContext
         : screen.InvokeAsync(() =>
         {
             Stopping.ThrowIfCancellationRequested();
-            apply();
+            try { apply(); }
+            catch (Exception e) when (screen.ReportFailure != null)
+            {
+                screen.ReportFailure(Id, e);
+                throw;
+            }
         });
 
     internal void Stop()

@@ -50,7 +50,13 @@ public sealed class PluginRuntime(Action<string, Exception> report)
         {
             if (!catalog.ContainsKey(id)) throw new KeyNotFoundException(id);
             enabled.Remove(id);
-            return Task.WhenAll(screens.Select(pair => Apply(pair.Key, () => pair.Value.Unload(id))));
+            bool builtin = Engine.BuiltInPlugins.Any(p => p.Id == id);
+            if (!builtin) catalog.Remove(id);
+            return Task.WhenAll(screens.Select(pair => Apply(pair.Key, () =>
+            {
+                if (builtin) pair.Value.Unload(id);
+                else pair.Value.Unregister(id);
+            })));
         }
     }
 

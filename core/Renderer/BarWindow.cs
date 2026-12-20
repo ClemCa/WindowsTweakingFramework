@@ -422,7 +422,14 @@ public sealed class BarWindow : IDisposable
     {
         var old = pressed;
         pressed = null;
-        old?.CancelPress();
+        Dispatch(old, static (w, _) => w.CancelPress());
+    }
+
+    private void Dispatch(Widget? widget, Action<Widget, Point> action, Point point = default)
+    {
+        if (widget == null) return;
+        try { action(widget, point); }
+        catch (Exception e) when (ItemFailed != null) { ItemFailed(widget, e); }
     }
 
     private void ClearInput()
@@ -431,7 +438,7 @@ public sealed class BarWindow : IDisposable
         CancelPress();
         var old = hovered;
         hovered = null;
-        old?.PointerLeave();
+        Dispatch(old, static (w, _) => w.PointerLeave());
     }
 
     private void PointerLeft()
@@ -439,7 +446,7 @@ public sealed class BarWindow : IDisposable
         pointer = null;
         var old = hovered;
         hovered = null;
-        old?.PointerLeave();
+        Dispatch(old, static (w, _) => w.PointerLeave());
         if (autoHide && pressed == null) Leave();
     }
 
@@ -460,21 +467,21 @@ public sealed class BarWindow : IDisposable
         }
         var old = hovered;
         hovered = next;
-        if (old != next) old?.PointerLeave();
+        if (old != next) Dispatch(old, static (w, _) => w.PointerLeave());
         if (message == 0x0201)
         {
             CancelPress();
             pressed = next;
-            next?.PointerDown(local);
+            Dispatch(next, static (w, p) => w.PointerDown(p), local);
         }
         else if (message == 0x0202 && pressed != null && pressed == next)
         {
             pressed = null;
-            next.PointerUp(local);
+            Dispatch(next, static (w, p) => w.PointerUp(p), local);
         }
         else
         {
-            next?.PointerMove(local);
+            Dispatch(next, static (w, p) => w.PointerMove(p), local);
             if (message == 0x0202)
             {
                 CancelPress();
