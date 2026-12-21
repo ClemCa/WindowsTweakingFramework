@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 internal static class NativeWindow
 {
@@ -64,7 +64,13 @@ internal static class NativeWindow
 
     internal static void Place(nint hwnd, int x, int y, int width, int height, bool behind = false)
     {
-        if (!SetWindowPos(hwnd, behind ? 1 : -1, x, y, width, height, 0x0010)) throw new Win32Exception();
+        const int exStyle = -20; // GWL_EXSTYLE
+        const int topmost = 0x00000008; // WS_EX_TOPMOST
+        const uint noActivate = 0x0010, noZOrder = 0x0004;
+        // Moving an already-topmost bar must not raise it over an open popup.
+        uint flags = noActivate;
+        if (!behind && (GetWindowLongW(hwnd, exStyle) & topmost) != 0) flags |= noZOrder;
+        if (!SetWindowPos(hwnd, behind ? 1 : -1, x, y, width, height, flags)) throw new Win32Exception();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -107,6 +113,7 @@ internal static class NativeWindow
     [DllImport("user32")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32", SetLastError = true)] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
     [DllImport("user32")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32")] private static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport("user32", SetLastError = true)] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32")] internal static extern bool ShowWindow(nint hwnd, int command);
     [DllImport("user32")] internal static extern bool ValidateRect(nint hwnd, nint rect);

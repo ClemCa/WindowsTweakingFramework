@@ -1,15 +1,14 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 // Modeless: the regular screen pump continues to service the bar and plugin lifetime.
-internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTheme theme,
-    Func<string, IReadOnlyList<PaletteEntry>> search, PalettePreview? preview, Action closed, Action<Exception> failed) : IDisposable
+internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteTheme theme,
+    Func<string, IReadOnlyList<PaletteEntry>> search, PalettePreview? preview, QuerySession? queries,
+    Action closed, Action<Exception> failed, string title = "Quick actions", string? searchHint = null,
+    bool keepOpen = false) : IDisposable
 {
     private const int Width = 680, Header = 88, Row = 44, Footer = 46;
     private static readonly Typeface Icons = new("Segoe Fluent Icons"), Bold = new(Weight: 600);
@@ -20,22 +19,26 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
     private nint window, edit, font, brush;
     private BarRenderer? renderer;
     private DrawChain canvas = null!;
-    private IReadOnlyList<PaletteEntry> results = [];
-    private DrawBatch? drawing;
-    private PaletteResult? result;
+    private sealed class Preview(PaletteResult result, DrawBatch drawing)
+    {
+        internal readonly PaletteResult Result = result;
+        internal DrawBatch Drawing = drawing;
+    }
+
+    private readonly List<(PaletteEntry? Entry, Preview? Preview)> items = [];
+    private int Count => items.Count;
+    private Preview? At(int index) => index >= 0 && index < Count ? items[index].Preview : null;
+    private bool Expanded => Count == 1 && At(0) != null;
     private string? feedback;
-    private int previewIndex = -1;
-    private int Count => results.Count + (previewIndex < 0 ? 0 : 1);
-    private bool PreviewSelected => selected == previewIndex;
-    private PaletteEntry Entry(int index) => results[previewIndex >= 0 && index > previewIndex ? index - 1 : index];
     private DrawContext PreviewArea(int lines) =>
         new(canvas.Child(new Rect(12, Header, canvas.GetSize().Width - 24, Row * lines)));
     private int rows, selected, first, down = -1;
     private bool disposed;
-    private bool dragging;
+    private int dragIndex = -1;
+    private bool dragging => dragIndex >= 0;
     private float lastX, lastY;
     private float scale;
-    internal Widget Owner => owner;
+    internal Widget? Owner => owner;
     private int Px(float value) => (int)MathF.Round(value * scale);
 
     internal void Open(nint bar)
@@ -50,7 +53,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         canvas = new(screen.Monitor, width / scale, height / scale, scale);
         callback = Message;
         // The native EDIT child needs a redirected backing surface for GDI text.
-        window = NativeWindow.CreateWindowExW(0x88, "STATIC", "Quick actions", 0x82000000,
+        window = NativeWindow.CreateWindowExW(0x88, "STATIC", title, 0x82000000,
             Math.Clamp((monitor.Left + monitor.Right - width) / 2, left, right - width),
             Math.Clamp((monitor.Top + monitor.Bottom - height) / 2, top, bottom - height),
             width, height, bar, 0, 0, 0);
@@ -63,7 +66,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         SendMessageW(edit, 0x30, font, 1);
         SendMessageW(edit, 0xC5, 256, 0);
         renderer = new(window, canvas, software: false, aboveChildren: false);
-        if (preview != null) screen.Contributions.Changed += Refresh;
+        if (queries != null) queries.Changed += Refresh;
         Filter();
         NativeWindow.ShowWindow(window, 5);
         SetForegroundWindow(window);
@@ -71,6 +74,11 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
     }
 
     private void Refresh() => Queue(Filter);
+
+    internal void Update(string? message = null)
+    {
+        if (!disposed) Filter(message, false);
+    }
 
     private void Filter() => Filter(null, false);
 
@@ -80,27 +88,35 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         var text = new StringBuilder(257);
         GetWindowTextW(edit, text, text.Capacity);
         var query = text.ToString();
-        drawing = null;
-        previewIndex = -1;
-        result = null;
+        items.Clear();
         feedback = message;
-        results = search(query);
-        if (preview != null && !string.IsNullOrWhiteSpace(query))
+        var entries = search(query);
+        var trimmed = query.Trim();
+        var matches = queries?.Search(trimmed) ?? [];
+        int next = 0;
+        foreach (var match in matches)
         {
-            var area = PreviewArea(results.Count == 0 ? rows : 1);
-            result = preview(query.Trim(), area);
-            if (result != null)
-            {
-                drawing = area.Finish();
-                previewIndex = 0;
-                while (previewIndex < results.Count && results[previewIndex].Confidence >= result.Confidence)
-                    previewIndex++;
-            }
+            var area = PreviewArea(entries.Count == 0 && matches.Count == 1 ? rows : 1);
+            Insert(match.Render(area), area);
         }
-        selected = keepPreview && previewIndex >= 0 ? previewIndex : 0;
+        if (queries == null && preview != null && trimmed.Length > 0)
+        {
+            var area = PreviewArea(entries.Count == 0 ? rows : 1);
+            Insert(preview(trimmed, area), area);
+        }
+        while (next < entries.Count) items.Add((entries[next++], null));
+        selected = keepPreview && At(selected) != null ? selected : 0;
         first = Math.Clamp(keepPreview ? first : 0, selected - rows + 1, selected);
         down = -1;
         Draw();
+
+        void Insert(PaletteResult? result, DrawContext area)
+        {
+            if (result == null) return;
+            while (next < entries.Count && entries[next].Confidence >= result.Confidence)
+                items.Add((entries[next++], null));
+            items.Add((null, new(result, area.Finish())));
+        }
     }
 
     private void Draw()
@@ -110,7 +126,8 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         c.Rectangle(.5f, .5f, w - 1, h - 1, theme.Background, Quiet with { A = 60 }, cornerRadius: 10);
         c.Rectangle(12, 12, w - 24, 44, theme.Input, Accent, cornerRadius: 6);
         c.Text("\uE721", new(25, 12, 22, 44), 16, Accent, Icons, Alignment.Left);
-        c.Text(PreviewSelected ? result!.Heading : "Quick actions",
+        var result = At(selected)?.Result;
+        c.Text(result?.Heading ?? title,
             new(22, 57, w - 44, 30), 12, Quiet, Bold, Alignment.Left);
         c.Line(1, h - 39, w - 1, h - 39, Quiet with { A = 42 });
         if (Count == 0)
@@ -118,12 +135,11 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         for (int i = first; i < Math.Min(first + rows, Count); i++)
         {
             int y = Header + Row * (i - first);
-            if (i == selected && results.Count != 0)
+            if (i == selected && !Expanded)
             {
                 c.Rectangle(11, y + 1, w - 24, Row - 2, theme.Selection, cornerRadius: 6);
             }
-            if (i == previewIndex) continue;
-            var entry = Entry(i);
+            if (items[i].Entry is not { } entry) continue;
             c.Text(entry.Glyph, new(26, y, 24, Row), 17, i == selected ? Accent : Quiet, Icons, Alignment.Left);
             c.Text(entry.Label, new(58, y, w - 160, Row), 15, Colors.White, alignment: Alignment.Left);
             c.Text(entry.Category, new(w - 98, y, 70, Row), 13, Quiet, alignment: Alignment.Right);
@@ -134,28 +150,31 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
             c.Rectangle(w - 8, Header + (track - thumb) * first / (Count - rows),
                 4, thumb, Quiet with { A = 160 }, cornerRadius: 2);
         }
-        if (PreviewSelected && result?.Run != null)
+        if (result?.Run != null)
             c.Text(feedback ?? $"Enter or click  ·  {result.ActionLabel}" +
                 (w >= 580 && result.InputHint != null ? $"     ·     {result.InputHint}" : ""), new(22, h - 39, w - 135, 39),
                 13, Accent, Bold, Alignment.Left);
         else
-            c.Text(w < 440 ? "↑ ↓   Enter   Esc" : "↑ ↓  Navigate      ·      Enter to run      ·      Esc to close",
+            c.Text(feedback ?? (w < 440 ? "↑ ↓   Enter   Esc" : "↑ ↓  Navigate      ·      Enter to run      ·      Esc to close"),
                 new(22, h - 39, w - 115, 39), 13, Quiet, alignment: Alignment.Left);
-        c.Text(PreviewSelected && Count == 1 ? "Esc to close" : $"{(Count == 0 ? 0 : selected + 1)} / {Count}",
+        c.Text(Expanded ? "Esc to close" : $"{(Count == 0 ? 0 : selected + 1)} / {Count}",
             new(w - 110, h - 37, 90, 37), 12, Quiet, alignment: Alignment.Right);
-        if (drawing != null && previewIndex >= first && previewIndex < first + rows)
+        List<DrawBatch> batches = [c.Finish()];
+        for (int i = first; i < Math.Min(first + rows, Count); i++)
         {
+            if (At(i)?.Drawing is not { } drawing) continue;
             // The processor records local coordinates once; scrolling only moves the batch.
-            float y = Header + Row * (previewIndex - first);
+            float y = Header + Row * (i - first);
             var bounds = drawing.Bounds with { Y = y };
-            renderer!.Render(canvas, [c.Finish(), drawing with { Bounds = bounds, Clip = bounds }]);
+            batches.Add(drawing with { Bounds = bounds, Clip = bounds });
         }
-        else renderer!.Render(canvas, [c.Finish()]);
+        renderer!.Render(canvas, batches);
     }
 
     private void Move(int index)
     {
         if (Count == 0) return;
+        feedback = null;
         selected = Math.Clamp(index, 0, Count - 1);
         first = Math.Clamp(first, selected - rows + 1, selected);
         Draw();
@@ -163,23 +182,22 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
 
     private void Run()
     {
-        if (PreviewSelected)
+        if (At(selected) is { } target)
         {
-            if (result?.Run == null) return;
-            var action = new PreviewAction(window, Image);
-            if (result.Run(action)) Dispose();
+            if (target.Result.Run == null) return;
+            var action = new PreviewAction(window, draw => Image(target.Drawing, draw));
+            if (target.Result.Run(action)) Dispose();
             else if (!disposed) Filter(action.Feedback, true);
             return;
         }
-        if (results.Count == 0) return;
-        var entry = Entry(selected);
-        Dispose();
+        if (Count == 0) return;
+        var entry = items[selected].Entry!;
+        if (!keepOpen) Dispose();
         entry.Run();
     }
 
-    private byte[] Image(Action<DrawContext>? draw)
+    private byte[] Image(DrawBatch batch, Action<DrawContext>? draw)
     {
-        var batch = drawing!;
         if (draw != null)
         {
             var area = PreviewArea(rows);
@@ -204,25 +222,25 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         catch (Exception e) { Dispose(); failed(e); }
     });
 
-    private bool OverPreview(float x, float y)
+    private int Hit(float x, float y)
     {
-        int line = previewIndex - first;
-        float top = Header + line * Row;
-        return drawing != null && line >= 0 && line < rows && x >= 12 && x < canvas.GetSize().Width - 12 &&
-            y >= top && y < top + (results.Count == 0 ? rows : 1) * Row;
+        int row = (int)MathF.Floor((y - Header) / Row);
+        if (row < 0 || row >= rows || x < 12 || x >= canvas.GetSize().Width - 12) return -1;
+        return Expanded ? 0 : first + row < Count ? first + row : -1;
     }
 
-    private void RedrawPreview(Action<DrawContext> update)
+    private void RedrawPreview(int index, Action<DrawContext> update)
     {
-        var target = result;
+        var target = At(index);
+        if (target == null) return;
         Queue(() =>
         {
-            if (!ReferenceEquals(target, result)) return;
-            var area = PreviewArea(results.Count == 0 ? rows : 1);
+            if (target != At(index)) return;
+            var area = PreviewArea(Expanded ? rows : 1);
             update(area);
-            drawing = area.Finish();
+            target.Drawing = area.Finish();
             feedback = null;
-            selected = previewIndex;
+            selected = index;
             Draw();
         });
     }
@@ -230,7 +248,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
     private void EndDrag()
     {
         if (!dragging) return;
-        dragging = false;
+        dragIndex = -1;
         if (NativeWindow.GetCapture() == window) NativeWindow.ReleaseCapture();
     }
 
@@ -251,7 +269,9 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
                 rect.Left = Px(3);
                 SetTextColor(dc, ColorRef(Quiet));
                 SetBkMode(dc, 1);
-                DrawTextW(dc, preview == null ? "Search actions, apps and windows" : "Search actions, calculate or plot a function", -1, ref rect, 0x8020);
+                var hint = searchHint ?? (preview == null && queries == null
+                    ? "Search actions, apps and windows" : "Search actions, calculate or plot a function");
+                DrawTextW(dc, hint, -1, ref rect, 0x8020);
                 SelectObject(dc, previous);
                 ReleaseDC(edit, dc);
                 return result;
@@ -289,37 +309,33 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
                     SetBkColor((nint)w, ColorRef(theme.Input));
                     return brush;
                 case 0x111 when l == edit && w >> 16 == 0x300: Queue(Filter); return 0;
-                case 0x204 when result?.RightDrag != null:
+                case 0x204:
                     lastX = (short)l / scale;
                     lastY = (short)(l >> 16) / scale;
-                    if (OverPreview(lastX, lastY))
+                    int hit = Hit(lastX, lastY);
+                    if (At(hit)?.Result.RightDrag != null)
                     {
                         down = -1;
                         NativeWindow.SetCapture(window);
-                        dragging = NativeWindow.GetCapture() == window;
+                        if (NativeWindow.GetCapture() == window) dragIndex = hit;
                     }
                     return 0;
-                case 0x215: dragging = false; return 0;
+                case 0x215: dragIndex = -1; return 0;
                 case 0x200 or 0x205 when dragging:
                     float nextX = (short)l / scale, nextY = (short)(l >> 16) / scale;
                     float dx = nextX - lastX, dy = nextY - lastY;
                     (lastX, lastY) = (nextX, nextY);
-                    if ((dx != 0 || dy != 0) && result?.RightDrag is { } drag)
-                        RedrawPreview(area => drag(area, dx, dy));
+                    if ((dx != 0 || dy != 0) && At(dragIndex)?.Result.RightDrag is { } drag)
+                        RedrawPreview(dragIndex, area => drag(area, dx, dy));
                     if (message == 0x205) EndDrag();
                     return 0;
                 case 0x201 or 0x202 when dragging: return 0;
                 case 0x200 or 0x201 or 0x202:
-                    int row = (int)MathF.Floor(((short)(l >> 16) / scale - Header) / Row);
+                    float y = (short)(l >> 16) / scale;
                     float x = (short)l / scale;
                     Queue(() =>
                     {
-                        int index = -1;
-                        if (row >= 0 && row < rows && x >= 12 && x < canvas.GetSize().Width - 12)
-                        {
-                            if (drawing != null && results.Count == 0) index = 0;
-                            else if (first + row < Count) index = first + row;
-                        }
+                        int index = Hit(x, y);
                         if (message == 0x201) { down = index; SetFocus(edit); }
                         if (index >= 0 && index != selected) Move(index);
                         if (message == 0x202)
@@ -335,9 +351,9 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         {
             var point = new System.Drawing.Point((short)l, (short)(l >> 16));
             float steps = (short)(w >> 16) / 120f;
-            if (result?.Scroll is { } scroll && ScreenToClient(window, ref point) &&
-                OverPreview(point.X / scale, point.Y / scale))
-                RedrawPreview(area => scroll(area, steps));
+            int hit = ScreenToClient(window, ref point) ? Hit(point.X / scale, point.Y / scale) : -1;
+            if (At(hit)?.Result.Scroll is { } scroll)
+                RedrawPreview(hit, area => scroll(area, steps));
             else if (!dragging) Queue(() => Move(selected + (steps < 0 ? 1 : -1)));
             return 0;
         }
@@ -349,7 +365,11 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget owner, PaletteTh
         if (disposed) return;
         disposed = true;
         EndDrag();
-        screen.Contributions.Changed -= Refresh;
+        if (queries != null)
+        {
+            queries.Changed -= Refresh;
+            queries.Reset();
+        }
         renderer?.Dispose();
         if (window != 0) NativeWindow.DestroyWindow(window);
         if (font != 0) DeleteObject(font);

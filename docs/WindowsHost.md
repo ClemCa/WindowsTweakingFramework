@@ -3,12 +3,12 @@
 The [shared host](Plugins.md) starts one `WindowsHost` per interactive session and attaches the plugin runtime. The lower-level `WindowsHost` owns display discovery, monitor roles, screen threads and shutdown. Used directly, it creates no visible UI by default. This example adds a secondary bar and leaves Explorer and the Windows key alone.
 
 ```csharp
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Renderer;
-using WindowsTaskbarFramework.Core.Windows;
-using static WindowsTaskbarFramework.Core.Drawing.Components.UI;
+using WindowsTaskbarFramework.Drawing;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Hosting;
+using WindowsTaskbarFramework.Rendering;
+using WindowsTaskbarFramework.Windows;
+using static WindowsTaskbarFramework.UI;
 
 await using var host = await WindowsHost.StartAsync(screen => screen.InvokeAsync(() =>
 {

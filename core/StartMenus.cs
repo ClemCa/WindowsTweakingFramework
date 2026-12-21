@@ -1,19 +1,17 @@
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Renderer;
+using WindowsTaskbarFramework.Rendering;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework.Hosting;
 
 public sealed partial class ScreenThread
 {
     private readonly List<MenuContribution> menus = [];
     private readonly HashSet<string> opening = [];
 
-    private sealed class MenuContribution(ScreenThread screen, PluginContext owner, string id,
+    private sealed class MenuContribution(ScreenThread screen, Plugin owner, string id,
         int order, Func<IReadOnlyList<LauncherEntry>> entries, Action<IMenuHost>? open) : IStartMenu
     {
-        public PluginContext Owner => owner;
-        public string OwnerId => owner.Id;
+        public PluginMetadata Owner => owner.Metadata;
+        internal bool BelongsTo(Plugin plugin) => owner == plugin;
         public string Id => id;
         public int Order { get; set; } = order;
         public Action<IMenuHost>? Open => open;
@@ -47,7 +45,7 @@ public sealed partial class ScreenThread
         if (!CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
     }
 
-    internal IStartMenu AddStartMenu(PluginContext owner, string id, int order,
+    internal IStartMenu AddStartMenu(Plugin owner, string id, int order,
         Func<IReadOnlyList<LauncherEntry>> entries, Action<IMenuHost>? open = null)
     {
         VerifyMenuAccess();
@@ -58,9 +56,9 @@ public sealed partial class ScreenThread
         return menu;
     }
 
-    internal void RemoveStartMenus(PluginContext owner)
+    internal void RemoveStartMenus(Plugin owner)
     {
-        foreach (var menu in menus.Where(m => m.Owner == owner).ToArray()) menu.Dispose();
+        foreach (var menu in menus.Where(m => m.BelongsTo(owner)).ToArray()) menu.Dispose();
     }
 
     private sealed class MenuHost(ScreenThread screen, MenuContribution menu, BarWindow bar, Widget button) : IMenuHost
@@ -73,9 +71,9 @@ public sealed partial class ScreenThread
             if (menu.Active) bar.ShowMenu(button, items);
         }
         public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
-            PalettePreview? preview = null)
+            PalettePreview? preview = null, QuerySession? queries = null)
         {
-            if (menu.Active) bar.ShowPalette(button, search, theme, preview, menu);
+            if (menu.Active) bar.ShowPalette(button, search, theme, preview, menu, queries);
         }
         public void ShowStartMenu(string id = IStartMenu.DefaultId)
         {
@@ -104,7 +102,7 @@ public sealed partial class ScreenThread
                 catch (Exception error) when (ReportFailure != null)
                 {
                     menu.Close();
-                    ReportFailure(menu.OwnerId, error);
+                    ReportFailure(menu.Owner.Id, error);
                 }
             }
             return false;
@@ -126,10 +124,10 @@ public sealed partial class ScreenThread
                     {
                         if (!menu.Active) return;
                         try { entry.Launch(); }
-                        catch (Exception e) when (ReportFailure != null) { ReportFailure(menu.OwnerId, e); }
+                        catch (Exception e) when (ReportFailure != null) { ReportFailure(menu.Owner.Id, e); }
                     } });
             }
-            catch (Exception error) when (ReportFailure != null) { ReportFailure(menu.OwnerId, error); }
+            catch (Exception error) when (ReportFailure != null) { ReportFailure(menu.Owner.Id, error); }
         }
         return result;
     }

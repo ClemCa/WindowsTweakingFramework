@@ -1,19 +1,14 @@
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework;
 
-internal sealed partial class PluginContext
+public abstract partial class Plugin
 {
-    /// <summary>Declare a screen-local extension point. Only its owner gets the reader.</summary>
-    public Contributions<T> ContributionType<T>(string id) where T : class =>
+    /// <summary>Read a screen-local extension point by ID, including future contributions.</summary>
+    protected Contributions<T> ContributionType<T>(string id) where T : class =>
         screen.Contributions.Register<T>(this, id);
 
     /// <summary>Publish an implementation, even if its consumer has not loaded yet.</summary>
-    public IDisposable Contribute<T>(string id, T implementation) where T : class =>
+    protected IDisposable Contribute<T>(string id, T implementation) where T : class =>
         screen.Contributions.Add(this, id, implementation);
-}
-
-public sealed partial class ScreenThread
-{
-    internal ContributionRegistry Contributions { get; } = new();
 }
 
 public sealed class Contributions<T> where T : class
@@ -26,10 +21,10 @@ public sealed class Contributions<T> where T : class
 /// <summary>Guard calls against unload and attribute exceptions to the contributing plugin.</summary>
 public sealed class Contribution<T> where T : class
 {
-    private readonly PluginContext owner;
+    private readonly Plugin owner;
     private T? value;
-    internal Contribution(PluginContext owner, T implementation) => (this.owner, value) = (owner, implementation);
-    public string OwnerId => owner.Id;
+    internal Contribution(Plugin owner, T implementation) => (this.owner, value) = (owner, implementation);
+    public PluginMetadata Owner => owner.Metadata;
 
     public bool TryInvoke(Action<T> action)
     {
@@ -59,29 +54,29 @@ internal sealed class ContributionRegistry
         public void Dispose() => withdraw();
     }
 
-    private readonly Dictionary<string, (PluginContext Owner, Type Contract)> types = [];
-    private readonly List<(PluginContext Owner, string Id, Type Contract, object Entry, IDisposable Handle)> entries = [];
-    internal event Action? Changed;
+    private readonly List<(Plugin Owner, string Id, Type Contract)> types = [];
+    private readonly List<(Plugin Owner, string Id, Type Contract, object Entry, IDisposable Handle)> entries = [];
+    internal event Action<string>? Changed;
 
-    internal static void VerifyThread(PluginContext owner)
+    internal static void VerifyThread(Plugin owner)
     {
         if (!owner.Screen.CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
     }
 
-    private void Check<T>(PluginContext owner, string id)
+    private void Check<T>(Plugin owner, string id)
     {
         VerifyThread(owner);
         owner.Stopping.ThrowIfCancellationRequested();
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        if ((types.TryGetValue(id, out var type) && type.Contract != typeof(T)) ||
+        if (types.Any(t => t.Id == id && t.Contract != typeof(T)) ||
             entries.Any(e => e.Id == id && e.Contract != typeof(T)))
             throw new InvalidOperationException($"Incompatible contribution contract for '{id}'.");
     }
 
-    internal Contributions<T> Register<T>(PluginContext owner, string id) where T : class
+    internal Contributions<T> Register<T>(Plugin owner, string id) where T : class
     {
         Check<T>(owner, id);
-        types.Add(id, (owner, typeof(T)));
+        if (!types.Contains((owner, id, typeof(T)))) types.Add((owner, id, typeof(T)));
         return new(() =>
         {
             VerifyThread(owner);
@@ -90,27 +85,29 @@ internal sealed class ContributionRegistry
         });
     }
 
-    internal IDisposable Add<T>(PluginContext owner, string id, T value) where T : class
+    internal IDisposable Add<T>(Plugin owner, string id, T value) where T : class
     {
         Check<T>(owner, id);
         ArgumentNullException.ThrowIfNull(value);
         var entry = new Contribution<T>(owner, value);
         var handle = new Registration(entry.Withdraw);
         entries.Add((owner, id, typeof(T), entry, handle));
-        Changed?.Invoke();
+        Changed?.Invoke(id);
         return handle;
     }
 
     internal void Remove(object entry)
     {
-        entries.RemoveAll(e => e.Entry == entry);
-        Changed?.Invoke();
+        var index = entries.FindIndex(e => e.Entry == entry);
+        if (index < 0) return;
+        var id = entries[index].Id;
+        entries.RemoveAt(index);
+        Changed?.Invoke(id);
     }
 
-    internal void Remove(PluginContext owner)
+    internal void Remove(Plugin owner)
     {
         foreach (var e in entries.Where(e => e.Owner == owner).ToArray()) e.Handle.Dispose();
-        foreach (var key in types.Where(t => t.Value.Owner == owner).Select(t => t.Key).ToArray())
-            types.Remove(key);
+        types.RemoveAll(t => t.Owner == owner);
     }
 }

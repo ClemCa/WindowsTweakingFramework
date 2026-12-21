@@ -1,8 +1,9 @@
+using WindowsTaskbarFramework.Hosting;
 using System.IO.Pipes;
 using System.Diagnostics;
 using System.Security.Principal;
-using WindowsTaskbarFramework.Core;
-using WindowsTaskbarFramework.Core.Windows;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Windows;
 
 internal static class Program
 {

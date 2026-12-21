@@ -1,10 +1,7 @@
-using WindowsTaskbarFramework.Core.Default;
-using WindowsTaskbarFramework.Core.Default.Graph;
-using WindowsTaskbarFramework.Core.Default.Taskbar;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Interface;
+using WindowsTaskbarFramework.BuiltIn.Graph;
+using WindowsTaskbarFramework.BuiltIn;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework.Hosting;
 
 public class Engine
 {
@@ -68,7 +65,8 @@ public class Engine
     // Register built-ins before loading startup plugins, so replacements can unload them by ID.
     public static IReadOnlyList<PluginRegistration> BuiltInPlugins { get; } =
     [
-        new(typeof(TaskbarPlugin)),
+        new(typeof(TaskbarPlugin)) { EnabledByDefault = false },
+        new(typeof(ManagePluginsPlugin)),
         new(typeof(CalculatorPlugin)),
         new(typeof(GraphPlugin))
     ];

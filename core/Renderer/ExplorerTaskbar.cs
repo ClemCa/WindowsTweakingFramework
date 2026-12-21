@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>One session covers all monitors. Dispose before closing the replacement window.</summary>
 public sealed class ExplorerTaskbar : IAsyncDisposable

@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Interface;
+namespace WindowsTaskbarFramework;
 
 public sealed record LauncherEntry(string Label, Action Launch);
 
@@ -9,7 +9,7 @@ public interface IMenuHost
     IReadOnlyList<LauncherEntry> Entries { get; }
     void ShowMenu(IReadOnlyList<LauncherEntry> entries);
     void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
-        PalettePreview? preview = null);
+        PalettePreview? preview = null, QuerySession? queries = null);
     void ShowStartMenu(string id = IStartMenu.DefaultId);
     void ShowNativeStartMenu();
 }
@@ -19,7 +19,7 @@ public interface IStartMenu : IDisposable
 {
     const string DefaultId = "start";
     string Id { get; }
-    string OwnerId { get; }
+    PluginMetadata Owner { get; }
     int Order { get; set; }
     bool Visible { get; set; }
 }

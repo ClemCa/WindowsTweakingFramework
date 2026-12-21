@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework;
 
 /// <summary>One JSON document per plugin, shared across its screens. A missing file uses the supplied default.</summary>
 public static class LocalSettings

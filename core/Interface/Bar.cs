@@ -1,7 +1,4 @@
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Drawing;
-
-namespace WindowsTaskbarFramework.Core.Interface;
+namespace WindowsTaskbarFramework;
 
 public enum Edge { Top, Right, Bottom, Left }
 
@@ -19,7 +16,7 @@ public interface IBar : IRegistration
     bool? AutoHide { get; set; }
     Orientation Orientation { get; }
     /// <summary>Opt in after this bar is visible. One guard covers the entire session.</summary>
-    Task<Renderer.ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default);
+    Task<Rendering.ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default);
 
     IReadOnlyList<IRegion> Regions { get; }
 

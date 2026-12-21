@@ -1,6 +1,4 @@
-using WindowsTaskbarFramework.Core.Drawing;
-
-namespace WindowsTaskbarFramework.Core.Interface;
+namespace WindowsTaskbarFramework;
 
 /// <summary>
 /// Shared handle for a bar, region or item. IDs are stable within the parent.
@@ -9,7 +7,7 @@ namespace WindowsTaskbarFramework.Core.Interface;
 public interface IRegistration
 {
     string Id { get; }
-    Plugin Owner { get; }
+    PluginMetadata Owner { get; }
 
     /// <summary>Current allocation in the screen → bar → region → item hierarchy.</summary>
     DrawChain Chain { get; }

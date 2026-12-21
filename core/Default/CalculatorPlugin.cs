@@ -1,37 +1,35 @@
 using System.Globalization;
-using WindowsTaskbarFramework.Core.Default.Shared;
-using WindowsTaskbarFramework.Core.Default.Taskbar;
-using WindowsTaskbarFramework.Core.Drawing;
+using WindowsTaskbarFramework.BuiltIn.Shared;
 
-namespace WindowsTaskbarFramework.Core.Default;
+namespace WindowsTaskbarFramework.BuiltIn;
 
 [Plugin("core.calculator", Name = "Calculator")]
 public sealed class CalculatorPlugin : Plugin
 {
     public override void Initialize()
     {
-        Formula? expression = null;
-        List<string> steps = [];
-        string answer = "";
-        Contribute(TaskbarPlugin.QueryProcessors, new QueryProcessor("Calculator", query =>
+        QueryProcessor(Id, query =>
         {
-            expression = MathExpression.Parse(query, graph: false, out _, steps);
-            if (expression == null) return 0;
-            if (query.StartsWith('=')) return 1;
-            return double.TryParse(query.Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
-                ? .2 : .9;
-        }, (query, area) =>
-        {
-            steps.Clear();
-            double result = expression!(0, 0);
-            answer = double.IsFinite(result) ? result.ToString("G15", CultureInfo.InvariantCulture)
-                : double.IsNaN(result) ? "Undefined" : "No finite result";
-            Draw(area, query.TrimStart('=').TrimStart(), answer, steps);
-        }, (_, action) =>
-        {
-            action.Feedback = action.CopyText(answer) ? "Copied!" : "Couldn’t copy. Try again.";
-            return false;
-        }, "Copy result"));
+            List<string> steps = [];
+            var expression = MathExpression.Parse(query, graph: false, out _, steps);
+            if (expression == null) return null;
+            double confidence = query.StartsWith('=') ? 1 :
+                double.TryParse(query.Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
+                    ? .2 : .9;
+            return Match(confidence, () =>
+            {
+                double result = expression(0, 0);
+                var answer = double.IsFinite(result) ? result.ToString("G15", CultureInfo.InvariantCulture)
+                    : double.IsNaN(result) ? "Undefined" : "No finite result";
+                return new QueryResult("Calculator",
+                    area => Draw(area, query.TrimStart('=').TrimStart(), answer, steps),
+                    action =>
+                    {
+                        action.Feedback = action.CopyText(answer) ? "Copied!" : "Couldn’t copy. Try again.";
+                        return false;
+                    }, "Copy result");
+            });
+        }).ContributeTo(Taskbar.Queries);
     }
 
     private static void Draw(DrawContext area, string query, string answer, List<string> steps)

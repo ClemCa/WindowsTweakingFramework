@@ -1,6 +1,6 @@
-using Placement = WindowsTaskbarFramework.Core.Drawing.DrawChain.Placement;
+using Placement = WindowsTaskbarFramework.Drawing.DrawChain.Placement;
 
-namespace WindowsTaskbarFramework.Core.Drawing.Components;
+namespace WindowsTaskbarFramework.Rendering;
 
 public sealed partial class Widget
 {

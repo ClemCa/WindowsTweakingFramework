@@ -1,4 +1,5 @@
-using WindowsTaskbarFramework.Core;
+using WindowsTaskbarFramework.Hosting;
+using WindowsTaskbarFramework;
 
 internal sealed class CrashWindow
 {
@@ -37,7 +38,7 @@ internal sealed partial class Catalog
             bool released = false;
             try
             {
-                var builtin = Engine.BuiltInPlugins.FirstOrDefault(p => p.Id == id && !startup.Disabled.Contains(id));
+                var builtin = Engine.BuiltInPlugins.FirstOrDefault(p => p.Id == id && IsEnabled(p));
                 var module = modules.Values.FirstOrDefault(m => m.Expiry == null && m.Registration.Id == id);
                 var registration = module?.Registration ?? builtin;
                 if (registration == null) return;

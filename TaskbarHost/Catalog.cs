@@ -1,10 +1,11 @@
+using WindowsTaskbarFramework.Hosting;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
-using WindowsTaskbarFramework.Core;
-using WindowsTaskbarFramework.Core.Windows;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Windows;
 
-internal sealed partial class Catalog : IAsyncDisposable
+internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 {
     private readonly PluginRuntime runtime;
     private readonly Action<string, Exception> report;
@@ -23,7 +24,11 @@ internal sealed partial class Catalog : IAsyncDisposable
         try
         {
             await ReadAsync();
-            var host = await WindowsHost.StartAsync(runtime.AttachAsync);
+            var host = await WindowsHost.StartAsync(screen =>
+            {
+                screen.PluginManagement = this;
+                return runtime.AttachAsync(screen);
+            });
             await RestoreAsync();
             return host;
         }
@@ -52,8 +57,8 @@ internal sealed partial class Catalog : IAsyncDisposable
     }
 
     private const string Settings = "core.plugins";
-    private sealed record Entry(string Id, string Path, bool Debug = false);
-    private sealed record Startup(Entry[] Plugins, string[] Disabled);
+    private sealed record Entry(string Id, string Path, bool Debug = false, bool Disabled = false, string? Name = null);
+    private sealed record Startup(Entry[] Plugins, string[] Disabled, string[]? Enabled = null);
     private sealed class Module(PluginAssembly context, PluginRegistration registration)
     {
         internal PluginAssembly Context => context;
@@ -79,13 +84,22 @@ internal sealed partial class Catalog : IAsyncDisposable
             report(Settings, e);
         }
         foreach (var builtin in Engine.BuiltInPlugins)
-            if (startup.Disabled.Contains(builtin.Id)) await runtime.DisableAsync(builtin.Id);
+        {
+            bool enabled = IsEnabled(builtin);
+            if (enabled == builtin.EnabledByDefault) continue;
+            if (enabled) await runtime.EnableAsync(builtin);
+            else await runtime.DisableAsync(builtin.Id);
+        }
     }
+
+    private bool IsEnabled(PluginRegistration builtin) => !startup.Disabled.Contains(builtin.Id) &&
+        (builtin.EnabledByDefault || startup.Enabled?.Contains(builtin.Id) == true);
 
     private async Task RestoreAsync()
     {
         foreach (var entry in startup.Plugins)
         {
+            if (entry.Disabled) continue;
             try
             {
                 if (modules.ContainsKey(entry.Path)) throw new InvalidDataException("Duplicate startup path.");
@@ -209,8 +223,10 @@ internal sealed partial class Catalog : IAsyncDisposable
         path = Path.GetFullPath(path);
         var id = await EnableAsync(path, debug);
         crashes.Remove(id);
-        if (startup.Plugins.Any(e => e.Id == id && e.Debug == debug && modules.Comparer.Equals(e.Path, path))) return;
-        var next = startup with { Plugins = [.. startup.Plugins.Where(e => e.Id != id), new(id, path, debug)] };
+        var entry = new Entry(id, path, debug, Name: modules[path].Registration.Metadata.Name);
+        if (startup.Plugins.Any(e => e.Id == id && e.Debug == debug && !e.Disabled &&
+            modules.Comparer.Equals(e.Path, path))) return;
+        var next = startup with { Plugins = [.. startup.Plugins.Where(e => e.Id != id), entry] };
         try { await SaveAsync(next); }
         catch { await DeactivateAsync(path); throw; }
     }
@@ -219,22 +235,80 @@ internal sealed partial class Catalog : IAsyncDisposable
     {
         if (Engine.BuiltInPlugins.Any(p => p.Id == id))
         {
-            await SaveAsync(startup with { Disabled = startup.Disabled.Append(id).Distinct().ToArray() });
+            await SaveAsync(startup with
+            {
+                Disabled = [.. startup.Disabled.Append(id).Distinct()],
+                Enabled = [.. (startup.Enabled ?? []).Where(name => name != id)]
+            });
             await runtime.DisableAsync(id);
             return;
         }
         var entry = startup.Plugins.FirstOrDefault(e => e.Id == id) ?? throw new KeyNotFoundException(id);
-        await SaveAsync(startup with { Plugins = startup.Plugins.Where(e => e.Id != id).ToArray() });
+        if (entry.Disabled) return;
+        var name = modules.GetValueOrDefault(entry.Path)?.Registration.Metadata.Name ?? entry.Name;
+        await SaveAsync(startup with
+        {
+            Plugins = [.. startup.Plugins.Select(e => e == entry ? entry with { Disabled = true, Name = name } : e)]
+        });
         await DeactivateAsync(entry.Path);
     }
 
     internal async Task EnableBuiltInAsync(string id)
     {
         var plugin = Engine.BuiltInPlugins.Single(p => p.Id == id);
-        await runtime.EnableAsync(plugin);
+        bool wasEnabled = IsEnabled(plugin);
+        try
+        {
+            await runtime.EnableAsync(plugin);
+            await SaveAsync(startup with
+            {
+                Disabled = [.. startup.Disabled.Where(name => name != id)],
+                Enabled = plugin.EnabledByDefault ? startup.Enabled : [.. (startup.Enabled ?? []).Append(id).Distinct()]
+            });
+        }
+        catch
+        {
+            if (!wasEnabled) await runtime.DisableAsync(id);
+            throw;
+        }
         crashes.Remove(id);
-        await SaveAsync(startup with { Disabled = startup.Disabled.Where(name => name != id).ToArray() });
     }
+
+    async Task<IReadOnlyList<PluginStatus>> IPluginManagement.ListAsync()
+    {
+        IReadOnlyList<PluginStatus> result = [];
+        await SerializeAsync(() =>
+        {
+            result = [
+                .. Engine.BuiltInPlugins.Select(p => new PluginStatus(p.Id, p.Metadata.Name, IsEnabled(p))),
+                .. startup.Plugins.Select(e => new PluginStatus(e.Id,
+                    modules.GetValueOrDefault(e.Path)?.Registration.Metadata.Name ?? e.Name ?? e.Id, !e.Disabled))
+            ];
+            return Task.CompletedTask;
+        });
+        return result;
+    }
+
+    Task IPluginManagement.SetEnabledAsync(string id, bool enabled) => SerializeAsync(async () =>
+    {
+        if (!enabled) await DisableAsync(id);
+        else if (Engine.BuiltInPlugins.Any(p => p.Id == id)) await EnableBuiltInAsync(id);
+        else
+        {
+            var entry = startup.Plugins.First(e => e.Id == id);
+            if (entry.Disabled)
+            {
+                await EnableAsync(entry.Path, entry.Debug, entry.Id);
+                try
+                {
+                    var active = entry with { Disabled = false, Name = modules[entry.Path].Registration.Metadata.Name };
+                    await SaveAsync(startup with { Plugins = [.. startup.Plugins.Select(e => e == entry ? active : e)] });
+                }
+                catch { await DeactivateAsync(entry.Path); throw; }
+                crashes.Remove(id);
+            }
+        }
+    });
 
     private async Task SaveAsync(Startup next)
     {

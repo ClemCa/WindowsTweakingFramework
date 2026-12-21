@@ -1,13 +1,11 @@
 using System.Collections.Concurrent;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Renderer;
-using WindowsTaskbarFramework.Core.Windows;
+using WindowsTaskbarFramework.Rendering;
+using WindowsTaskbarFramework.Windows;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework.Hosting;
 
 /// <summary>
-/// Serial owner of one screen's plugin instances, layout, input and drawing commands.
+/// Serial executor for one screen's layout, input and drawing commands.
 /// Queue synchronous callbacks; await them from outside the worker.
 /// </summary>
 public sealed partial class ScreenThread : IAsyncDisposable
@@ -19,7 +17,7 @@ public sealed partial class ScreenThread : IAsyncDisposable
     internal readonly Dictionary<Edge, int> PinnedDepth = [];
     internal ExplorerEdge? Explorer;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly Dictionary<string, PluginContext> plugins = [];
+    internal ContributionRegistry Contributions { get; } = new();
     private readonly Thread thread;
     private volatile bool closing;
     private nint menuOwner;
@@ -46,6 +44,7 @@ public sealed partial class ScreenThread : IAsyncDisposable
     public event Action? DesktopChanged;
     public event Action? Stopping;
     internal Action<string, Exception>? ReportFailure { get; set; }
+    internal IPluginManagement? PluginManagement { get; set; }
 
     private sealed record Snapshot(DisplayInfo Display, bool Fullscreen,
         IReadOnlyList<ApplicationWindow> Applications, nint Foreground);
@@ -128,36 +127,6 @@ public sealed partial class ScreenThread : IAsyncDisposable
         });
     }
 
-    internal bool Load(PluginRegistration registration, Func<PluginContext, IDesktop> desktop, IPluginManager manager)
-    {
-        if (plugins.ContainsKey(registration.Id)) return false;
-        var plugin = registration.Create();
-        var context = new PluginContext(this, registration, plugin);
-        try
-        {
-            plugin.Attach(registration.Metadata, desktop(context), manager, context);
-            plugin.Initialize();
-            plugins.Add(registration.Id, context);
-            return true;
-        }
-        catch
-        {
-            try { context.Stop(); }
-            finally { plugin.Dispose(); }
-            throw;
-        }
-    }
-
-    public Task<bool> UnloadAsync(string id) => InvokeAsync(() => Unload(id));
-
-    internal bool Unload(string id)
-    {
-        if (!plugins.Remove(id, out var context)) return false;
-        try { context.Stop(); }
-        finally { context.Instance.Dispose(); }
-        return true;
-    }
-
     internal void PostWindowAction(Action action)
     {
         lock (Monitor.Gate)
@@ -210,15 +179,6 @@ public sealed partial class ScreenThread : IAsyncDisposable
                 try { cleanup(); }
                 catch (Exception e) { errors.Add(e); }
             }
-        foreach (var id in plugins.Keys.Reverse().ToArray())
-        {
-            try { Unload(id); }
-            catch (Exception e)
-            {
-                if (ReportFailure != null) ReportFailure(id, e);
-                else errors.Add(e);
-            }
-        }
         foreach (var window in Windows.ToArray())
         {
             try { window.Dispose(); }

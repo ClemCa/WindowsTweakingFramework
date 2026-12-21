@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing.Components;
+namespace WindowsTaskbarFramework.Rendering;
 
 public sealed partial class Widget
 {
@@ -44,6 +44,8 @@ public sealed partial class Widget
         click();
         return true;
     }
+
+    internal void OpenContextMenu(Point point) => ButtonAt(Hit(point))?.Node.Context?.Invoke();
 
     public void PointerMove(Point point)
     {

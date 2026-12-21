@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Interface;
+namespace WindowsTaskbarFramework;
 
 /// <summary>
 /// Scoped to the calling plugin. New registrations belong to that plugin,

@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Core.Animation;
+using WindowsTaskbarFramework.Animation;
 
-namespace WindowsTaskbarFramework.Core.Drawing.Components;
+namespace WindowsTaskbarFramework;
 
 public enum Orientation { Horizontal, Vertical }
 
@@ -51,6 +51,7 @@ public sealed class UiNode
     internal Func<UiNode?>? Branch { get; init; }
     internal Action<DrawContext>? Paint { get; init; }
     internal Action? Click { get; init; }
+    internal Action? Context { get; private set; }
     internal Interaction? Events { get; init; }
     internal Func<float>? Progress { get; init; }
     internal Func<Length> W = () => UI.Auto, H = () => UI.Auto;
@@ -112,6 +113,7 @@ public sealed class UiNode
     public UiNode Color(Func<Color> get) { Tint = get; Ramp = null; return this; }
     public UiNode Gap(float value) { Spacing = UI.Distance(value); return this; }
     public UiNode Padding(float value) { Inset = UI.Distance(value); return this; }
+    internal UiNode ContextMenu(Action open) { Context = open; return this; }
 }
 
 public static class UI

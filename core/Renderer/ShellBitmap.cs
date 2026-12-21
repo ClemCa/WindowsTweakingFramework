@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using Vortice.WIC;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 public sealed partial class BarRenderer
 {

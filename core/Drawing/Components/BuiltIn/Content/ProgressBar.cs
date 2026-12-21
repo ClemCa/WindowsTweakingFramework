@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing.Components;
+namespace WindowsTaskbarFramework.Rendering;
 
 public sealed partial class Widget
 {

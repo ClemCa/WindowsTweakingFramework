@@ -10,12 +10,11 @@ appbars. Fixed bars come first, then auto-hiding bars. Within each group lower
 The host can pass `order: registration.Order, autoHide: registration.AutoHide`.
 
 ```csharp
-using WindowsTaskbarFramework.Core;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Renderer;
-using static WindowsTaskbarFramework.Core.Drawing.Components.UI;
+using WindowsTaskbarFramework.Drawing;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Hosting;
+using WindowsTaskbarFramework.Rendering;
+using static WindowsTaskbarFramework.UI;
 
 var engine = Engine.Instance;
 engine.SetScreen("primary", 1, 1); // initial root; BarWindow supplies the actual size

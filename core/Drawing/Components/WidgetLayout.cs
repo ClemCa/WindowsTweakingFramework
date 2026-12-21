@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing.Components;
+namespace WindowsTaskbarFramework;
 
 /// <summary>
 /// A null axis is container-controlled. Auto is reported as measured pixels;

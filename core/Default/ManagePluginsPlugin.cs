@@ -1,0 +1,119 @@
+using System.ComponentModel;
+using WindowsTaskbarFramework.Rendering;
+
+namespace WindowsTaskbarFramework.BuiltIn;
+
+[Plugin(ManagePluginsPlugin.PluginId, Name = Title)]
+public sealed class ManagePluginsPlugin : Plugin
+{
+    private const string PluginId = "core.plugin-manager";
+    private const string Title = "Manage Plugins";
+    private TrayMenu? tray;
+    private PaletteWindow? palette;
+    private nint anchor;
+    private bool updating;
+
+    public override void Initialize()
+    {
+        if (Screen.Display == null) return;
+        StartMenu(Entries, "actions");
+        StartMenu(Entries, Taskbar.StartContext);
+        if (Screen.PluginManagement != null)
+        {
+            DesktopChanged += RefreshTray;
+            RefreshTray();
+        }
+    }
+
+    private IReadOnlyList<LauncherEntry> Entries() => [new(Title, Open)];
+
+    private void RefreshTray()
+    {
+        if (Screen.Display?.Primary == true)
+            tray ??= new(Screen, () => GetStartMenuEntries(Taskbar.StartContext));
+        else
+        {
+            tray?.Dispose();
+            tray = null;
+        }
+    }
+
+    private void Open()
+    {
+        palette?.Dispose();
+        var display = Screen.Display!;
+        // Independent of the framework bar: disabling the bar must leave the manager open.
+        anchor = NativeWindow.CreateWindowExW(0x08000080, "STATIC", Title, 0x80000000,
+            display.X, display.Y, 1, 1, 0, 0, 0, 0);
+        if (anchor == 0) throw new Win32Exception();
+        IReadOnlyList<PaletteEntry> entries = [];
+        var popup = new PaletteWindow(Screen, null, PaletteTheme.Default, query => QuickActions.Match(entries, query),
+            null, null, ClosePalette, error => Screen.ReportFailure?.Invoke(Id, error), Title, "Search plugins", keepOpen: true);
+        palette = popup;
+        try
+        {
+            popup.Open(anchor);
+            _ = RefreshAsync();
+        }
+        catch { popup.Dispose(); throw; }
+
+        async Task RefreshAsync(PluginStatus? toggle = null)
+        {
+            if (toggle != null)
+            {
+                if (updating) return;
+                updating = true;
+            }
+            string? feedback = null;
+            IReadOnlyList<PluginStatus>? plugins = null;
+            try
+            {
+                if (Screen.PluginManagement is { } management)
+                {
+                    if (toggle != null)
+                        await management.SetEnabledAsync(toggle.Id, !toggle.Enabled).ConfigureAwait(false);
+                    plugins = await management.ListAsync().ConfigureAwait(false);
+                }
+                else
+                {
+                    if (toggle is { Enabled: true }) Plugins.Unload(toggle.Id);
+                    else if (toggle != null) Plugins.Load(toggle.Id);
+                    plugins = Plugins.Registered.Select(p => new PluginStatus(p.Id, p.Name, Plugins.IsLoaded(p.Id))).ToArray();
+                }
+            }
+            catch (Exception error)
+            {
+                feedback = toggle == null ? $"Could not read plugin list: {error.Message}"
+                    : $"Could not update {toggle.Name}: {error.Message}";
+            }
+            try
+            {
+                await PostAsync(() =>
+                {
+                    if (toggle != null) updating = false;
+                    if (palette != popup) return;
+                    if (plugins != null)
+                        entries = [.. plugins.Where(p => p.Id != Id).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
+                            .Select(p => new PaletteEntry($"{(p.Enabled ? "Disable" : "Enable")} {p.Name}",
+                                p.Enabled ? "Enabled" : "Disabled", () => _ = RefreshAsync(p)))];
+                    popup.Update(feedback);
+                }).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+            catch (ObjectDisposedException) { }
+        }
+    }
+
+    private void ClosePalette()
+    {
+        palette = null;
+        if (anchor != 0) NativeWindow.DestroyWindow(anchor);
+        anchor = 0;
+    }
+
+    public override void Dispose()
+    {
+        palette?.Dispose();
+        tray?.Dispose();
+    }
+}

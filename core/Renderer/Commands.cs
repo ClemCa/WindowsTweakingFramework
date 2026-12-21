@@ -1,9 +1,8 @@
 using System.Numerics;
 using Vortice.Direct2D1;
 using Vortice.DirectWrite;
-using WindowsTaskbarFramework.Core.Drawing;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 public sealed partial class BarRenderer
 {

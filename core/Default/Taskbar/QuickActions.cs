@@ -1,8 +1,6 @@
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Windows;
+using WindowsTaskbarFramework.Windows;
 
-namespace WindowsTaskbarFramework.Core.Default.Taskbar;
+namespace WindowsTaskbarFramework.BuiltIn;
 
 internal static class QuickActions
 {
@@ -10,7 +8,7 @@ internal static class QuickActions
     private static readonly List<(string Category, string Label)> Recent = [];
 
     public static void Open(IMenuHost launcher, IReadOnlyList<ApplicationWindow> applications, IReadOnlyList<ShellLink> pins,
-        IReadOnlyList<ShellLink> recent, PaletteTheme theme, Contributions<QueryProcessor> processors)
+        IReadOnlyList<ShellLink> recent, PaletteTheme theme, QuerySession processors)
     {
         List<PaletteEntry> entries =
         [
@@ -31,38 +29,7 @@ internal static class QuickActions
                 string.Equals(p.Name, e.Name, StringComparison.OrdinalIgnoreCase)))
             .Select(e => new PaletteEntry(e.Name, "App", () => e.Launch(), "\uECAA")));
         var ranked = Prioritize(entries, recent.Select(p => p.Name));
-        launcher.ShowPalette(query => Match(ranked, query), theme,
-            (query, area) => Preview(processors, query, area));
-    }
-
-    internal static PaletteResult? Preview(Contributions<QueryProcessor> processors, string query, DrawContext area)
-    {
-        double best = 0;
-        Contribution<QueryProcessor>? winner = null;
-        foreach (var candidate in processors.Get())
-        {
-            double score = 0;
-            if (candidate.TryInvoke(p => score = p.Confidence(query)) && score > best && score <= 1)
-                (winner, best) = (candidate, score);
-        }
-        PaletteResult? result = null;
-        if (winner == null || !winner.TryInvoke(p =>
-        {
-            p.Draw(query, area);
-            var input = p.Input?.Invoke();
-            result = new(p.Name, p.Run == null ? null : Run, p.ActionLabel, best,
-                input?.RightDrag is not { } drag ? null : (target, dx, dy) =>
-                    winner.TryInvoke(active => { drag(dx, dy); active.Draw(query, target); }),
-                input?.Scroll is not { } scroll ? null : (target, steps) =>
-                    winner.TryInvoke(active => { scroll(steps); active.Draw(query, target); }), input?.Hint);
-        })) return null;
-        return result;
-
-        bool Run(IPaletteAction action)
-        {
-            bool close = false;
-            return winner.TryInvoke(p => close = p.Run!(query, action)) && close;
-        }
+        launcher.ShowPalette(query => Match(ranked, query), theme, queries: processors);
     }
 
     internal static IReadOnlyList<PaletteEntry> Prioritize(List<PaletteEntry> entries, IEnumerable<string> seeds)

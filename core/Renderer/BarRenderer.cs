@@ -5,12 +5,10 @@ using Vortice.DirectComposition;
 using Vortice.DirectWrite;
 using Vortice.DXGI;
 using Vortice.Mathematics;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Interface;
 using AlphaMode = Vortice.DCommon.AlphaMode;
 using PixelFormat = Vortice.DCommon.PixelFormat;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>
 /// Owns one transparent bar surface. Create, draw and dispose on the same screen thread.

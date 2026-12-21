@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing;
+namespace WindowsTaskbarFramework.Drawing;
 
 public enum SizeUnit { Pixels, Weight, Percent }
 public enum PositionUnit { Pixels, Percent }

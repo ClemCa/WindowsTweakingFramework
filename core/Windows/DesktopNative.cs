@@ -2,7 +2,7 @@ using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
 
-namespace WindowsTaskbarFramework.Core.Windows;
+namespace WindowsTaskbarFramework.Windows;
 
 /// <summary>Physical desktop coordinates. Id is the Windows display device name for this session.</summary>
 public sealed record DisplayInfo(string Id, int X, int Y, int Width, int Height, float Scale, bool Primary);

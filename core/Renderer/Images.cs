@@ -2,9 +2,8 @@ using System.Buffers;
 using Vortice.Direct2D1;
 using Vortice.DXGI;
 using Vortice.WIC;
-using WindowsTaskbarFramework.Core.Drawing;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 public sealed partial class BarRenderer
 {

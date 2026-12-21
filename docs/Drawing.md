@@ -1,9 +1,11 @@
 # Styling and sizing
 
 ```csharp
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using static WindowsTaskbarFramework.Core.Drawing.Components.UI;
+using WindowsTaskbarFramework.Drawing;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Hosting;
+using WindowsTaskbarFramework.Rendering;
+using static WindowsTaskbarFramework.UI;
 
 var count = Signal(0);
 var background = Gradient.Linear(new Color(44, 80, 190), new Color(96, 42, 168), 45);
@@ -57,7 +59,7 @@ var batch = ctx.Finish(new Shadow(new Color(0, 0, 0, 150)));
 
 ### Pointer animation
 
-Every component accepts `animation:` alongside the pointer callbacks. Use one `WindowsTaskbarFramework.Core.Animation.Motion` per component. For rows, columns and grids pass children as an array when using named callbacks or animations.
+Every component accepts `animation:` alongside the pointer callbacks. Use one `WindowsTaskbarFramework.Animation.Motion` per component. For rows, columns and grids pass children as an array when using named callbacks or animations.
 
 ```csharp
 var highlight = new Motion(whileHover: 1, whilePressed: .4f, durationMs: 100);

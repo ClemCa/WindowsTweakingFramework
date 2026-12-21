@@ -1,8 +1,4 @@
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
-
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>
 /// One non-activating overlay on a screen thread. Coordinates passed to the constructor
@@ -354,7 +350,7 @@ public sealed class BarWindow : IDisposable
     }
 
     public void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
-        PalettePreview? preview = null) => ShowPalette(button, search, theme, preview, null);
+        PalettePreview? preview = null, QuerySession? queries = null) => ShowPalette(button, search, theme, preview, null, queries);
 
     internal void ClosePalette(IStartMenu menu)
     {
@@ -362,7 +358,7 @@ public sealed class BarWindow : IDisposable
     }
 
     internal void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme,
-        PalettePreview? preview, IStartMenu? menu)
+        PalettePreview? preview, IStartMenu? menu, QuerySession? queries)
     {
         Verify();
         if (!shown || !hits.Any(h => h.Widget == button)) return;
@@ -372,14 +368,14 @@ public sealed class BarWindow : IDisposable
             palette.Dispose();
             if (toggle) return;
         }
-        var popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, preview, () =>
+        var popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, preview, queries, () =>
         {
             palette = null;
             presenter = null;
             if (visible) Leave();
         }, error =>
         {
-            if (menu != null && screen.ReportFailure != null) screen.ReportFailure(menu.OwnerId, error);
+            if (menu != null && screen.ReportFailure != null) screen.ReportFailure(menu.Owner.Id, error);
             else ItemFailed?.Invoke(button, error);
         });
         presenter = menu;
@@ -614,6 +610,9 @@ public sealed class BarWindow : IDisposable
                 if (previousPalette != null) screen.PostWindowAction(previousPalette.Dispose);
                 if (NativeWindow.GetCapture() == hwnd) NativeWindow.ReleaseCapture();
                 return 0;
+            case 0x0205 when visible: // WM_RBUTTONUP
+                QueuePointer(l, message);
+                return 0;
             case 0x0215: // WM_CAPTURECHANGED
             case 0x001F: // WM_CANCELMODE
                 screen.PostWindowAction(CancelPress);
@@ -676,7 +675,11 @@ public sealed class BarWindow : IDisposable
         var old = hovered;
         hovered = next;
         if (old != next) Dispatch(old, static (w, _) => w.PointerLeave());
-        if (message == 0x0201)
+        if (message == 0x0205)
+        {
+            Dispatch(next, static (w, p) => w.OpenContextMenu(p), local);
+        }
+        else if (message == 0x0201)
         {
             CancelPress();
             pressed = next;

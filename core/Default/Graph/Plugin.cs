@@ -1,17 +1,22 @@
-using WindowsTaskbarFramework.Core.Default.Shared;
-using WindowsTaskbarFramework.Core.Default.Taskbar;
-using WindowsTaskbarFramework.Core.Drawing;
+using WindowsTaskbarFramework.BuiltIn.Shared;
 
-namespace WindowsTaskbarFramework.Core.Default.Graph;
+namespace WindowsTaskbarFramework.BuiltIn.Graph;
 
 [Plugin("core.graph", Name = "Graph")]
 public sealed class GraphPlugin : Plugin
 {
     public override void Initialize()
     {
-        Formula? expression = null;
-        bool surface = false;
-        string? current = null;
+        QueryProcessor(Id, query =>
+        {
+            var expression = MathExpression.Parse(query, graph: true, out bool surface);
+            return expression == null ? null : Match(query.Length == 1 ? .2 : .95,
+                () => CreateGraph(expression, surface));
+        }).ContributeTo(Taskbar.Queries);
+    }
+
+    private static QueryResult CreateGraph(Formula expression, bool surface)
+    {
         float yaw = MathF.PI / 4, pitch = .4f, zoom = 1;
         double? verticalRange = null;
         void Orbit(float dx, float dy)
@@ -22,27 +27,15 @@ public sealed class GraphPlugin : Plugin
         void Zoom(float steps) => zoom = Math.Clamp(zoom * MathF.Pow(1.2f, steps), .125f, 16);
         void Draw(DrawContext area)
         {
-            if (surface) SurfacePlot.Draw(area, expression!, yaw, pitch, zoom);
-            else Plot(area, x => expression!(x, x), zoom, ref verticalRange);
+            if (surface) SurfacePlot.Draw(area, expression, yaw, pitch, zoom);
+            else Plot(area, x => expression(x, x), zoom, ref verticalRange);
         }
-        Contribute(TaskbarPlugin.QueryProcessors, new QueryProcessor("Graph   ·   radians", query =>
-        {
-            if (current != query)
-            {
-                current = query;
-                yaw = MathF.PI / 4;
-                pitch = .4f;
-                zoom = 1;
-                verticalRange = null;
-                expression = MathExpression.Parse(query, graph: true, out surface);
-            }
-            return expression == null ? 0 : query.Length == 1 ? .2 : .95;
-        }, (_, area) => Draw(area), (_, action) =>
+        return new("Graph   ·   radians", Draw, action =>
         {
             action.Feedback = action.CopyImage(Draw) ? "Copied!" : "Couldn’t copy. Try again.";
             return false;
-        }, "Copy graph", Input: () => new(surface ? Orbit : null, Zoom,
-            surface ? "Scroll to zoom     ·     Right-drag to orbit" : "Scroll to zoom")));
+        }, "Copy graph", Input: new(surface ? Orbit : null, Zoom,
+            surface ? "Scroll to zoom     ·     Right-drag to orbit" : "Scroll to zoom"));
     }
 
     private static void Plot(DrawContext area, Func<double, double> evaluate, float zoom, ref double? verticalRange)

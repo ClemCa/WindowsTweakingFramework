@@ -1,7 +1,4 @@
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-
-namespace WindowsTaskbarFramework.Core.Interface;
+namespace WindowsTaskbarFramework;
 
 public sealed record PaletteEntry(string Label, string Category, Action Run, string Glyph = "\uE756")
 {
@@ -37,7 +34,7 @@ public interface IItem : IRegistration
     void ShowMenu(string id);
     void ShowMenu(IReadOnlyList<LauncherEntry> entries);
     void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
-        PalettePreview? preview = null);
+        PalettePreview? preview = null, QuerySession? queries = null);
 }
 
 /// <summary>The container assigns both dimensions and clips drawing to the allocation.</summary>
@@ -46,6 +43,13 @@ public interface IIcon : IItem { }
 /// <summary>The container chooses placement and how to accommodate the requested size.</summary>
 public interface IWidget : IItem
 {
+    WidgetLayout Layout { get; }
+    CancellationToken Stopping { get; }
+    Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply);
+    IWidget Width(Length value) { Layout.RequestWidth(value); return this; }
+    IWidget Height(Length value) { Layout.RequestHeight(value); return this; }
+    IWidget Width(Func<Length> get) { Layout.RequestWidth(get); return this; }
+    IWidget Height(Func<Length> get) { Layout.RequestHeight(get); return this; }
     WidgetSizeRequest RequestedSize { get; }
     event Action<WidgetSizeRequest> SizeRequested;
 }

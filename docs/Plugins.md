@@ -7,23 +7,25 @@ Publish with `dotnet publish TaskbarHost -c Release`. Keep the publish folder to
 | `TaskbarHost.exe` | Start or contact the host, restoring enabled plugins on startup. |
 | `TaskbarHost.exe register "C:\Plugins\Count\Count.dll"` | Start if needed, load the module on every screen and remember its path. |
 | `TaskbarHost.exe debug "C:\Plugins\Count\Count.dll"` | Enable the plugin and watch this DLL for rebuilds. |
-| `TaskbarHost.exe disable sample.count` | Remove the plugin from startup and unload its instances. Register its DLL to enable it again. |
+| `TaskbarHost.exe disable sample.count` | Unload the plugin and keep it disabled at startup. Re-enable it in **Manage Plugins** or register its DLL again. |
 | `TaskbarHost.exe disable core.taskbar` | Remove the secondary bar and its subtree. |
-| `TaskbarHost.exe enable core.taskbar` | Restore the built-in secondary bar. |
+| `TaskbarHost.exe enable core.taskbar` | Enable the built-in secondary bar. |
 | `TaskbarHost.exe stop` | Request shutdown. Enabled plugins stay in the startup list. |
 
 The launcher exits after the host replies. The first launch starts a supervisor (`--watch`) and a dedicated host (`--serve`); competing launches use a current-user named pipe scoped to the Windows session. Only one server owns the endpoint. Disabling the last external plugin leaves the host running. Restore happens when the host launches; there is no Windows login startup entry.
 
-Files under `%LOCALAPPDATA%\WindowsTaskbarFramework` include `settings-core.plugins.json` (enabled DLLs in load order and disabled built-ins) and `host.log` (errors). A failed restore is logged and skipped; the path remains available for a later retry. Disable a missing plugin by ID to forget it. The launcher returns exit code 1 on error.
+The secondary taskbar starts disabled unless explicitly enabled. To turn it on or manage other plugins, open the **Windows Taskbar Framework** notification-area icon and choose **Manage Plugins**. When the bar is enabled, the same command is available by right-clicking its Start or Actions button.
+
+Files under `%LOCALAPPDATA%\WindowsTaskbarFramework` include `settings-core.plugins.json` (registered DLLs and enablement choices) and `host.log` (errors). A failed restore is logged and skipped; the path remains available for a later retry. The launcher returns exit code 1 on error.
 
 ## One project for both launcher and module
 
 Use a .NET 10 `WinExe` referencing `WindowsTaskbarFramework.Core`. The generated apphost runs `Main`; the host imports the corresponding managed DLL. Place `TaskbarHost.exe` and its dependencies alongside the launcher, or pass its absolute path as `hostPath`. A class library can omit `Main` and use the register command directly.
 
 ```csharp
-using WindowsTaskbarFramework.Core;
-using WindowsTaskbarFramework.Core.Interface;
-using static WindowsTaskbarFramework.Core.Drawing.Components.UI;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Hosting;
+using static WindowsTaskbarFramework.UI;
 
 [Plugin("sample.count", Name = "Window Count", Version = "1.0")]
 public sealed class CountPlugin : Plugin
@@ -33,19 +35,16 @@ public sealed class CountPlugin : Plugin
 
     public override void Initialize()
     {
-        var tray = Desktop.GetBar("taskbar").GetRegion("tray");
+        var tray = Desktop.FindBar("taskbar")?.FindRegion("tray");
+        if (tray == null) return;
         var count = Signal(Applications.Count);
         DesktopChanged += () => count.Value = Applications.Count;
-        tray.Widget("count", layout =>
-        {
-            layout.RequestWidth(Auto);
-            return Text(() => $"{count.Value} windows").Padding(6);
-        });
+        tray.Widget("count", Text(() => $"{count.Value} windows").Padding(6)).Width(Auto);
     }
 }
 ```
 
-Export one public `Plugin` class with a public parameterless constructor and a unique `[Plugin]` ID outside `core.*`. `Name`, `Author` and `Version` are optional and available through `Metadata`. The host reads the ID before construction, creates one instance per monitor and supplies services before `Initialize()`. See [Hello World](../examples/HelloWorld/README.md) for a runnable class library.
+Export one public `Plugin` class with a public parameterless constructor and a unique `[Plugin]` ID outside `core.*`. `Name`, `Author`, `Description`, `Version` and `Website` are optional. `Metadata` and each registration's `Owner` expose immutable `PluginMetadata`. Inspect `Plugins.Registered` or `Plugins.Loaded` for snapshots, `Plugins.Get(id)` or `Plugins.Find(id)` for a registration, and `Plugins.IsRegistered(id)` or `Plugins.IsLoaded(id)` for membership. The host reads the ID before construction, creates one instance per monitor and supplies services before `Initialize()`. See [Hello World](../examples/HelloWorld/README.md) for a runnable class library.
 
 Built-ins and external plugins use the same `Plugin` base class. Access `Desktop`, `Plugins`, `Monitor` and other services from `Initialize()` onward. Keep private dependencies alongside the DLL and locate assets through `PluginDirectory`. The host shares its core assembly and resolves other dependencies in the module's load context.
 
@@ -62,6 +61,22 @@ Declarations reject duplicate IDs within a parent. `Get…` throws `InvalidOpera
 ```csharp
 Desktop.FindBar("taskbar")?.FindRegion("tray")?.Icon(Id, _ => Text("Hi"));
 ```
+
+Pass a node directly for simple content. For local logic, the widget initializer runs once at registration:
+
+```csharp
+tray.Widget("counter", widget =>
+{
+    var clicks = Signal(0);
+    widget.Width(Auto);
+    return Button(Text(() => $"Clicks: {clicks.Value}"), () => clicks.Value++);
+});
+```
+
+Use `Component(layout => ...)` when the tree itself depends on size or a signal.
+Read `widget.Layout` in bindings after allocation. `widget.RunAsync(compute, apply)` runs work
+off-thread and applies on the screen. `widget.Stopping` is canceled when the item or a parent
+is removed. Creating a desktop handle doesn't create a native window; the first visible layout does.
 
 ## Debug builds and recovery
 
@@ -80,37 +95,51 @@ Providers use `Contribute<T>("my.plugin.feature", implementation)` and may load 
 Both sides must use the same contract type from a shared assembly. Dispose the returned registration to
 withdraw early. Unloading removes that plugin's registrations automatically.
 
-The taskbar declares `TaskbarPlugin.QueryProcessors` using the public `QueryProcessor` record in
-`WindowsTaskbarFramework.Core.Default.Taskbar`. For example, in `Initialize()`:
+## Query processors
+
+Import `WindowsTaskbarFramework.BuiltIn`, `.Queries` and `.Drawing` under the same root.
+Declare a processor in `Initialize()` and optionally publish it to one or more groups:
 
 ```csharp
-Contribute(TaskbarPlugin.QueryProcessors, new QueryProcessor(
-    "Local time",
+QueryProcessor("example.time",
     query => query.Equals("time", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-    (_, area) => area.Text(DateTime.Now.ToString("T"), 40, Colors.White,
-        alignment: Alignment.Center)));
+    _ => new QueryResult("Local time", area => area.Text(DateTime.Now.ToString("T"),
+        40, Colors.White, alignment: Alignment.Center)))
+    .ContributeTo(Taskbar.Queries);
 ```
 
-`Colors` and `Alignment` come from `WindowsTaskbarFramework.Core.Drawing`. Quick Actions asks each
-processor for a score on each nonempty, trimmed query. Return zero to abstain. The highest score in
-`(0, 1]` wins; ties favor the first registration. Only the winner receives the clipped `DrawContext`
-through `ShowPalette`'s optional `preview` callback. Search results remain available. Return search
-entries in descending `Confidence` order (0–1); the preview follows entries with equal or higher scores.
-When there are other matches, the processor gets one row (44 logical pixels). Otherwise it gets the
-entire result area. Use `area.Height` to adapt the layout. Both callbacks run synchronously on the
-screen thread; keep scoring inexpensive.
+Any plugin can call `var session = Queries(["example.time", Taskbar.Queries], maxResults: 2);`.
+On the screen thread, `session.Search(text)` returns the completed results so far.
+Render each with `result.Render(area)` in its own `DrawContext`. Read `session.Results` in
+a reactive binding or listen to `session.Changed` for asynchronous completions and provider changes.
+The session considers each processor once, ranks scores in `(0, 1]` and processes only the top N.
+Ties follow source order then registration order. Return zero to abstain.
+
+To share parsing between scoring and processing, use `QueryProcessor(id, text => { ... })`.
+Return `null` for no match or `Match(score, () => Compute(parsed))` to defer work until selection.
+For asynchronous processing use `Match(score, async token => ...)` or the two-argument
+`async (text, token) => ...` processing callback. Scoring and synchronous processing run on the
+screen thread. Move expensive CPU work to `Task.Run` and honor the token.
+Repeated searches for the same text reuse the current results. New text, `Reset()`, provider changes
+and disposal cancel pending work and invalidate old callbacks. Use one session per independent
+consumer. Dispose short-lived sessions; plugin unload disposes the rest.
+
+Pass `queries: session` to `ShowPalette` to place the selected previews automatically. Quick Actions uses
+`Queries(Taskbar.Queries)` (default limit one). The palette trims the query and inserts each preview
+after search entries with equal or higher confidence. When other results match, each preview gets
+one row (44 logical pixels); otherwise it gets the entire result area. Adapt via `area.Height`.
 
 For example, `Example 2-2` scores 0.8 for either `2` or `2-2`. The calculator scores 0.2 for a
 number alone, 0.9 for an expression, and 1 for an explicit calculation such as `=2`.
 
-An optional `Run: (query, action) => ...` callback handles Enter or a click on the preview.
+An optional `Action: action => ...` callback on `QueryResult` handles Enter or a click on the preview.
 Return `true` to close or `false` to redraw and keep the query. Set `action.Feedback` for a message
 in the footer and `ActionLabel` on the processor for the default hint. The calculator calls
 `action.CopyText` with the displayed value. `action.CopyImage()` copies the preview at monitor resolution.
 The graph supplies a drawing callback to `CopyImage` to render a full-size plot even from a compact row.
 Both show **Copied!** on success and stay open.
 
-`Input: () => new QueryInput(RightDrag: ..., Scroll: ..., Hint: ...)` lets the winning processor
+`Input: new QueryInput(RightDrag: ..., Scroll: ..., Hint: ...)` lets the winning processor
 handle right-button drag deltas in logical pixels and wheel movement in fractional notches.
 The palette redraws just that preview without running the search again. Drags must start
 on the preview; scrolling elsewhere still navigates the list.
@@ -130,7 +159,7 @@ Two independently enabled built-ins share the same expression syntax:
 
 - Each monitor has its own synchronous `IPluginManager`, desktop and plugin instances. Use `Plugins.Load(id)` and `Plugins.Unload(id)` for screen-local changes. Launcher commands control persistent session-wide enablement. `Shared` holds shared snapshots for a registration.
 - One plugin can contribute several features in `Initialize`. For example, [`core.taskbar`](../core/Default/Taskbar/Plugin.cs) creates a bar, its `start`, `applications` and `tray` regions, their widgets, and the standalone `actions` menu. The [Quick Actions helper](../core/Default/Taskbar/QuickActions.cs) belongs to that same plugin. Disabling `core.taskbar` removes all these contributions together.
-- Any plugin can call `ShellLinks.Programs()` from `WindowsTaskbarFramework.Core.Windows` to list user and shared Start shortcuts. Each `ShellLink` exposes `Name`, `Path`, `Icon` and `Launch()`. Listing shortcuts registers no menu.
+- Any plugin can call `ShellLinks.Programs()` from `WindowsTaskbarFramework.Windows` to list user and shared Start shortcuts. Each `ShellLink` exposes `Name`, `Path`, `Icon` and `Launch()`. Listing shortcuts registers no menu.
 - Actions and Show Desktop appear only on the monitor under the pointer. The Actions button opens the palette on that monitor. It searches actions, pinned links, open windows and installed shortcuts. Select **Open Start menu** to open Start with its extensions, falling back to native Start when empty. No shortcut is registered.
 - The palette promotes the last three distinct selections across monitors for this host session. Recent Start pins fill any remaining slots. Typing ranks all results by fuzzy match.
 - Alongside Explorer, the 40 DIP bar shows the five most frequently launched Start pins, breaking ties by recency then pin order. `ShellLinks.StartUsageAsync()` uses Windows PowerShell's `Export-StartLayout` and `Get-StartApps`, caches the layout in memory and checks matching UserAssist counts and timestamps locally. Windows may omit launches or disable tracking. Framework launches count during this session. The bar falls back to All apps when export is unavailable. `ShellLinks.WaitForChangeAsync` watches for updates; use these APIs off the screen thread.

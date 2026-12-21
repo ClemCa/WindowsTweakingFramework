@@ -1,7 +1,6 @@
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework.Core.Interface;
 
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 // A stable shell identity for an edge, independent of which bar is currently outermost.
 internal sealed class AppBar : IDisposable

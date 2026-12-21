@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing.Components;
+namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>
 /// Host-side state for one taskbar item. Schedule Render on Invalidated, and on resize.
@@ -21,7 +21,12 @@ public sealed partial class Widget : IDisposable
         : this(build, (text, size, _) => measureText(text, size)) { }
 
     public Widget(Func<WidgetLayout, UiNode> build, Func<string, float, Typeface, Size> measureText)
-        : this(new WidgetLayout(), layout => build((WidgetLayout)layout), measureText) { }
+        : this(new WidgetLayout(), layout =>
+        {
+            var widget = (WidgetLayout)layout;
+            widget.ClearRequests();
+            return build(widget);
+        }, measureText) { }
 
     public static Widget ForIcon(Func<Layout, UiNode> build, Func<string, float, Size> measureText) =>
         ForIcon(build, (text, size, _) => measureText(text, size));
@@ -29,7 +34,7 @@ public sealed partial class Widget : IDisposable
     public static Widget ForIcon(Func<Layout, UiNode> build, Func<string, float, Typeface, Size> measureText) =>
         new(new Layout(), build, measureText);
 
-    private Widget(Layout layout, Func<Layout, UiNode> build, Func<string, float, Typeface, Size> measureText)
+    internal Widget(Layout layout, Func<Layout, UiNode> build, Func<string, float, Typeface, Size> measureText)
     {
         root = UI.Box(build);
         nodes.Add(root, new State(root, Invalidate, layout));
@@ -56,7 +61,7 @@ public sealed partial class Widget : IDisposable
         Invalidated?.Invoke();
     }
 
-    public IReadOnlyList<DrawBatch> Render(Interface.IItem item) =>
+    public IReadOnlyList<DrawBatch> Render(IItem item) =>
         Render(item.Chain, item.Region.Bar.Orientation);
 
     public IReadOnlyList<DrawBatch> Render(DrawChain allocation,
@@ -192,12 +197,7 @@ public sealed partial class Widget : IDisposable
             return binding.Read(get);
         }
 
-        internal UiNode Build()
-        {
-            // A rebuilt component may no longer request one or both axes.
-            if (Layout is WidgetLayout widget) widget.ClearRequests();
-            return Node.Build!(Layout);
-        }
+        internal UiNode Build() => Node.Build!(Layout);
 
         public void Dispose()
         {

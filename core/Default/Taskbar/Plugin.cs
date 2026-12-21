@@ -1,27 +1,23 @@
-using WindowsTaskbarFramework.Core.Animation;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Windows;
-using static WindowsTaskbarFramework.Core.Drawing.Components.UI;
+using WindowsTaskbarFramework.Animation;
+using WindowsTaskbarFramework.Windows;
+using static WindowsTaskbarFramework.UI;
 
-namespace WindowsTaskbarFramework.Core.Default.Taskbar;
+namespace WindowsTaskbarFramework.BuiltIn;
 
-public sealed record QueryProcessor(string Name, Func<string, double> Confidence, Action<string, DrawContext> Draw,
-    Func<string, IPaletteAction, bool>? Run = null, string ActionLabel = "Run",
-    Func<QueryInput>? Input = null);
+public static class Taskbar
+{
+    public const string Id = "core.taskbar";
+    public const string Queries = "core.taskbar.query";
+    public const string Bar = "taskbar";
+    public const string Start = "start";
+    public const string StartContext = "start.context";
+    public const string Applications = "applications";
+    public const string Tray = "tray";
+}
 
-public sealed record QueryInput(Action<float, float>? RightDrag = null, Action<float>? Scroll = null, string? Hint = null);
-
-[Plugin("core.taskbar", Name = "Taskbar")]
+[Plugin(Taskbar.Id, Name = "Taskbar")]
 public sealed class TaskbarPlugin : Plugin
 {
-    public const string QueryProcessors = "core.taskbar.query";
-    public const string BarId = "taskbar";
-    public const string StartRegionId = "start";
-    public const string ApplicationsRegionId = "applications";
-    public const string TrayRegionId = "tray";
-
     private static readonly Typeface Symbols = new("Segoe Fluent Icons");
     private static readonly Typeface Semibold = new(Weight: 600);
     private static readonly Color Accent = new(98, 205, 255);
@@ -31,10 +27,10 @@ public sealed class TaskbarPlugin : Plugin
 
     public override void Initialize()
     {
-        var bar = Desktop.Bar(BarId, Edge.Bottom, 40);
-        var start = bar.Region(StartRegionId, Auto);
-        var apps = bar.Region(ApplicationsRegionId, Fill);
-        var tray = bar.Region(TrayRegionId, Auto);
+        var bar = Desktop.Bar(Taskbar.Bar, Edge.Bottom, 40);
+        var start = bar.Region(Taskbar.Start, Auto);
+        var apps = bar.Region(Taskbar.Applications, Fill);
+        var tray = bar.Region(Taskbar.Tray, Auto);
         var replacement = Signal(TaskbarReplaced);
         var pins = Signal<IReadOnlyList<ShellLink>>([]);
         IReadOnlyList<ShellLink> recent = [];
@@ -72,39 +68,38 @@ public sealed class TaskbarPlugin : Plugin
             if (previous != replacement.Value) Style();
         };
 
-        var processors = ContributionType<QueryProcessor>(QueryProcessors);
+        var processors = Queries(Taskbar.Queries);
         StandaloneMenu("actions", host =>
         {
             var input = replacement.Value ? new Color(40, 42, 48) : new Color(24, 34, 51);
             var theme = new PaletteTheme(bar.Background with { A = 255 }, input, Accent, Muted, Highlight(1));
             QuickActions.Open(host, Applications, pins.Value, recent, theme, processors);
         }, int.MaxValue);
-        IWidget? launcher = null;
-        launcher = start.Widget("launcher", layout =>
+        var launcher = start.Widget("launcher", widget =>
         {
-            layout.RequestWidth(() => replacement.Value ? 184 : 120);
+            widget.Width(() => replacement.Value ? 184 : 120);
             var motion = new Motion(whileHover: 1, whilePressed: .5f, durationMs: 110);
             var actions = Button(Row(Glyph("\uE945", 16).Color(Accent), Text("Actions").Font(Semibold).FontSize(13))
                     .Gap(8).ContentAlign(Alignment.Center),
-                () => launcher!.ShowMenu("actions"), animation: motion)
+                () => widget.ShowMenu("actions"), animation: motion)
+                .ContextMenu(() => widget.ShowMenu(Taskbar.StartContext))
                 .Width(98).Height(30).ContentAlign(Alignment.Center)
                 .Gradient(() => Highlight(motion.Value));
-            return replacement.Value
+            return Component(() => replacement.Value
                 ? Row(actions, Text(() => status.Value).Width(Fill).Color(Muted).FontSize(11))
                     .Gap(8).Padding(8).Size(Fill).ContentAlign(Alignment.Left)
-                : actions.Align(Alignment.Center);
+                : actions.Align(Alignment.Center)).Size(Fill);
         });
         launcher.VisibleWhen = monitor => monitor.IsPerceived;
-        IWidget? tasks = null;
-        tasks = apps.Widget("windows", layout => replacement.Value
-            ? Tasks(layout.Width, pins.Value, windows.Value, focused, status, tasks!)
-            : Frequent(layout.Width, pins.Value, status));
-        var trayControls = tray.Widget("clock", layout =>
+        apps.Widget("windows", widget => Component(layout => replacement.Value
+            ? Tasks(layout.Width, pins.Value, windows.Value, focused, status, widget)
+            : Frequent(layout.Width, pins.Value, status)).Size(Fill));
+        var trayControls = tray.Widget("clock", widget =>
         {
-            layout.RequestWidth(() => replacement.Value ? 184 : 120);
-            return replacement.Value
+            widget.Width(() => replacement.Value ? 184 : 120);
+            return Component(() => replacement.Value
                 ? SystemTray(clock, Monitor)
-                : Tile(Glyph("\uE7F4", 17), ShellActions.ShowDesktop).Width(44).Align(Alignment.Center);
+                : Tile(Glyph("\uE7F4", 17), ShellActions.ShowDesktop).Width(44).Align(Alignment.Center)).Size(Fill);
         });
         trayControls.Order = int.MaxValue;
         trayControls.VisibleWhen = monitor => replacement.Value || monitor.IsPerceived;
@@ -184,7 +179,8 @@ public sealed class TaskbarPlugin : Plugin
     {
         List<UiNode> buttons =
         [
-            Tile(Canvas(Logo).Size(23), () => item.ShowStartMenu(), label: "Start", status: status),
+            Tile(Canvas(Logo).Size(23), () => item.ShowStartMenu(), label: "Start", status: status)
+                .ContextMenu(() => item.ShowMenu(Taskbar.StartContext)),
             Tile(Glyph("\uE721"), ShellActions.Search, label: "Search", status: status),
             Tile(Glyph("\uE7C4"), ShellActions.TaskView, label: "Task view", status: status)
         ];

@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Renderer;
+namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>Keep only resources used in the latest frame. Reuse both dictionaries.</summary>
 internal sealed class FrameCache<TKey, TValue> : IDisposable

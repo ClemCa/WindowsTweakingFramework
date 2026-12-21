@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework.Hosting;
 
 /// <summary>Short-lived launcher. Only the dedicated host loads plugin code.</summary>
 public static class PluginLauncher

@@ -1,9 +1,6 @@
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Drawing.Components;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Renderer;
+using WindowsTaskbarFramework.Rendering;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework;
 
 // State belongs to the screen. Handles carry the caller's scope through every lookup,
 // including paths like item.Region.Bar.GetRegion(...).
@@ -11,7 +8,7 @@ internal sealed class Desktop(Action<string, Exception> report)
 {
     private readonly List<Bar> bars = [];
 
-    public IDesktop Open(PluginContext owner)
+    public IDesktop Open(Plugin owner)
     {
         owner.Cleanup = () =>
         {
@@ -21,7 +18,7 @@ internal sealed class Desktop(Action<string, Exception> report)
         return new Scope(this, owner);
     }
 
-    private static void Check(PluginContext owner)
+    private static void Check(Plugin owner)
     {
         if (!owner.Screen.CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
         owner.Stopping.ThrowIfCancellationRequested();
@@ -33,7 +30,7 @@ internal sealed class Desktop(Action<string, Exception> report)
         if (siblings.Any(n => n.Id == id)) throw new InvalidOperationException($"Duplicate registration: {id}");
     }
 
-    private sealed class Scope(Desktop desktop, PluginContext caller) : IDesktop
+    private sealed class Scope(Desktop desktop, Plugin caller) : IDesktop
     {
         public IReadOnlyList<IBar> Bars => desktop.bars.Select(b => new BarHandle(b, caller)).ToArray();
         public IBar? FindBar(string id) =>
@@ -52,9 +49,9 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private abstract class Node(PluginContext owner, string id)
+    private abstract class Node(Plugin owner, string id)
     {
-        internal readonly PluginContext Owner = owner;
+        internal readonly Plugin Owner = owner;
         internal readonly string Id = id;
         internal readonly Signal<int> Order = new(0);
         internal readonly Signal<bool> Visible = new(true);
@@ -65,7 +62,7 @@ internal sealed class Desktop(Action<string, Exception> report)
         internal abstract void Remove();
         internal virtual IEnumerable<Node> Children => [];
 
-        internal void RemoveOwned(PluginContext owner)
+        internal void RemoveOwned(Plugin owner)
         {
             if (Owner == owner) Remove();
             else foreach (var child in Children.ToArray()) child.RemoveOwned(owner);
@@ -78,11 +75,11 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private abstract class Handle(Node node, PluginContext caller) : IRegistration
+    private abstract class Handle(Node node, Plugin caller) : IRegistration
     {
-        protected PluginContext Caller => caller;
+        protected Plugin Caller => caller;
         public string Id => node.Id;
-        public Plugin Owner => node.Owner.Instance;
+        public PluginMetadata Owner => node.Owner.Metadata;
         public DrawChain Chain => !node.Removed && node.Allocation is { } chain
             ? chain : throw new InvalidOperationException("No current allocation.");
         protected void Verify()
@@ -116,7 +113,11 @@ internal sealed class Desktop(Action<string, Exception> report)
     private sealed class Bar : Node
     {
         private readonly Desktop desktop;
-        internal readonly BarWindow Window;
+        internal BarWindow? Native;
+        internal BarWindow Window => Native ?? throw new InvalidOperationException("Bar is not displayed.");
+        internal bool? AutoHide;
+        internal Color Background;
+        internal Size Measure(string text, float size, Typeface font) => Window.MeasureText(text, size, font);
         internal readonly List<Region> Regions = [];
         internal override IEnumerable<Node> Children => Regions;
         internal override Bar Root => this;
@@ -126,13 +127,26 @@ internal sealed class Desktop(Action<string, Exception> report)
         private bool scheduled, dirty = true;
         private Binding? visibility;
 
-        internal Bar(Desktop desktop, PluginContext owner, string id, Edge edge, float thickness) : base(owner, id)
+        internal Bar(Desktop desktop, Plugin owner, string id, Edge edge, float thickness) : base(owner, id)
         {
             this.desktop = desktop;
             MonitorId = owner.Monitor.Id;
             Edge = edge;
             Thickness = thickness;
-            Window = new(owner.Screen, edge, thickness) { ArrangeItems = Arrange };
+            Validate(edge, thickness);
+            owner.Screen.MonitorRolesChanged += Schedule;
+        }
+
+        internal static void Validate(Edge edge, float thickness)
+        {
+            if (!Enum.IsDefined(edge)) throw new ArgumentOutOfRangeException(nameof(edge));
+            if (!float.IsFinite(thickness) || thickness <= 0) throw new ArgumentOutOfRangeException(nameof(thickness));
+        }
+
+        private void CreateWindow()
+        {
+            Native = new(Owner.Screen, Edge, Thickness, Order.Value, AutoHide)
+                { ArrangeItems = Arrange, Background = Background };
             Window.Failed += e => Fail(this, e);
             Window.ItemFailed = (widget, e) =>
             {
@@ -141,7 +155,8 @@ internal sealed class Desktop(Action<string, Exception> report)
                 item.Visible.Value = false;
                 Schedule();
             };
-            owner.Screen.MonitorRolesChanged += Schedule;
+            foreach (var item in Regions.SelectMany(r => r.Items))
+                Native.Add(item.Widget, _ => item.Allocation);
         }
 
         internal void Fail(Node node, Exception e) => desktop.Report(node.Owner.Id, e);
@@ -155,7 +170,7 @@ internal sealed class Desktop(Action<string, Exception> report)
         private void Refresh()
         {
             scheduled = false;
-            if (Removed || Window.Handle == 0) return;
+            if (Removed || Native?.Handle == 0) return;
             dirty = true;
             visibility?.Dispose();
             visibility = new(Schedule);
@@ -175,6 +190,12 @@ internal sealed class Desktop(Action<string, Exception> report)
                 }
                 return active;
             });
+            if (Native == null)
+            {
+                if (!show || Owner.Screen.Display == null) return;
+                try { CreateWindow(); }
+                catch (Exception error) { Fail(this, error); return; }
+            }
             Window.Order = Order.Value;
             if (show) Window.Show();
             else Window.Hide();
@@ -233,13 +254,13 @@ internal sealed class Desktop(Action<string, Exception> report)
             Owner.Screen.MonitorRolesChanged -= Schedule;
             visibility?.Dispose();
             foreach (var region in Regions.ToArray()) region.Remove();
-            Window.Dispose();
+            Native?.Dispose();
         }
     }
 
     private void Report(string id, Exception e) => report(id, e);
 
-    private sealed class BarHandle(Bar bar, PluginContext caller) : Handle(bar, caller), IBar
+    private sealed class BarHandle(Bar bar, Plugin caller) : Handle(bar, caller), IBar
     {
         public Task<ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default)
         {
@@ -255,22 +276,29 @@ internal sealed class Desktop(Action<string, Exception> report)
         public Edge Edge
         {
             get => bar.Edge;
-            set { Verify(); bar.Window.Resize(value, Thickness); bar.Edge = value; }
+            set { Verify(); Bar.Validate(value, Thickness); bar.Native?.Resize(value, Thickness); bar.Edge = value; bar.Schedule(); }
         }
         public float Thickness
         {
             get => bar.Thickness;
-            set { Verify(); bar.Window.Resize(Edge, value); bar.Thickness = value; }
+            set { Verify(); Bar.Validate(Edge, value); bar.Native?.Resize(Edge, value); bar.Thickness = value; bar.Schedule(); }
         }
         public bool? AutoHide
         {
-            get => bar.Window.AutoHide;
-            set { Verify(); bar.Window.AutoHide = value; }
+            get => bar.AutoHide;
+            set { Verify(); bar.AutoHide = value; if (bar.Native != null) bar.Native.AutoHide = value; }
         }
         public Color Background
         {
-            get => bar.Window.Background;
-            set { Verify(); bar.Window.Background = value; bar.Window.Invalidate(); }
+            get => bar.Background;
+            set
+            {
+                Verify();
+                bar.Background = value;
+                if (bar.Native == null) return;
+                bar.Native.Background = value;
+                bar.Native.Invalidate();
+            }
         }
         public Orientation Orientation => Edge is Edge.Left or Edge.Right ? Orientation.Vertical : Orientation.Horizontal;
         public IReadOnlyList<IRegion> Regions => bar.Regions.Select(r => new RegionHandle(r, Caller)).ToArray();
@@ -289,7 +317,7 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private sealed class Region(Bar bar, PluginContext owner, string id, Length size) : Node(owner, id)
+    private sealed class Region(Bar bar, Plugin owner, string id, Length size) : Node(owner, id)
     {
         internal override Bar Root => bar;
         internal readonly List<Item> Items = [];
@@ -305,7 +333,7 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private sealed class RegionHandle(Region region, PluginContext caller) : Handle(region, caller), IRegion
+    private sealed class RegionHandle(Region region, Plugin caller) : Handle(region, caller), IRegion
     {
         public IBar Bar => new BarHandle(region.Root, Caller);
         public Length Size
@@ -322,15 +350,26 @@ internal sealed class Desktop(Action<string, Exception> report)
         public IIcon Icon(string id, string source, Action onClick) =>
             Icon(id, _ => UI.Button(UI.Icon(source).Size(UI.Fill), onClick).Size(UI.Fill));
         public IIcon Icon(string id, Func<Layout, UiNode> build) =>
-            (IIcon)Add(id, true, () => Drawing.Components.Widget.ForIcon(build, region.Root.Window.MeasureText));
-        public IWidget Widget(string id, Func<WidgetLayout, UiNode> build) =>
-            (IWidget)Add(id, false, () => new Widget(build, region.Root.Window.MeasureText));
-        private IItem Add(string id, bool icon, Func<Widget> create)
+            (IIcon)Add(id, new Layout(), build);
+        public IWidget Widget(string id, Func<IWidget, UiNode> initialize)
+        {
+            var layout = new WidgetLayout();
+            layout.Screen.Value = Caller.Monitor;
+            UiNode content = null!;
+            var handle = (IWidget)Add(id, layout, _ => content);
+            try
+            {
+                content = initialize(handle) ?? throw new InvalidOperationException("Missing widget content.");
+                return handle;
+            }
+            catch { handle.Remove(); throw; }
+        }
+        private IItem Add(string id, Layout layout, Func<Layout, UiNode> build)
         {
             Verify();
             Unique(region.Items, id);
-            var item = new Item(region, Caller, id, create(), icon);
-            region.Root.Window.Add(item.Widget, _ => item.Allocation);
+            var item = new Item(region, Caller, id, new Widget(layout, build, region.Root.Measure), layout);
+            region.Root.Native?.Add(item.Widget, _ => item.Allocation);
             item.Widget.SizeRequested += _ => region.Root.Schedule();
             region.Items.Add(item);
             region.Root.Schedule();
@@ -338,33 +377,39 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private sealed class Item(Region parent, PluginContext owner, string id, Widget widget, bool icon) : Node(owner, id)
+    private sealed class Item(Region parent, Plugin owner, string id, Widget widget, Layout layout) : Node(owner, id)
     {
         internal Region Parent => parent;
         internal override Bar Root => parent.Root;
         internal Widget Widget => widget;
-        internal bool Icon => icon;
+        internal bool Icon => layout is not WidgetLayout;
+        internal WidgetLayout Layout => (WidgetLayout)layout;
+        internal readonly CancellationTokenSource Lifetime = new();
         internal bool Active;
         internal override void Remove()
         {
             Removed = true;
             parent.Items.Remove(this);
-            try { if (Root.Window.Handle != 0) Root.Window.Remove(widget); }
+            try { Lifetime.Cancel(); }
+            catch (Exception e) { Root.Fail(this, e); }
+            Lifetime.Dispose();
+            try { if (Root.Native is { Handle: not 0 } window) window.Remove(widget); }
             catch (Exception e) { Root.Fail(this, e); }
             finally { widget.Dispose(); }
             Root.Schedule();
         }
     }
 
-    private abstract class ItemHandle(Item item, PluginContext caller) : Handle(item, caller), IItem
+    private abstract class ItemHandle(Item item, Plugin caller) : Handle(item, caller), IItem
     {
         protected Widget Widget => item.Widget;
+        protected Item Placement => item;
         public IRegion Region => new RegionHandle(item.Parent, Caller);
         public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
-            PalettePreview? preview = null)
+            PalettePreview? preview = null, QuerySession? queries = null)
         {
             Verify();
-            item.Root.Window.ShowPalette(item.Widget, search, theme, preview);
+            item.Root.Window.ShowPalette(item.Widget, search, theme, preview, queries);
         }
         public void ShowMenu(string id)
         {
@@ -383,9 +428,17 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private sealed class IconHandle(Item item, PluginContext caller) : ItemHandle(item, caller), IIcon;
-    private sealed class WidgetHandle(Item item, PluginContext caller) : ItemHandle(item, caller), IWidget
+    private sealed class IconHandle(Item item, Plugin caller) : ItemHandle(item, caller), IIcon;
+    private sealed class WidgetHandle(Item item, Plugin caller) : ItemHandle(item, caller), IWidget
     {
+        public WidgetLayout Layout { get { Verify(); return Placement.Layout; } }
+        public CancellationToken Stopping { get; } = item.Lifetime.Token;
+        public async Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply)
+        {
+            Verify();
+            using var linked = CancellationTokenSource.CreateLinkedTokenSource(Stopping, Caller.Stopping);
+            await Caller.RunAsync(compute, apply, linked.Token).ConfigureAwait(false);
+        }
         public WidgetSizeRequest RequestedSize => Widget.RequestedSize;
         private Action<WidgetSizeRequest>? listeners;
         private void Notify(WidgetSizeRequest size)

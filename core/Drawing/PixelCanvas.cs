@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing;
+namespace WindowsTaskbarFramework.Drawing;
 
 /// <summary>
 /// A transparent layer of physical pixels, writable only during the paint callback.

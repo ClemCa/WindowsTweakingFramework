@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Renderer;
+using WindowsTaskbarFramework.Windows;
+using WindowsTaskbarFramework.Rendering;
 
-namespace WindowsTaskbarFramework.Core.Windows;
+namespace WindowsTaskbarFramework.Hosting;
 
 /// <summary>One desktop observer per interactive Windows session. Never hides Explorer.</summary>
 public sealed class WindowsHost : IAsyncDisposable

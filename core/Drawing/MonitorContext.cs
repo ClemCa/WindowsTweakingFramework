@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Core.Drawing;
+namespace WindowsTaskbarFramework;
 
 /// <summary>Host-reported monitor IDs. A null role matches no monitor.</summary>
 public sealed record MonitorRoles(string? Main, string? Active, string? Perceived);

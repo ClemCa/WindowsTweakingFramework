@@ -1,36 +1,22 @@
-using System.Reflection;
+namespace WindowsTaskbarFramework;
 
-namespace WindowsTaskbarFramework.Core;
+internal sealed record PluginStatus(string Id, string Name, bool Enabled);
 
-/// <summary>Validated once per plugin type, shared by all screen instances.</summary>
-public sealed class PluginRegistration
+internal interface IPluginManagement
 {
-    private readonly Type type;
-
-    public PluginRegistration(Type type)
-    {
-        if (!typeof(Plugin).IsAssignableFrom(type) || type.IsAbstract || type.ContainsGenericParameters ||
-            type.GetConstructor(Type.EmptyTypes) == null)
-            throw new InvalidOperationException($"{type.Name} must be a concrete Plugin with a public parameterless constructor.");
-        Metadata = type.GetCustomAttribute<PluginAttribute>()
-            ?? throw new InvalidOperationException($"{type.Name} needs a [Plugin] attribute.");
-        ArgumentException.ThrowIfNullOrWhiteSpace(Metadata.Id);
-        this.type = type;
-    }
-
-    public PluginAttribute Metadata { get; }
-    public string Id => Metadata.Id;
-    internal Plugin Create() => (Plugin)Activator.CreateInstance(type)!;
-    public PluginData Shared { get; } = new();
-    internal string? Directory { get; set; }
-    internal bool Debug { get; set; }
+    Task<IReadOnlyList<PluginStatus>> ListAsync();
+    Task SetEnabledAsync(string id, bool enabled);
 }
 
 /// <summary>Plugin-facing controls for plugins already registered by the host.</summary>
 public interface IPluginManager
 {
-    IReadOnlyCollection<string> RegisteredIds { get; }
-    IReadOnlyCollection<string> LoadedIds { get; }
+    IReadOnlyList<PluginMetadata> Registered { get; }
+    IReadOnlyList<PluginMetadata> Loaded { get; }
+    PluginMetadata? Find(string id);
+    PluginMetadata Get(string id);
+    bool IsRegistered(string id);
+    bool IsLoaded(string id);
 
     /// <summary>Create and initialize a registered plugin. Returns false if unknown or already loaded.</summary>
     bool Load(string id);
@@ -44,9 +30,21 @@ internal sealed class PluginManager(ScreenThread screen, Action<string, Exceptio
 {
     private readonly Desktop desktop = new(report);
     private readonly Dictionary<string, PluginRegistration> registered = [];
-    private readonly HashSet<string> loaded = [], changing = [];
-    public IReadOnlyCollection<string> RegisteredIds => registered.Keys.ToArray();
-    public IReadOnlyCollection<string> LoadedIds => loaded.ToArray();
+    private readonly Dictionary<string, Plugin> instances = [];
+    private readonly HashSet<string> changing = [];
+    private bool stopping;
+    public IReadOnlyList<PluginMetadata> Registered
+    {
+        get { Verify(); return registered.Values.Select(r => r.Metadata).ToArray(); }
+    }
+    public IReadOnlyList<PluginMetadata> Loaded
+    {
+        get { Verify(); return instances.Values.Select(p => p.Metadata).ToArray(); }
+    }
+    public PluginMetadata? Find(string id) { Verify(); return registered.GetValueOrDefault(id)?.Metadata; }
+    public PluginMetadata Get(string id) => Find(id) ?? throw new KeyNotFoundException(id);
+    public bool IsRegistered(string id) => Find(id) != null;
+    public bool IsLoaded(string id) { Verify(); return instances.ContainsKey(id); }
 
     internal void Register(PluginRegistration registration) => registered.TryAdd(registration.Id, registration);
 
@@ -64,12 +62,24 @@ internal sealed class PluginManager(ScreenThread screen, Action<string, Exceptio
     public bool Load(string id)
     {
         Verify();
-        if (!registered.TryGetValue(id, out var registration) || loaded.Contains(id) || !changing.Add(id))
+        if (stopping || !registered.TryGetValue(id, out var registration) || instances.ContainsKey(id) || !changing.Add(id))
             return false;
         try
         {
-            if (!screen.Load(registration, desktop.Open, this)) return false;
-            return loaded.Add(id);
+            var plugin = registration.Create();
+            try
+            {
+                plugin.Attach(screen, registration, desktop, this);
+                plugin.Initialize();
+                instances.Add(id, plugin);
+                return true;
+            }
+            catch
+            {
+                try { Stop(plugin); }
+                catch (Exception error) { report(id, error); }
+                throw;
+            }
         }
         finally { changing.Remove(id); }
     }
@@ -77,12 +87,29 @@ internal sealed class PluginManager(ScreenThread screen, Action<string, Exceptio
     public bool Unload(string id)
     {
         Verify();
-        if (!loaded.Contains(id) || !changing.Add(id)) return false;
+        if (!instances.Remove(id, out var plugin)) return false;
+        changing.Add(id);
         try
         {
-            loaded.Remove(id);
-            return screen.Unload(id);
+            Stop(plugin);
+            return true;
         }
         finally { changing.Remove(id); }
+    }
+
+    private static void Stop(Plugin plugin)
+    {
+        try { plugin.Stop(); }
+        finally { plugin.Dispose(); }
+    }
+
+    internal void Shutdown()
+    {
+        stopping = true;
+        foreach (var id in instances.Keys.Reverse().ToArray())
+        {
+            try { Unload(id); }
+            catch (Exception error) { report(id, error); }
+        }
     }
 }

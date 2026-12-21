@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace WindowsTaskbarFramework.Core.Default.Shared;
+namespace WindowsTaskbarFramework.BuiltIn.Shared;
 
 internal delegate double Formula(double x, double y);
 

@@ -1,41 +1,38 @@
 using System.Collections.Concurrent;
-using WindowsTaskbarFramework.Core.Drawing;
-using WindowsTaskbarFramework.Core.Interface;
-using WindowsTaskbarFramework.Core.Windows;
+using WindowsTaskbarFramework.Windows;
 
-namespace WindowsTaskbarFramework.Core;
+namespace WindowsTaskbarFramework;
 
 /// <summary>One lifetime per plugin instance on one screen. Keep local state in instance fields.</summary>
-internal sealed partial class PluginContext
+public abstract partial class Plugin
 {
     private readonly CancellationTokenSource lifetime = new();
-    private readonly ScreenThread screen;
+    private ScreenThread screen = null!;
 
-    internal PluginContext(ScreenThread screen, PluginRegistration registration, Plugin instance)
+    internal void Attach(ScreenThread screen, PluginRegistration registration, Desktop desktop, IPluginManager manager)
     {
-        Instance = instance;
         this.screen = screen;
-        Id = registration.Id;
+        Metadata = registration.Metadata;
+        Plugins = manager;
+        Desktop = desktop.Open(this);
         Shared = registration.Shared;
         PluginDirectory = registration.Directory ?? AppContext.BaseDirectory;
         IsDebug = registration.Debug;
         Stopping = lifetime.Token;
         screen.DesktopChanged += PublishDesktop;
-        Renderer.ExplorerTaskbar.Changed += OnReplacementChanged;
+        Rendering.ExplorerTaskbar.Changed += OnReplacementChanged;
     }
 
-    public string Id { get; }
-    public string PluginDirectory { get; }
-    public bool IsDebug { get; }
+    protected string PluginDirectory { get; private set; } = null!;
+    protected bool IsDebug { get; private set; }
     internal ScreenThread Screen => screen;
-    internal Plugin Instance { get; }
     internal Action? Cleanup { get; set; }
-    public MonitorContext Monitor => screen.Monitor;
-    public IReadOnlyList<ApplicationWindow> Applications => screen.Applications;
-    public nint ForegroundWindow => screen.ForegroundWindow;
-    public event Action? DesktopChanged;
-    public bool TaskbarReplaced => Renderer.ExplorerTaskbar.IsReplaced;
-    public IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId) =>
+    protected internal MonitorContext Monitor => screen.Monitor;
+    protected IReadOnlyList<ApplicationWindow> Applications => screen.Applications;
+    protected nint ForegroundWindow => screen.ForegroundWindow;
+    protected event Action? DesktopChanged;
+    protected bool TaskbarReplaced => Rendering.ExplorerTaskbar.IsReplaced;
+    protected IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId) =>
         screen.GetStartMenuEntries(id);
     private void OnReplacementChanged() => _ = PostAsync(PublishDesktop);
     private void PublishDesktop()
@@ -44,11 +41,11 @@ internal sealed partial class PluginContext
         catch (Exception e) when (screen.ReportFailure != null) { screen.ReportFailure(Id, e); }
     }
 
-    public PluginData Shared { get; }
-    public CancellationToken Stopping { get; }
+    protected PluginData Shared { get; private set; } = null!;
+    protected internal CancellationToken Stopping { get; private set; }
 
     /// <summary>Join or create a screen-local menu. Entries are evaluated when it opens.</summary>
-    public IStartMenu StartMenu(Func<IReadOnlyList<LauncherEntry>> entries,
+    protected IStartMenu StartMenu(Func<IReadOnlyList<LauncherEntry>> entries,
         string id = IStartMenu.DefaultId, int order = 0)
     {
         Stopping.ThrowIfCancellationRequested();
@@ -56,7 +53,7 @@ internal sealed partial class PluginContext
     }
 
     /// <summary>Take over presentation when a plugin opens this menu on this screen.</summary>
-    public IStartMenu StandaloneMenu(string id, Action<IMenuHost> open, int order = 0)
+    protected IStartMenu StandaloneMenu(string id, Action<IMenuHost> open, int order = 0)
     {
         Stopping.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(open);
@@ -64,20 +61,24 @@ internal sealed partial class PluginContext
     }
 
     /// <summary>Compute off the screen thread, then apply the result to local signals.</summary>
-    public async Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply)
+    protected Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply) =>
+        RunAsync(compute, apply, Stopping);
+
+    internal async Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply, CancellationToken token)
     {
         T result;
-        try { result = await Task.Run(() => compute(Stopping), Stopping).ConfigureAwait(false); }
-        catch (Exception e) when (!Stopping.IsCancellationRequested && screen.ReportFailure != null)
+        try { result = await Task.Run(() => compute(token), token).ConfigureAwait(false); }
+        catch (Exception e) when (!token.IsCancellationRequested && screen.ReportFailure != null)
         {
             screen.ReportFailure(Id, e);
             throw;
         }
-        await PostAsync(() => apply(result)).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        await PostAsync(() => { if (!token.IsCancellationRequested) apply(result); }).ConfigureAwait(false);
     }
 
     /// <summary>Run synchronous work on this screen. Pending results are discarded after unload.</summary>
-    public Task PostAsync(Action apply) => Stopping.IsCancellationRequested
+    protected Task PostAsync(Action apply) => Stopping.IsCancellationRequested
         ? Task.FromCanceled(Stopping)
         : screen.InvokeAsync(() =>
         {
@@ -93,7 +94,7 @@ internal sealed partial class PluginContext
     internal void Stop()
     {
         screen.DesktopChanged -= PublishDesktop;
-        Renderer.ExplorerTaskbar.Changed -= OnReplacementChanged;
+        Rendering.ExplorerTaskbar.Changed -= OnReplacementChanged;
         DesktopChanged = null;
         try { lifetime.Cancel(); }
         finally
