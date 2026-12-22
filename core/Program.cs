@@ -3,7 +3,7 @@ using WindowsTaskbarFramework.BuiltIn;
 
 namespace WindowsTaskbarFramework.Hosting;
 
-public class Engine
+internal sealed class Engine
 {
     public static Engine Instance { get; } = new();
     

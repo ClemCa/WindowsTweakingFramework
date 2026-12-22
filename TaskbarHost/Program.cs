@@ -1,7 +1,6 @@
 using WindowsTaskbarFramework.Hosting;
 using System.IO.Pipes;
 using System.Diagnostics;
-using System.Security.Principal;
 using WindowsTaskbarFramework;
 using WindowsTaskbarFramework.Windows;
 
@@ -13,14 +12,20 @@ internal static class Program
     {
         try
         {
-            if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-            using var user = WindowsIdentity.GetCurrent();
-            if (new WindowsPrincipal(user).IsInRole(WindowsBuiltInRole.Administrator))
-                throw new InvalidOperationException("Run the taskbar host without elevation.");
-
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) throw new PlatformNotSupportedException();
+            if (args is not ["--runtime", _]) RuntimeProcess.VerifySupervisor();
             switch (args)
             {
-                case ["--serve"]: await ServeAsync(); break;
+                case ["--runtime", var channel] when Guid.TryParseExact(channel, "N", out _):
+                    RuntimeProcess.VerifyRuntime();
+                    using (var broker = await GuardChannel.AcceptAsync(channel))
+                    using (var shell = await ShellChannel.AcceptAsync(channel))
+                    {
+                        WindowsTaskbarFramework.Rendering.AppBar.Broker = shell.Request;
+                        WindowsTaskbarFramework.Rendering.ExplorerTaskbar.StartGuard = broker.StartAsync;
+                        await ServeAsync();
+                    }
+                    break;
                 case ["--watch"]: await SuperviseAsync(); break;
                 case []: await PluginLauncher.StartAsync(); break;
                 case ["register", var path]: await PluginLauncher.RegisterAsync(path); break;
@@ -48,8 +53,7 @@ internal static class Program
         {
             lock (LogGate)
             {
-                var folder = Directory.CreateDirectory(Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "WindowsTaskbarFramework"));
+                var folder = Directory.CreateDirectory(LocalSettings.DirectoryPath);
                 var path = Path.Combine(folder.FullName, "host.log");
                 if (File.Exists(path) && new FileInfo(path).Length > 1_000_000) File.Move(path, path + ".old", true);
                 File.AppendAllText(path, $"{DateTimeOffset.Now:O} [{id}] {message}{Environment.NewLine}");
@@ -58,16 +62,17 @@ internal static class Program
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
     private static async Task SuperviseAsync()
     {
         var crashes = new CrashWindow();
         while (true)
         {
-            using var server = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--serve")
-                { UseShellExecute = false, CreateNoWindow = true })!;
-            await server.WaitForExitAsync();
-            if (server.ExitCode == 0) return;
-            Log("host", $"Process {server.Id} exited with 0x{server.ExitCode:X8}.");
+            var channel = Guid.NewGuid().ToString("N");
+            using var server = RuntimeProcess.Start(Path.Combine(AppContext.BaseDirectory, "TaskbarHost.exe"), $"--runtime {channel}");
+            int exit = await GuardChannel.SuperviseAsync(channel, server);
+            if (exit == 0) return;
+            Log("host", $"Process {server.Id} exited with 0x{exit:X8}.");
             int count = crashes.Record();
             if (count >= CrashWindow.Limit)
             {
@@ -104,7 +109,8 @@ internal static class Program
         }
     }
 
-    private static async Task ListenAsync(NamedPipeServerStream pipe, Catalog plugins, CancellationToken stopping)
+    private static async Task ListenAsync(NamedPipeServerStream pipe, Catalog plugins,
+        CancellationToken stopping)
     {
         while (!stopping.IsCancellationRequested)
         {

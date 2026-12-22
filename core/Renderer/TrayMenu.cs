@@ -37,7 +37,7 @@ internal sealed class TrayMenu : IDisposable
 
     private nint Message(nint hwnd, uint message, nuint w, nint l, nuint id, nuint value)
     {
-        if (message == AppBar.TaskbarCreated) screen.PostWindowAction(() => { if (data.Window != 0) Add(); });
+        if (message != 0 && message == AppBar.TaskbarCreated) screen.PostWindowAction(() => { if (data.Window != 0) Add(); });
         if (message == Callback && (ushort)l is 0x007B or 0x0400 or 0x0401) // context menu or mouse/keyboard selection
         {
             int x = (short)w, y = (short)(w >> 16);

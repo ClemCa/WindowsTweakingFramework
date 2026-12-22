@@ -15,10 +15,12 @@ public abstract partial class Plugin
         Metadata = registration.Metadata;
         Plugins = manager;
         Desktop = desktop.Open(this);
+        Bus = new(this);
         Shared = registration.Shared;
         PluginDirectory = registration.Directory ?? AppContext.BaseDirectory;
         IsDebug = registration.Debug;
         Stopping = lifetime.Token;
+        Config = new PluginConfig(Id, Stopping);
         screen.DesktopChanged += PublishDesktop;
         Rendering.ExplorerTaskbar.Changed += OnReplacementChanged;
     }
@@ -27,21 +29,64 @@ public abstract partial class Plugin
     protected bool IsDebug { get; private set; }
     internal ScreenThread Screen => screen;
     internal Action? Cleanup { get; set; }
+    internal HashSet<Action> CurrentCleanup => WindowsTaskbarFramework.Desktop.CurrentCleanup(Desktop);
+    internal Desktop.CallbackScope CaptureScope() => new(Desktop);
     protected internal MonitorContext Monitor => screen.Monitor;
-    protected IReadOnlyList<ApplicationWindow> Applications => screen.Applications;
-    protected nint ForegroundWindow => screen.ForegroundWindow;
-    protected event Action? DesktopChanged;
+    protected IReadOnlyList<ApplicationWindow> Applications
+    {
+        get { ContributionRegistry.VerifyThread(this); return screen.Applications; }
+    }
+    protected nint ForegroundWindow
+    {
+        get { ContributionRegistry.VerifyThread(this); return screen.ForegroundWindow; }
+    }
+    private (Desktop.CallbackScope Scope, Action Handler, Action Remove)[] desktopHandlers = [];
+    protected event Action? DesktopChanged
+    {
+        add
+        {
+            if (value == null) return;
+            var scope = CaptureScope();
+            void Remove()
+            {
+                desktopHandlers = desktopHandlers.Where(h => h.Remove != Remove).ToArray();
+                scope.Cleanup.Remove(Remove);
+            }
+            desktopHandlers = [.. desktopHandlers, (scope, value, Remove)];
+            scope.Cleanup.Add(Remove);
+        }
+        remove
+        {
+            ContributionRegistry.VerifyThread(this);
+            for (int i = desktopHandlers.Length - 1; i >= 0; i--)
+                if (desktopHandlers[i].Handler == value)
+                {
+                    desktopHandlers[i].Remove();
+                    break;
+                }
+        }
+    }
     protected bool TaskbarReplaced => Rendering.ExplorerTaskbar.IsReplaced;
     protected IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId) =>
         screen.GetStartMenuEntries(id);
     private void OnReplacementChanged() => _ = PostAsync(PublishDesktop);
     private void PublishDesktop()
     {
-        try { DesktopChanged?.Invoke(); }
+        try
+        {
+            foreach (var (scope, handler, _) in desktopHandlers)
+            {
+                if (scope.Closed || Stopping.IsCancellationRequested) continue;
+                using var restore = scope.Enter();
+                handler();
+            }
+        }
         catch (Exception e) when (screen.ReportFailure != null) { screen.ReportFailure(Id, e); }
     }
 
     protected PluginData Shared { get; private set; } = null!;
+    protected PluginBus Bus { get; private set; } = null!;
+    protected PluginConfig Config { get; private set; } = null!;
     protected internal CancellationToken Stopping { get; private set; }
 
     /// <summary>Join or create a screen-local menu. Entries are evaluated when it opens.</summary>
@@ -78,11 +123,15 @@ public abstract partial class Plugin
     }
 
     /// <summary>Run synchronous work on this screen. Pending results are discarded after unload.</summary>
-    protected Task PostAsync(Action apply) => Stopping.IsCancellationRequested
-        ? Task.FromCanceled(Stopping)
-        : screen.InvokeAsync(() =>
+    protected Task PostAsync(Action apply)
+    {
+        if (Stopping.IsCancellationRequested) return Task.FromCanceled(Stopping);
+        var scope = new Desktop.CallbackScope(Desktop, posting: true);
+        return screen.InvokeAsync(() =>
         {
             Stopping.ThrowIfCancellationRequested();
+            if (scope.Closed) throw new OperationCanceledException("The desktop attachment has ended.");
+            using var restore = scope.Enter();
             try { apply(); }
             catch (Exception e) when (screen.ReportFailure != null)
             {
@@ -90,12 +139,13 @@ public abstract partial class Plugin
                 throw;
             }
         });
+    }
 
     internal void Stop()
     {
         screen.DesktopChanged -= PublishDesktop;
         Rendering.ExplorerTaskbar.Changed -= OnReplacementChanged;
-        DesktopChanged = null;
+        desktopHandlers = [];
         try { lifetime.Cancel(); }
         finally
         {

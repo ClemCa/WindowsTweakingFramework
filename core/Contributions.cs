@@ -18,43 +18,59 @@ public sealed class Contributions<T> where T : class
     public IReadOnlyList<Contribution<T>> Get() => read();
 }
 
-/// <summary>Guard calls against unload and attribute exceptions to the contributing plugin.</summary>
 public sealed class Contribution<T> where T : class
 {
-    private readonly Plugin owner;
+    private readonly Plugin caller;
+    private readonly WeakReference<Contribution<T>>? source;
+    private readonly Desktop.CallbackScope scope;
     private T? value;
-    internal Contribution(Plugin owner, T implementation) => (this.owner, value) = (owner, implementation);
-    public PluginMetadata Owner => owner.Metadata;
+    internal Contribution(Plugin owner, T implementation) =>
+        (caller, Owner, value, scope) = (owner, owner.Metadata, implementation, owner.CaptureScope());
+    internal Contribution(Contribution<T> source, Plugin consumer) =>
+        (this.source, Owner, caller, scope) = (new(source), source.Owner, consumer, consumer.CaptureScope());
+    public PluginMetadata Owner { get; }
 
-    public bool TryInvoke(Action<T> action)
+    public bool TryInvoke(Action<T> action) => Invoke(action, provider: false);
+    internal bool InvokeProvider(Action<T> action) => Invoke(action, provider: true);
+
+    private bool Invoke(Action<T> action, bool provider)
     {
-        ContributionRegistry.VerifyThread(owner);
-        if (value == null || owner.Stopping.IsCancellationRequested) return false;
-        try { action(value); return true; }
-        catch (Exception e) when (owner.Screen.ReportFailure != null)
+        ArgumentNullException.ThrowIfNull(action);
+        ContributionRegistry.VerifyThread(caller);
+        if (!source!.TryGetTarget(out var entry) || entry.value is not { } implementation ||
+            entry.caller.Stopping.IsCancellationRequested || caller.Stopping.IsCancellationRequested ||
+            entry.scope.Closed || scope.Closed) return false;
+        var responsible = provider ? entry : this;
+        using var restore = responsible.scope.Enter();
+        try { action(implementation); return true; }
+        catch (Exception e) when (caller.Screen.ReportFailure != null)
         {
-            owner.Screen.ReportFailure(owner.Id, e);
+            caller.Screen.ReportFailure(responsible.caller.Id, e);
             return false;
         }
     }
 
     internal void Withdraw()
     {
-        ContributionRegistry.VerifyThread(owner);
+        ContributionRegistry.VerifyThread(caller);
         if (value == null) return;
         value = null;
-        owner.Screen.Contributions.Remove(this);
+        caller.Screen.Contributions.Remove(this);
     }
 }
 
 internal sealed class ContributionRegistry
 {
-    private sealed class Registration(Action withdraw) : IDisposable
+    private sealed class Registration(Action withdraw, HashSet<Action> cleanup) : IDisposable
     {
-        public void Dispose() => withdraw();
+        public void Dispose()
+        {
+            withdraw();
+            cleanup.Remove(Dispose);
+        }
     }
 
-    private readonly List<(Plugin Owner, string Id, Type Contract)> types = [];
+    private readonly List<(Desktop.CallbackScope Scope, string Id, Type Contract)> types = [];
     private readonly List<(Plugin Owner, string Id, Type Contract, object Entry, IDisposable Handle)> entries = [];
     internal event Action<string>? Changed;
 
@@ -76,12 +92,19 @@ internal sealed class ContributionRegistry
     internal Contributions<T> Register<T>(Plugin owner, string id) where T : class
     {
         Check<T>(owner, id);
-        if (!types.Contains((owner, id, typeof(T)))) types.Add((owner, id, typeof(T)));
+        var scope = owner.CaptureScope();
+        var type = (scope, id, typeof(T));
+        if (!types.Contains(type))
+        {
+            types.Add(type);
+            scope.Cleanup.Add(() => types.Remove(type));
+        }
         return new(() =>
         {
             VerifyThread(owner);
             owner.Stopping.ThrowIfCancellationRequested();
-            return entries.Where(e => e.Id == id).Select(e => (Contribution<T>)e.Entry).ToArray();
+            ObjectDisposedException.ThrowIf(scope.Closed, typeof(Contributions<T>));
+            return entries.Where(e => e.Id == id).Select(e => new Contribution<T>((Contribution<T>)e.Entry, owner)).ToArray();
         });
     }
 
@@ -90,7 +113,9 @@ internal sealed class ContributionRegistry
         Check<T>(owner, id);
         ArgumentNullException.ThrowIfNull(value);
         var entry = new Contribution<T>(owner, value);
-        var handle = new Registration(entry.Withdraw);
+        var cleanup = owner.CurrentCleanup;
+        var handle = new Registration(entry.Withdraw, cleanup);
+        cleanup.Add(handle.Dispose);
         entries.Add((owner, id, typeof(T), entry, handle));
         Changed?.Invoke(id);
         return handle;
@@ -108,6 +133,5 @@ internal sealed class ContributionRegistry
     internal void Remove(Plugin owner)
     {
         foreach (var e in entries.Where(e => e.Owner == owner).ToArray()) e.Handle.Dispose();
-        types.RemoveAll(t => t.Owner == owner);
     }
 }

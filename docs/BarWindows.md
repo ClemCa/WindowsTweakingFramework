@@ -1,4 +1,10 @@
-# Hosting a bar
+# Bar rendering internals
+
+`BarWindow`, `ScreenThread`, `Engine`, and `Widget` are framework implementation
+types, not plugin APIs. Plugins should create bars and items through `Desktop`
+handles (`Desktop.Bar`, `bar.Region`, and `region.Widget`/`region.Icon`); see
+[Plugins.md](Plugins.md). The host examples and rendering behavior below document
+the framework's own window layer and are not copy/paste plugin entry points.
 
 Use one `ScreenThread` per monitor and one `BarWindow` per bar. Supply any physical
 desktop point on that monitor, including negative coordinates. The window reads the

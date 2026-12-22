@@ -1,10 +1,11 @@
 using WindowsTaskbarFramework.Windows;
 using WindowsTaskbarFramework.Rendering;
+using System.Runtime.InteropServices;
 
 namespace WindowsTaskbarFramework.Hosting;
 
 /// <summary>One desktop observer per interactive Windows session. Never hides Explorer.</summary>
-public sealed class WindowsHost : IAsyncDisposable
+internal sealed class WindowsHost : IAsyncDisposable
 {
     private readonly Func<ScreenThread, Task> initialize;
     private readonly AutoResetEvent wake = new(false);
@@ -20,7 +21,7 @@ public sealed class WindowsHost : IAsyncDisposable
     private nint foreground, pointer;
     private volatile bool stopping;
     private bool closed;
-    private bool topology = true, desktop = true, cursor = true, geometry;
+    private bool topology = true, desktop = true, cursor = true, geometry, resumed;
     private bool Pending => topology || desktop || cursor || geometry;
 
     private WindowsHost(Func<ScreenThread, Task> initialize)
@@ -155,8 +156,8 @@ public sealed class WindowsHost : IAsyncDisposable
 
     private void Refresh()
     {
-        bool changed = topology, scan = desktop || changed, moved = geometry;
-        topology = desktop = cursor = geometry = false;
+        bool changed = topology, scan = desktop || changed, moved = geometry, refreshShell = resumed;
+        topology = desktop = cursor = geometry = resumed = false;
         if (changed) displays = DesktopNative.Displays();
         var engine = Engine.Instance;
         var active = DesktopNative.GetForegroundWindow();
@@ -176,34 +177,40 @@ public sealed class WindowsHost : IAsyncDisposable
             if (appsChanged) applications = next;
         }
         foreground = active;
-        if (changed)
+        if (!changed)
         {
-            foreach (var id in workers.Keys.Where(id => !displays.Values.Any(d => d.Id == id)).ToArray())
-            {
-                workers.Remove(id, out var removed);
-                Retire(removed!);
-            }
+            foreach (var display in displays.Values)
+                workers[display.Id].PublishDesktop(display, DesktopNative.Fullscreen(active, display), applications, active);
+            return;
+        }
+        foreach (var id in DetachedScreens(workers.Keys, displays.Values))
+        {
+            workers.Remove(id, out var worker);
+            Retire(worker!);
         }
         foreach (var display in displays.Values)
         {
             if (stopping) return;
-            bool added = !workers.TryGetValue(display.Id, out var worker);
-            if (worker == null)
-            {
-                engine.SetScreen(display.Id, display.Width / display.Scale, display.Height / display.Scale, display.Scale);
-                worker = engine.StartScreenThread(display.Id);
-                workers.Add(display.Id, worker);
-            }
             bool full = DesktopNative.Fullscreen(active, display);
-            if (added)
+            if (workers.TryGetValue(display.Id, out var worker))
             {
-                Await(worker.InvokeAsync(() => worker.UpdateDesktop(display, full, applications, active)));
-                Await(initialize(worker));
+                worker.PublishDesktop(display, full, applications, active);
+                if (refreshShell) worker.PostWindowAction(worker.RefreshShell);
+                continue;
             }
-            else worker.PublishDesktop(display, full, applications, active);
+            engine.SetScreen(display.Id, display.Width / display.Scale, display.Height / display.Scale, display.Scale);
+            worker = engine.StartScreenThread(display.Id);
+            workers.Add(display.Id, worker);
+            Await(worker.InvokeAsync(() => worker.UpdateDesktop(display, full, applications, active)));
+            Await(initialize(worker));
         }
-        if (changed) screens = Array.AsReadOnly(workers.Values.ToArray());
+        screens = Array.AsReadOnly(workers.Values.ToArray());
     }
+
+    internal static string[] DetachedScreens(IEnumerable<string> active, IEnumerable<DisplayInfo> attached) =>
+        active.Except(attached.Select(d => d.Id), StringComparer.Ordinal).ToArray();
+
+    internal static bool IsResume(nuint notification) => notification is 6 or 7 or 18;
 
     private void Hook(uint first, uint last)
     {
@@ -244,6 +251,9 @@ public sealed class WindowsHost : IAsyncDisposable
             case 0x02E0: // WM_DPICHANGED
             case 0x001A: // WM_SETTINGCHANGE
                 topology = true;
+                break;
+            case 0x0218 when IsResume(w): // WM_POWERBROADCAST
+                topology = desktop = resumed = true;
                 break;
             case 0x0010: // WM_CLOSE
             case 0x0016 when w != 0: // WM_ENDSESSION

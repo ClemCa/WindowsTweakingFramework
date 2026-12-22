@@ -31,6 +31,8 @@ public class Layout
     internal readonly Signal<Orientation> Axis = new(Orientation.Horizontal);
     internal readonly Signal<MonitorContext?> Screen = new(null);
     internal Layout() { }
+    internal Layout(Layout source) =>
+        (W, H, Dpi, Axis, Screen) = (source.W, source.H, source.Dpi, source.Axis, source.Screen);
     public MonitorContext Monitor => Screen.Value!;
     public float Width => W.Value;
     public float Height => H.Value;
@@ -51,6 +53,14 @@ public sealed class UiNode
     internal Func<UiNode?>? Branch { get; init; }
     internal Action<DrawContext>? Paint { get; init; }
     internal Action? Click { get; init; }
+    internal string? AccessibleName { get; private set; }
+    /// <summary>Supply a spoken name for a control with no useful text, such as an icon button.</summary>
+    public UiNode Label(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        AccessibleName = name;
+        return this;
+    }
     internal Action? Context { get; private set; }
     internal Interaction? Events { get; init; }
     internal Func<float>? Progress { get; init; }
@@ -113,7 +123,7 @@ public sealed class UiNode
     public UiNode Color(Func<Color> get) { Tint = get; Ramp = null; return this; }
     public UiNode Gap(float value) { Spacing = UI.Distance(value); return this; }
     public UiNode Padding(float value) { Inset = UI.Distance(value); return this; }
-    internal UiNode ContextMenu(Action open) { Context = open; return this; }
+    public UiNode ContextMenu(Action open) { Context = open ?? throw new ArgumentNullException(nameof(open)); return this; }
 }
 
 public static class UI

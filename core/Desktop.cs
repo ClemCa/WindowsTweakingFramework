@@ -4,18 +4,15 @@ namespace WindowsTaskbarFramework;
 
 // State belongs to the screen. Handles carry the caller's scope through every lookup,
 // including paths like item.Region.Bar.GetRegion(...).
-internal sealed class Desktop(Action<string, Exception> report)
+internal sealed partial class Desktop(Action<string, Exception> report)
 {
     private readonly List<Bar> bars = [];
 
     public IDesktop Open(Plugin owner)
     {
-        owner.Cleanup = () =>
-        {
-            foreach (var bar in bars.ToArray())
-                bar.RemoveOwned(owner);
-        };
-        return new Scope(this, owner);
+        var scope = new Scope(this, owner, isRoot: true);
+        owner.Cleanup = scope.Dispose;
+        return scope;
     }
 
     private static void Check(Plugin owner)
@@ -30,82 +27,118 @@ internal sealed class Desktop(Action<string, Exception> report)
         if (siblings.Any(n => n.Id == id)) throw new InvalidOperationException($"Duplicate registration: {id}");
     }
 
-    private sealed class Scope(Desktop desktop, Plugin caller) : IDesktop
+    private sealed partial class Scope(Desktop desktop, Plugin caller, bool isRoot = false) : IDesktop, IDisposable
     {
-        public IReadOnlyList<IBar> Bars => desktop.bars.Select(b => new BarHandle(b, caller)).ToArray();
-        public IBar? FindBar(string id) =>
-            desktop.bars.Find(b => b.Id == id) is { } bar ? new BarHandle(bar, caller) : null;
+        private List<Bar> LiveBars { get { Verify(); return desktop.bars; } }
+        public IReadOnlyList<IBar> Bars => LiveBars.Select(b => new BarHandle(b, Current)).ToArray();
+        public IBar? FindBar(string id)
+        {
+            foreach (var bar in LiveBars)
+                if (bar.Id == id) return new BarHandle(bar, Current);
+            return null;
+        }
         public IBar GetBar(string id) => FindBar(id) ?? throw new InvalidOperationException($"Bar '{id}' not found.");
         public IBar Bar(string id, Edge edge, float thickness, string? monitorId = null)
         {
-            Check(caller);
+            Verify();
             Unique(desktop.bars, id);
-            var bar = new Bar(desktop, caller, id, edge, thickness);
+            var bar = new Bar(desktop, Current, id, edge, thickness);
             desktop.bars.Add(bar);
-            var handle = new BarHandle(bar, caller);
+            var handle = new BarHandle(bar, Current);
             handle.MonitorId = monitorId ?? caller.Monitor.Id;
             bar.Schedule();
+            desktop.Created(bar);
             return handle;
         }
     }
 
-    private abstract class Node(Plugin owner, string id)
+    private abstract partial class Node(Scope creator, string id)
     {
-        internal readonly Plugin Owner = owner;
+        internal Plugin Owner => creator.Owner;
         internal readonly string Id = id;
         internal readonly Signal<int> Order = new(0);
         internal readonly Signal<bool> Visible = new(true);
-        internal Func<MonitorContext, bool>? Filter;
+        internal VisibilityRule? Filter;
         internal DrawChain? Allocation;
         internal bool Removed;
         internal abstract Bar Root { get; }
         internal abstract void Remove();
         internal virtual IEnumerable<Node> Children => [];
 
-        internal void RemoveOwned(Plugin owner)
-        {
-            if (Owner == owner) Remove();
-            else foreach (var child in Children.ToArray()) child.RemoveOwned(owner);
-        }
-
         internal bool Included()
         {
-            try { return Visible.Value && (Filter?.Invoke(Owner.Monitor) ?? true); }
-            catch (Exception e) { Root.Fail(this, e); return false; }
+            if (!Visible.Value || Failed) return false;
+            return Test(Owner.Monitor);
+        }
+
+        internal bool Failed;
+        internal bool Test(MonitorContext monitor)
+        {
+            return Filter?.Evaluate(monitor) ?? true;
         }
     }
 
-    private abstract class Handle(Node node, Plugin caller) : IRegistration
+    private sealed class VisibilityRule(Scope scope, Func<MonitorContext, bool> test, Desktop desktop)
     {
-        protected Plugin Caller => caller;
+        internal Func<MonitorContext, bool> Snapshot() => scope.Snapshot(this);
+        internal bool Evaluate(MonitorContext monitor)
+        {
+            var owner = scope.Owner;
+            if (scope.Closed || owner.Stopping.IsCancellationRequested) return true;
+            try { return test(monitor); }
+            catch (Exception e) { desktop.Report(owner.Id, e); return false; }
+        }
+    }
+
+    private abstract class Handle(Node node, Scope scope) : IRegistration
+    {
+        protected Scope Context => scope.Current;
+        protected Scope Lifetime => scope;
+        protected Plugin Caller => scope.Owner;
+        protected T Read<T>(Func<T> read) { Verify(); return read(); }
         public string Id => node.Id;
         public PluginMetadata Owner => node.Owner.Metadata;
-        public DrawChain Chain => !node.Removed && node.Allocation is { } chain
-            ? chain : throw new InvalidOperationException("No current allocation.");
+        public DrawChain Chain => Read(() => node.Allocation ?? throw new InvalidOperationException("No current allocation."));
         protected void Verify()
         {
-            Check(caller);
+            scope.Verify();
             ObjectDisposedException.ThrowIf(node.Removed, this);
         }
         public int Order
         {
-            get => node.Order.Value;
-            set { Verify(); if (node.Order.Value != value) { node.Order.Value = value; node.Root.Schedule(); } }
+            get { Verify(); return node.Order.Value; }
+            set { Verify(); node.Set(Context, node.Order.Value, value, static (n, v) => n.Order.Value = v); }
         }
         public bool Visible
         {
-            get => node.Visible.Value;
-            set { Verify(); if (node.Visible.Value != value) { node.Visible.Value = value; node.Root.Schedule(); } }
+            get { Verify(); return node.Visible.Value; }
+            set { Verify(); node.Set(Context, node.Visible.Value, value, static (n, v) => n.Visible.Value = v); }
         }
         public Func<MonitorContext, bool>? VisibleWhen
         {
-            get => node.Filter;
-            set { Verify(); node.Filter = value; node.Root.Schedule(); }
+            get
+            {
+                Verify();
+                if (node.Filter == null) return null;
+                var previous = node.Filter.Snapshot();
+                return monitor =>
+                {
+                    Verify();
+                    return previous(monitor);
+                };
+            }
+            set
+            {
+                Verify();
+                node.Set(Context, node.Filter, value == null ? null : new VisibilityRule(Context, value, node.Root.Desktop),
+                    static (n, v) => n.Filter = v);
+            }
         }
         public void Remove()
         {
             if (node.Removed) return;
             Verify();
+            if (node.Owner != Caller) throw new InvalidOperationException("Only the creator can remove a registration.");
             node.Remove();
         }
     }
@@ -127,14 +160,15 @@ internal sealed class Desktop(Action<string, Exception> report)
         private bool scheduled, dirty = true;
         private Binding? visibility;
 
-        internal Bar(Desktop desktop, Plugin owner, string id, Edge edge, float thickness) : base(owner, id)
+        internal Desktop Desktop => desktop;
+        internal Bar(Desktop desktop, Scope scope, string id, Edge edge, float thickness) : base(scope, id)
         {
             this.desktop = desktop;
-            MonitorId = owner.Monitor.Id;
+            MonitorId = Owner.Monitor.Id;
             Edge = edge;
             Thickness = thickness;
             Validate(edge, thickness);
-            owner.Screen.MonitorRolesChanged += Schedule;
+            Owner.Screen.MonitorRolesChanged += Schedule;
         }
 
         internal static void Validate(Edge edge, float thickness)
@@ -152,7 +186,7 @@ internal sealed class Desktop(Action<string, Exception> report)
             {
                 var item = Regions.SelectMany(r => r.Items).First(i => i.Widget == widget);
                 Fail(item, e);
-                item.Visible.Value = false;
+                item.Failed = true;
                 Schedule();
             };
             foreach (var item in Regions.SelectMany(r => r.Items))
@@ -249,8 +283,9 @@ internal sealed class Desktop(Action<string, Exception> report)
 
         internal override void Remove()
         {
-            Removed = true;
+            if (Removed) return;
             desktop.bars.Remove(this);
+            Untrack();
             Owner.Screen.MonitorRolesChanged -= Schedule;
             visibility?.Dispose();
             foreach (var region in Regions.ToArray()) region.Remove();
@@ -260,64 +295,121 @@ internal sealed class Desktop(Action<string, Exception> report)
 
     private void Report(string id, Exception e) => report(id, e);
 
-    private sealed class BarHandle(Bar bar, Plugin caller) : Handle(bar, caller), IBar
+    private sealed class BarHandle(Bar bar, Scope caller) : Handle(bar, caller), IBar
     {
-        public Task<ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default)
+        public async Task<ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default)
         {
             Verify();
-            return ExplorerTaskbar.HideAsync(bar.Window, token);
+            var lifetime = Context;
+            using var startup = CancellationTokenSource.CreateLinkedTokenSource(token, Caller.Stopping);
+            var session = await ExplorerTaskbar.HideAsync(bar.Window, startup.Token);
+            if (!Caller.Screen.CheckAccess() || lifetime.Closed || bar.Removed || startup.IsCancellationRequested)
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+                throw new OperationCanceledException(startup.Token);
+            }
+            lifetime.Cleanup.Add(Release);
+            bar.Removing += Release;
+            _ = ObserveExit();
+            return session;
+
+            void Release()
+            {
+                lifetime.Cleanup.Remove(Release);
+                bar.Removing -= Release;
+                _ = session.DisposeAsync();
+            }
+
+            async Task ObserveExit()
+            {
+                try { await session.Exited; }
+                finally { if (Caller.Screen.CheckAccess()) Release(); }
+            }
         }
 
         public string MonitorId
         {
-            get => bar.MonitorId;
-            set { Verify(); bar.MonitorId = value; bar.Schedule(); }
+            get { Verify(); return bar.MonitorId; }
+            set { Verify(); bar.Set(Context, bar.MonitorId, value, static (n, v) => n.Root.MonitorId = v); }
         }
         public Edge Edge
         {
-            get => bar.Edge;
-            set { Verify(); Bar.Validate(value, Thickness); bar.Native?.Resize(value, Thickness); bar.Edge = value; bar.Schedule(); }
+            get { Verify(); return bar.Edge; }
+            set
+            {
+                Bar.Validate(value, Thickness);
+                bar.Set(Context, bar.Edge, value, static (n, v) =>
+                {
+                    n.Root.Native?.Resize(v, n.Root.Thickness);
+                    n.Root.Edge = v;
+                });
+            }
         }
         public float Thickness
         {
-            get => bar.Thickness;
-            set { Verify(); Bar.Validate(Edge, value); bar.Native?.Resize(Edge, value); bar.Thickness = value; bar.Schedule(); }
+            get { Verify(); return bar.Thickness; }
+            set
+            {
+                Bar.Validate(Edge, value);
+                bar.Set(Context, bar.Thickness, value, static (n, v) =>
+                {
+                    n.Root.Native?.Resize(n.Root.Edge, v);
+                    n.Root.Thickness = v;
+                });
+            }
         }
         public bool? AutoHide
         {
-            get => bar.AutoHide;
-            set { Verify(); bar.AutoHide = value; if (bar.Native != null) bar.Native.AutoHide = value; }
-        }
-        public Color Background
-        {
-            get => bar.Background;
+            get { Verify(); return bar.AutoHide; }
             set
             {
                 Verify();
-                bar.Background = value;
-                if (bar.Native == null) return;
-                bar.Native.Background = value;
-                bar.Native.Invalidate();
+                bar.Set(Context, bar.AutoHide, value, static (n, v) =>
+                {
+                    n.Root.AutoHide = v;
+                    if (n.Root.Native != null) n.Root.Native.AutoHide = v;
+                });
+            }
+        }
+        public Color Background
+        {
+            get { Verify(); return bar.Background; }
+            set
+            {
+                Verify();
+                bar.Set(Context, bar.Background, value, static (n, v) =>
+                {
+                    n.Root.Background = v;
+                    if (n.Root.Native == null) return;
+                    n.Root.Native.Background = v;
+                    n.Root.Native.Invalidate();
+                });
             }
         }
         public Orientation Orientation => Edge is Edge.Left or Edge.Right ? Orientation.Vertical : Orientation.Horizontal;
-        public IReadOnlyList<IRegion> Regions => bar.Regions.Select(r => new RegionHandle(r, Caller)).ToArray();
-        public IRegion? FindRegion(string id) =>
-            bar.Regions.Find(r => r.Id == id) is { } region ? new RegionHandle(region, Caller) : null;
+        public IReadOnlyList<IRegion> Regions => Read(() => bar.Regions.Select(r => new RegionHandle(r, Context)).ToArray());
+        public IRegion? FindRegion(string id)
+        {
+            Verify();
+            foreach (var region in bar.Regions)
+                if (region.Id == id) return new RegionHandle(region, Context);
+            return null;
+        }
         public IRegion GetRegion(string id) => FindRegion(id) ??
             throw new InvalidOperationException($"Region '{id}' not found in bar '{Id}'.");
         public IRegion Region(string id, Length size)
         {
             Verify();
             Unique(bar.Regions, id);
-            var region = new Region(bar, Caller, id, size);
+            var region = new Region(bar, Context, id, size);
             bar.Regions.Add(region);
             bar.Schedule();
-            return new RegionHandle(region, Caller);
+            bar.Desktop.Created(region);
+            return new RegionHandle(region, Context);
         }
     }
 
-    private sealed class Region(Bar bar, Plugin owner, string id, Length size) : Node(owner, id)
+    private sealed class Region(Bar bar, Scope owner, string id, Length size) : Node(owner, id)
     {
         internal override Bar Root => bar;
         internal readonly List<Item> Items = [];
@@ -326,25 +418,31 @@ internal sealed class Desktop(Action<string, Exception> report)
         internal bool Active;
         internal override void Remove()
         {
-            Removed = true;
+            if (Removed) return;
             bar.Regions.Remove(this);
+            Untrack();
             foreach (var item in Items.ToArray()) item.Remove();
             bar.Schedule();
         }
     }
 
-    private sealed class RegionHandle(Region region, Plugin caller) : Handle(region, caller), IRegion
+    private sealed class RegionHandle(Region region, Scope caller) : Handle(region, caller), IRegion
     {
-        public IBar Bar => new BarHandle(region.Root, Caller);
+        public IBar Bar => Read(() => new BarHandle(region.Root, Context));
         public Length Size
         {
-            get => region.Size;
-            set { Verify(); region.Size = value; region.Root.Schedule(); }
+            get { Verify(); return region.Size; }
+            set { Verify(); region.Set(Context, region.Size, value, static (n, v) => ((Region)n).Size = v); }
         }
-        private IItem View(Item item) => item.Icon ? new IconHandle(item, Caller) : new WidgetHandle(item, Caller);
-        public IReadOnlyList<IItem> Items => region.Items.Select(View).ToArray();
-        public IItem? FindItem(string id) =>
-            region.Items.Find(i => i.Id == id) is { } item ? View(item) : null;
+        private IItem View(Item item) => item.Icon ? new IconHandle(item, Context) : new WidgetHandle(item, Context);
+        public IReadOnlyList<IItem> Items => Read(() => region.Items.Select(View).ToArray());
+        public IItem? FindItem(string id)
+        {
+            Verify();
+            foreach (var item in region.Items)
+                if (item.Id == id) return View(item);
+            return null;
+        }
         public IItem GetItem(string id) => FindItem(id) ??
             throw new InvalidOperationException($"Item '{id}' not found in region '{Id}'.");
         public IIcon Icon(string id, string source, Action onClick) =>
@@ -368,28 +466,51 @@ internal sealed class Desktop(Action<string, Exception> report)
         {
             Verify();
             Unique(region.Items, id);
-            var item = new Item(region, Caller, id, new Widget(layout, build, region.Root.Measure), layout);
+            var item = new Item(region, Context, id, new Widget(layout, build, region.Root.Measure), layout);
             region.Root.Native?.Add(item.Widget, _ => item.Allocation);
             item.Widget.SizeRequested += _ => region.Root.Schedule();
             region.Items.Add(item);
+            item.Track();
             region.Root.Schedule();
             return View(item);
         }
     }
 
-    private sealed class Item(Region parent, Plugin owner, string id, Widget widget, Layout layout) : Node(owner, id)
+    private sealed class Item(Region parent, Scope owner, string id, Widget widget, Layout layout) : Node(owner, id)
     {
         internal Region Parent => parent;
         internal override Bar Root => parent.Root;
         internal Widget Widget => widget;
         internal bool Icon => layout is not WidgetLayout;
         internal WidgetLayout Layout => (WidgetLayout)layout;
+        private Func<Length>? width, height;
+        internal void Request(Scope scope, bool horizontal, Func<Length>? get)
+        {
+            Func<Length>? request = get == null ? null : () =>
+            {
+                try { return get(); }
+                catch (Exception e) { Root.Desktop.Report(scope.Owner.Id, e); return UI.Auto; }
+            };
+            if (horizontal)
+                Set(scope, width, request, static (n, v) =>
+                {
+                    var item = (Item)n;
+                    item.Layout.Set(true, item.width = v);
+                }, nameof(width));
+            else
+                Set(scope, height, request, static (n, v) =>
+                {
+                    var item = (Item)n;
+                    item.Layout.Set(false, item.height = v);
+                }, nameof(height));
+        }
         internal readonly CancellationTokenSource Lifetime = new();
         internal bool Active;
         internal override void Remove()
         {
-            Removed = true;
+            if (Removed) return;
             parent.Items.Remove(this);
+            Untrack();
             try { Lifetime.Cancel(); }
             catch (Exception e) { Root.Fail(this, e); }
             Lifetime.Dispose();
@@ -400,16 +521,18 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private abstract class ItemHandle(Item item, Plugin caller) : Handle(item, caller), IItem
+    private abstract class ItemHandle(Item item, Scope caller) : Handle(item, caller), IItem
     {
         protected Widget Widget => item.Widget;
         protected Item Placement => item;
-        public IRegion Region => new RegionHandle(item.Parent, Caller);
+        public IRegion Region => Read(() => new RegionHandle(item.Parent, Context));
         public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
             PalettePreview? preview = null, QuerySession? queries = null)
         {
             Verify();
-            item.Root.Window.ShowPalette(item.Widget, search, theme, preview, queries);
+            var lifetime = Context;
+            item.Root.Window.ShowPalette(item.Widget, search, theme, preview, null, queries, Caller,
+                close => lifetime.Cleanup.Add(close), close => lifetime.Cleanup.Remove(close));
         }
         public void ShowMenu(string id)
         {
@@ -428,10 +551,22 @@ internal sealed class Desktop(Action<string, Exception> report)
         }
     }
 
-    private sealed class IconHandle(Item item, Plugin caller) : ItemHandle(item, caller), IIcon;
-    private sealed class WidgetHandle(Item item, Plugin caller) : ItemHandle(item, caller), IWidget
+    private sealed class IconHandle(Item item, Scope caller) : ItemHandle(item, caller), IIcon;
+    private sealed class WidgetHandle(Item item, Scope caller) : ItemHandle(item, caller), IWidget
     {
-        public WidgetLayout Layout { get { Verify(); return Placement.Layout; } }
+        private WidgetLayout? view;
+        public WidgetLayout Layout
+        {
+            get
+            {
+                Verify();
+                return view ??= new(Placement.Layout, (horizontal, get) =>
+                {
+                    Verify();
+                    Placement.Request(Context, horizontal, get);
+                });
+            }
+        }
         public CancellationToken Stopping { get; } = item.Lifetime.Token;
         public async Task RunAsync<T>(Func<CancellationToken, Task<T>> compute, Action<T> apply)
         {
@@ -439,7 +574,7 @@ internal sealed class Desktop(Action<string, Exception> report)
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(Stopping, Caller.Stopping);
             await Caller.RunAsync(compute, apply, linked.Token).ConfigureAwait(false);
         }
-        public WidgetSizeRequest RequestedSize => Widget.RequestedSize;
+        public WidgetSizeRequest RequestedSize { get { Verify(); return Widget.RequestedSize; } }
         private Action<WidgetSizeRequest>? listeners;
         private void Notify(WidgetSizeRequest size)
         {
@@ -449,7 +584,8 @@ internal sealed class Desktop(Action<string, Exception> report)
         private void Detach()
         {
             Widget.SizeRequested -= Notify;
-            Caller.Cleanup -= Detach;
+            Lifetime.Cleanup.Remove(Detach);
+            Placement.Removing -= Detach;
             listeners = null;
         }
         public event Action<WidgetSizeRequest> SizeRequested
@@ -459,13 +595,15 @@ internal sealed class Desktop(Action<string, Exception> report)
                 Verify();
                 if (listeners == null)
                 {
-                    Caller.Cleanup += Detach;
+                    Lifetime.Cleanup.Add(Detach);
+                    Placement.Removing += Detach;
                     Widget.SizeRequested += Notify;
                 }
                 listeners += value;
             }
             remove
             {
+                ContributionRegistry.VerifyThread(Caller);
                 listeners -= value;
                 if (listeners == null) Detach();
             }

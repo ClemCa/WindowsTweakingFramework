@@ -2,7 +2,7 @@ using Placement = WindowsTaskbarFramework.Drawing.DrawChain.Placement;
 
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class Widget
+internal sealed partial class Widget
 {
     private sealed record GridLayout(SizeValue[] Columns, SizeValue[] Rows, Placement[] Cells);
 

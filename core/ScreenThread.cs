@@ -8,8 +8,9 @@ namespace WindowsTaskbarFramework.Hosting;
 /// Serial executor for one screen's layout, input and drawing commands.
 /// Queue synchronous callbacks; await them from outside the worker.
 /// </summary>
-public sealed partial class ScreenThread : IAsyncDisposable
+internal sealed partial class ScreenThread : IAsyncDisposable
 {
+    internal readonly SettingsRegistry Settings = new();
     private readonly ConcurrentQueue<Action> queue = new();
     private readonly AutoResetEvent wake = new(false);
     internal readonly List<BarWindow> Windows = [];
@@ -18,6 +19,7 @@ public sealed partial class ScreenThread : IAsyncDisposable
     internal ExplorerEdge? Explorer;
     private readonly TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal ContributionRegistry Contributions { get; } = new();
+    internal List<PluginBus.Entry> BusEntries { get; } = [];
     private readonly Thread thread;
     private volatile bool closing;
     private nint menuOwner;
@@ -91,6 +93,13 @@ public sealed partial class ScreenThread : IAsyncDisposable
         ForegroundWindow = foreground;
         DesktopChanged?.Invoke();
     }
+
+    // On resume Windows may report the same geometry even though shell state changed.
+    internal void RefreshShell()
+    {
+        Explorer?.Rediscover();
+        foreach (var window in Windows) window.SchedulePosition();
+    }
     public bool CheckAccess() => Thread.CurrentThread == thread;
     public event Action? MonitorRolesChanged;
 
@@ -150,8 +159,33 @@ public sealed partial class ScreenThread : IAsyncDisposable
         wake.Set();
     }
 
+    private sealed class ScreenContext(ScreenThread screen) : SynchronizationContext
+    {
+        public override SynchronizationContext CreateCopy() => this;
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            lock (screen.Monitor.Gate)
+            {
+                if (!screen.closing)
+                {
+                    screen.Enqueue(() => d(state));
+                    return;
+                }
+            }
+            // Let pending tasks finish cancellation and finally blocks after screen shutdown.
+            base.Post(d, state);
+        }
+
+        public override void Send(SendOrPostCallback d, object? state)
+        {
+            if (screen.CheckAccess()) d(state);
+            else throw new NotSupportedException("Use asynchronous screen dispatch.");
+        }
+    }
+
     private void Run()
     {
+        SynchronizationContext.SetSynchronizationContext(new ScreenContext(this));
         List<Exception> errors = [];
         bool windows = OperatingSystem.IsWindows();
         if (windows) NativeWindow.EnablePerMonitorDpi();

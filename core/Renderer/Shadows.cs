@@ -3,7 +3,7 @@ using Vortice.Direct2D1;
 
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class BarRenderer
+internal sealed partial class BarRenderer
 {
     private void DrawBatch(DrawChain bar, DrawBatch batch, ID2D1Image destination)
     {

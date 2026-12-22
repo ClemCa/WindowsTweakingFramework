@@ -1,6 +1,6 @@
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class Widget
+internal sealed partial class Widget
 {
     [Flags]
     private enum Flags { Hover = 1, InHover = 2, Pressed = 4, InPressed = 8 }
@@ -35,6 +35,30 @@ public sealed partial class Widget
     {
         while (state != null && state.Node.Click == null) state = state.Parent;
         return state;
+    }
+
+    internal IEnumerable<(UiNode Button, PixelRect Bounds)> FocusableButtons()
+    {
+        foreach (var state in targets)
+            if (state.Node.Click != null && state.HitBounds.Width > 0 && state.HitBounds.Height > 0)
+                yield return (state.Node, state.HitBounds);
+    }
+
+    internal IEnumerable<(UiNode Node, string Name, PixelRect Bounds)> AccessibleElements()
+    {
+        foreach (var state in targets)
+        {
+            if (state.HitBounds.Width <= 0 || state.HitBounds.Height <= 0) continue;
+            if (state.Node.Click != null)
+            {
+                string text = state.Node.AccessibleName ?? string.Join(" ", targets
+                    .Skip(state.First + 1).Take(state.End - state.First - 1)
+                    .Where(s => s.Content.Length > 0 && ButtonAt(s) == state).Select(s => s.Content));
+                yield return (state.Node, string.IsNullOrWhiteSpace(text) ? "Button" : text, state.HitBounds);
+            }
+            else if (ButtonAt(state) == null && (state.Node.AccessibleName ?? state.Content) is { Length: > 0 } label)
+                yield return (state.Node, label, state.HitBounds);
+        }
     }
 
     public bool Click(Point point)

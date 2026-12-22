@@ -1,6 +1,6 @@
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class Widget
+internal sealed partial class Widget
 {
     private PixelSize MeasureText(State s)
     {
@@ -13,10 +13,10 @@ public sealed partial class Widget
         return new(measured.Width.Resolve(0), measured.Height.Resolve(0));
     }
 
-    private static DrawBatch DrawText(State s, DrawChain chain)
+    private DrawBatch DrawText(State s, DrawChain chain)
     {
         var ctx = new DrawContext(chain);
-        ctx.Text(s.Content, s.Font, s.Ink, s.Face, s.ContentAlignment);
+        ctx.Text(s.Content, s.Font, contrast is { } colors ? colors.Text : s.Ink, s.Face, s.ContentAlignment);
         return ctx.Finish();
     }
 }

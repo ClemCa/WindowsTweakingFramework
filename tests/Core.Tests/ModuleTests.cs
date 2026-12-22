@@ -1,0 +1,169 @@
+using System.Runtime.CompilerServices;
+using WindowsTaskbarFramework.Drawing;
+using WindowsTaskbarFramework.Queries;
+using WindowsTaskbarFramework.Rendering;
+
+namespace WindowsTaskbarFramework.Tests;
+
+public class ModuleTests
+{
+    [Plugin("isolated")]
+    public sealed class Participant : Plugin
+    {
+        public override void Initialize()
+        {
+            BusContract contract = new("screen", ("ready", BusField.Boolean));
+            Bus.Set(contract, contract.Message(("ready", true)));
+            Desktop.WhenAvailable("future", bar => bar.Order = 7);
+            Settings.Widget("test", UI.Button(UI.Text("Reload"), () => _ = Id).Size(UI.Fill));
+            StartMenu(() => [new("Reload", () => _ = Id)]);
+            Contribute("reload", "ready");
+            QueryProcessor("reload.query", _ => 1, _ => new QueryResult("Reload",
+                area => area.Text(Id, 12, Colors.White)));
+        }
+    }
+
+    [Plugin("observer")]
+    public sealed class Observer : Plugin
+    {
+        internal static Observer Instance = null!;
+        internal QuerySession Session = null!;
+        internal Contributions<string> Sources = null!;
+        public override void Initialize()
+        {
+            Instance = this;
+            Session = Queries("reload.query");
+            Sources = ContributionType<string>("reload");
+        }
+    }
+
+    [Fact]
+    public async Task CachedSnapshotsDoNotKeepReloadedModulesAlive()
+    {
+        await using var host = new ScreenFixture(typeof(Observer));
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "Module.dll");
+        File.Copy(typeof(Participant).Assembly.Location, path);
+        List<WeakReference> contexts = [];
+        List<(LauncherEntry Entry, Contribution<string> Source, QueryPreview Preview)> cached = [];
+        SettingsWindow? window = null;
+        Catalog.PluginAssembly? loaded = null;
+        await host.Screen.InvokeAsync(() =>
+        {
+            host.Manager.Load("observer");
+            if (OperatingSystem.IsWindows() && Environment.UserInteractive)
+            {
+                window = new(host.Screen, error => throw error);
+                window.Open(show: false);
+            }
+        });
+        try
+        {
+            int cycles = int.TryParse(Environment.GetEnvironmentVariable("WTF_RELOAD_CYCLES"), out var requested)
+                ? Math.Clamp(requested, 20, 5000) : 20;
+            for (int i = 0; i < cycles; i++)
+            {
+                await host.Screen.InvokeAsync(() =>
+                {
+                    loaded = new Catalog.PluginAssembly(path, false);
+                    var assembly = loaded.ReadAssembly(path);
+                    host.Manager.Register(new(assembly.GetType(typeof(Participant).FullName!, true)!));
+                    host.Manager.Load("isolated");
+                    contexts.Add(new(loaded));
+                });
+                await host.Screen.InvokeAsync(() =>
+                {
+                    var observer = Observer.Instance;
+                    if (window != null) Assert.NotNull(Assert.Single(host.Screen.Settings.Snapshot()).Content);
+                    cached.Add((Assert.Single(host.Screen.GetStartMenuEntries()), Assert.Single(observer.Sources.Get()),
+                        Assert.Single(observer.Session.Search("test"))));
+                    host.Manager.Unregister("isolated");
+                    loaded!.Unload();
+                    loaded = null;
+                    Assert.Empty(host.Screen.Settings.Snapshot());
+                    Assert.Empty(host.Screen.BusEntries);
+                    Assert.Empty(observer.Session.Results);
+                });
+            }
+            await host.Screen.InvokeAsync(() =>
+            {
+                foreach (var (entry, source, preview) in cached)
+                {
+                    entry.Launch();
+                    Assert.False(source.TryInvoke(_ => throw new Exception("Stale callback")));
+                    Assert.False(preview.Run(null!));
+                }
+            });
+            for (int i = 0; i < 10 && contexts.Any(c => c.IsAlive); i++)
+            {
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+            }
+            Assert.Equal(0, contexts.Count(c => c.IsAlive));
+            GC.KeepAlive(cached);
+        }
+        finally
+        {
+            await host.Screen.InvokeAsync(() =>
+            {
+                window?.Dispose();
+                Observer.Instance = null!;
+            });
+        }
+    }
+
+    [Fact]
+    public async Task ScreenRegistriesAreIndependent()
+    {
+        await using var a = new ScreenFixture(typeof(Participant));
+        await using var b = new ScreenFixture(typeof(Participant));
+        await a.Screen.InvokeAsync(() => a.Manager.Load("isolated"));
+        await b.Screen.InvokeAsync(() =>
+        {
+            Assert.Empty(b.Screen.BusEntries);
+            b.Manager.Load("isolated");
+        });
+        await a.Screen.InvokeAsync(() => a.Manager.Unload("isolated"));
+        await b.Screen.InvokeAsync(() => Assert.Single(b.Screen.BusEntries));
+    }
+
+    [Fact]
+    public async Task ChangedModuleExpiresAndCanBeCollectedWhileScreenRuns()
+    {
+        await using var host = new ScreenFixture();
+        using var directory = new TemporaryDirectory();
+        var path = Path.Combine(directory.Path, "Module.dll");
+        File.Copy(typeof(Participant).Assembly.Location, path);
+        WeakReference reference = null!;
+        await host.Screen.InvokeAsync(() => reference = LoadAndRelease(host, path));
+        await host.Screen.InvokeAsync(() => Assert.Empty(host.Screen.BusEntries));
+        for (int i = 0; i < 10 && reference.IsAlive; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.False(reference.IsAlive);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference LoadAndRelease(ScreenFixture host, string path)
+    {
+        var context = new Catalog.PluginAssembly(path, false);
+        var assembly = context.ReadAssembly(path);
+        Assert.True(context.IsCurrent);
+        host.Manager.Register(new(assembly.GetType(typeof(Participant).FullName!, true)!));
+        host.Manager.Load("isolated");
+        Assert.Single(host.Screen.BusEntries);
+        File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
+        Assert.False(context.IsCurrent);
+        host.Manager.Unregister("isolated");
+        context.Unload();
+        return new(context);
+    }
+
+    private sealed class TemporaryDirectory : IDisposable
+    {
+        public string Path { get; } = Directory.CreateTempSubdirectory().FullName;
+        public void Dispose() => Directory.Delete(Path, true);
+    }
+}

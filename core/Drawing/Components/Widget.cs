@@ -4,7 +4,7 @@ namespace WindowsTaskbarFramework.Rendering;
 /// Host-side state for one taskbar item. Schedule Render on Invalidated, and on resize.
 /// All operations, including signal writes, belong on the owning screen's thread.
 /// </summary>
-public sealed partial class Widget : IDisposable
+internal sealed partial class Widget : IDisposable
 {
     private readonly UiNode root;
     private readonly Func<string, float, Typeface, Size> measureText;
@@ -69,9 +69,11 @@ public sealed partial class Widget : IDisposable
         => RenderCore(allocation, orientation, false);
 
     // Only the window may reuse a mutable recording. Public Render results remain snapshots.
-    internal List<DrawBatch> Record(DrawChain allocation, Orientation orientation)
+    private SettingsContrast? contrast;
+    internal List<DrawBatch> Record(DrawChain allocation, Orientation orientation, SettingsContrast? colors = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (contrast != colors) { contrast = colors; layoutDirty = true; }
         if (retained == null || layoutDirty || orientation != currentOrientation || allocation != itemChain)
             return RenderCore(allocation, orientation, true);
         if (!NeedsRender) return retained;
@@ -136,15 +138,19 @@ public sealed partial class Widget : IDisposable
     {
         if (disposed) return;
         disposed = true;
-        ResetPointer();
-        foreach (var state in nodes.Values) state.Dispose();
-        nodes.Clear();
-        retained = null;
-        buttons.Clear();
-        targets.Clear();
-        listeners.Clear();
-        Invalidated = null;
-        SizeRequested = null;
+        try { ResetPointer(); }
+        finally
+        {
+            foreach (var state in nodes.Values) state.Dispose();
+            nodes.Clear();
+            retained = null;
+            buttons.Clear();
+            targets.Clear();
+            listeners.Clear();
+            active.Clear();
+            Invalidated = null;
+            SizeRequested = null;
+        }
     }
 
     private sealed partial class State(UiNode node, Action invalidate, Layout? layout = null) : IDisposable
@@ -273,7 +279,7 @@ public sealed partial class Widget : IDisposable
     private void ArrangeWithEffect(State s, DrawChain chain, Orientation orientation, List<DrawBatch> output)
     {
         var node = s.Node;
-        if (node.Effect is { } effect && s.Read(effect) is { } shadow)
+        if (contrast == null && node.Effect is { } effect && s.Read(effect) is { } shadow)
         {
             List<DrawBatch> group = [];
             ArrangeContent(s, chain, orientation, group);

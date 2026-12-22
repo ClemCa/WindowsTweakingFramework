@@ -4,12 +4,13 @@ using WindowsTaskbarFramework.Rendering;
 namespace WindowsTaskbarFramework.BuiltIn;
 
 [Plugin(ManagePluginsPlugin.PluginId, Name = Title)]
-public sealed class ManagePluginsPlugin : Plugin
+internal sealed class ManagePluginsPlugin : Plugin
 {
     private const string PluginId = "core.plugin-manager";
     private const string Title = "Manage Plugins";
     private TrayMenu? tray;
     private PaletteWindow? palette;
+    private SettingsWindow? settings;
     private nint anchor;
     private bool updating;
 
@@ -25,7 +26,14 @@ public sealed class ManagePluginsPlugin : Plugin
         }
     }
 
-    private IReadOnlyList<LauncherEntry> Entries() => [new(Title, Open)];
+    private IReadOnlyList<LauncherEntry> Entries() => [new("Settings", OpenSettings), new(Title, Open)];
+
+    private void OpenSettings()
+    {
+        settings?.Dispose();
+        settings = new(Screen, error => Screen.ReportFailure?.Invoke(Id, error));
+        settings.Open();
+    }
 
     private void RefreshTray()
     {
@@ -113,6 +121,7 @@ public sealed class ManagePluginsPlugin : Plugin
 
     public override void Dispose()
     {
+        settings?.Dispose();
         palette?.Dispose();
         tray?.Dispose();
     }

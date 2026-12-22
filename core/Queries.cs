@@ -3,7 +3,10 @@ namespace WindowsTaskbarFramework.Queries;
 public sealed record QueryMatch(double Confidence, Func<CancellationToken, ValueTask<QueryResult>> Process);
 public sealed record QueryInput(Action<float, float>? RightDrag = null, Action<float>? Scroll = null, string? Hint = null);
 public sealed record QueryResult(string Title, Action<DrawContext> Preview,
-    Func<IPaletteAction, bool>? Action = null, string ActionLabel = "Run", QueryInput? Input = null);
+    Func<IPaletteAction, bool>? Action = null, string ActionLabel = "Run", QueryInput? Input = null)
+{
+    public QueryResult(string text) : this(text, area => area.Text(text, 20, Colors.White, alignment: Alignment.Center)) { }
+}
 
 public sealed class QueryProcessor
 {
@@ -25,6 +28,7 @@ public sealed class QueryProcessor
 public sealed class QuerySession : IDisposable
 {
     private readonly Plugin consumer;
+    private readonly Desktop.CallbackScope scope;
     private readonly Dictionary<string, Contributions<QueryProcessor>> sources;
     private readonly int limit;
     private readonly Signal<IReadOnlyList<QueryPreview>> results = new([]);
@@ -32,18 +36,30 @@ public sealed class QuerySession : IDisposable
     private string? text;
     private int revision;
     private bool disposed;
-    public event Action? Changed;
+    private Action? changed;
+    public event Action? Changed
+    {
+        add { ContributionRegistry.VerifyThread(consumer); ObjectDisposedException.ThrowIf(disposed, this); changed += value; }
+        remove { ContributionRegistry.VerifyThread(consumer); changed -= value; }
+    }
     public IReadOnlyList<QueryPreview> Results => results.Value;
 
     internal QuerySession(Plugin consumer, IEnumerable<string> ids, int limit)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(limit);
+        ContributionRegistry.VerifyThread(consumer);
+        consumer.Stopping.ThrowIfCancellationRequested();
         this.consumer = consumer;
         this.limit = limit;
+        scope = consumer.CaptureScope();
         var registry = consumer.Screen.Contributions;
-        sources = ids.Distinct().ToDictionary(id => id, id => registry.Register<QueryProcessor>(consumer, id));
+        ArgumentNullException.ThrowIfNull(ids);
+        var names = ids.Distinct().ToArray();
+        if (names.Length == 0) throw new ArgumentException("Provide at least one query source.", nameof(ids));
+        foreach (var name in names) ArgumentException.ThrowIfNullOrWhiteSpace(name, nameof(ids));
+        sources = names.ToDictionary(id => id, id => registry.Register<QueryProcessor>(consumer, id));
         registry.Changed += OnProvidersChanged;
-        consumer.Cleanup += Dispose;
+        scope.Cleanup.Add(Dispose);
     }
 
     private void OnProvidersChanged(string id)
@@ -55,7 +71,8 @@ public sealed class QuerySession : IDisposable
         // Wait until registration or teardown is complete before running plugin code.
         consumer.Screen.PostWindowAction(() =>
         {
-            if (disposed || revision != scheduled) return;
+            if (disposed || scope.Closed || revision != scheduled) return;
+            using var restore = scope.Enter();
             Search(previous);
             Notify();
         });
@@ -63,7 +80,9 @@ public sealed class QuerySession : IDisposable
 
     private void Notify()
     {
-        try { Changed?.Invoke(); }
+        if (disposed || scope.Closed) return;
+        using var restore = scope.Enter();
+        try { changed?.Invoke(); }
         catch (Exception e) { consumer.Screen.ReportFailure?.Invoke(consumer.Id, e); }
     }
 
@@ -81,7 +100,7 @@ public sealed class QuerySession : IDisposable
         HashSet<QueryProcessor> seen = [];
         List<(Contribution<QueryProcessor> Source, QueryMatch Match)> candidates = [];
         foreach (var source in sources.Values.SelectMany(s => s.Get()).ToArray())
-            source.TryInvoke(p =>
+            source.InvokeProvider(p =>
             {
                 if (seen.Add(p) && p.Match(query) is { Confidence: > 0 and <= 1 } match)
                     candidates.Add((source, match));
@@ -92,7 +111,7 @@ public sealed class QuerySession : IDisposable
         {
             if (token.IsCancellationRequested) break;
             int position = rank++;
-            source.TryInvoke(processor =>
+            source.InvokeProvider(processor =>
             {
                 var pending = match.Process(token);
                 if (pending.IsCompletedSuccessfully) Publish(pending.Result);
@@ -134,6 +153,7 @@ public sealed class QuerySession : IDisposable
         ContributionRegistry.VerifyThread(consumer);
         revision++;
         text = null;
+        foreach (var preview in Results) preview.Expire();
         results.Value = [];
         var previous = active;
         active = null;
@@ -149,8 +169,8 @@ public sealed class QuerySession : IDisposable
         ContributionRegistry.VerifyThread(consumer);
         disposed = true;
         consumer.Screen.Contributions.Changed -= OnProvidersChanged;
-        consumer.Cleanup -= Dispose;
-        Changed = null;
+        scope.Cleanup.Remove(Dispose);
+        changed = null;
         Reset();
     }
 }
@@ -159,32 +179,34 @@ public sealed class QuerySession : IDisposable
 public sealed class QueryPreview
 {
     private readonly Contribution<QueryProcessor> source;
-    private readonly QueryResult result;
+    private QueryResult? result;
     private readonly CancellationToken token;
     internal int Rank { get; }
     public double Confidence { get; }
-    public string Title => result.Title;
+    public string Title { get; }
     public PluginMetadata Owner => source.Owner;
     internal QueryPreview(Contribution<QueryProcessor> source, QueryResult result, double confidence,
         int rank, CancellationToken token) =>
-        (this.source, this.result, Confidence, Rank, this.token) = (source, result, confidence, rank, token);
+        (this.source, this.result, Title, Confidence, Rank, this.token) = (source, result, result.Title, confidence, rank, token);
 
-    private bool Invoke(Action action) => !token.IsCancellationRequested && source.TryInvoke(_ => action());
+    internal void Expire() => result = null;
+    private bool Invoke(Action<QueryResult> action) => !token.IsCancellationRequested &&
+        result is { } current && source.InvokeProvider(_ => action(current));
 
     public PaletteResult? Render(DrawContext area)
     {
-        if (!Invoke(() => result.Preview(area))) return null;
-        var input = result.Input;
-        return new(Title, result.Action == null ? null : Run, result.ActionLabel, Confidence,
-            input?.RightDrag is not { } drag ? null : (target, dx, dy) =>
-                Invoke(() => { drag(dx, dy); result.Preview(target); }),
-            input?.Scroll is not { } scroll ? null : (target, steps) =>
-                Invoke(() => { scroll(steps); result.Preview(target); }), input?.Hint);
+        if (!Invoke(r => r.Preview(area)) || result is not { } current) return null;
+        var input = current.Input;
+        return new(Title, current.Action == null ? null : Run, current.ActionLabel, Confidence,
+            input?.RightDrag == null ? null : (target, dx, dy) =>
+                Invoke(r => { r.Input!.RightDrag!(dx, dy); r.Preview(target); }),
+            input?.Scroll == null ? null : (target, steps) =>
+                Invoke(r => { r.Input!.Scroll!(steps); r.Preview(target); }), input?.Hint);
     }
 
     public bool Run(IPaletteAction action)
     {
         bool close = false;
-        return Invoke(() => close = result.Action?.Invoke(action) == true) && close;
+        return Invoke(r => close = r.Action?.Invoke(action) == true) && close;
     }
 }

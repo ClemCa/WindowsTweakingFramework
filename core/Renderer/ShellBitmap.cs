@@ -3,7 +3,7 @@ using Vortice.WIC;
 
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class BarRenderer
+internal sealed partial class BarRenderer
 {
     [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IImageFactory

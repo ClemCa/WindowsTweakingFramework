@@ -4,6 +4,52 @@ namespace WindowsTaskbarFramework.Tests;
 
 public class LifetimeTests
 {
+    [Plugin("watcher")]
+    public sealed class Watcher : Plugin
+    {
+        internal static Watcher Instance = null!;
+        internal Contributions<string> Reader = null!;
+        internal int Calls;
+        internal void Subscribe() => DesktopChanged += OnChange;
+        internal IDisposable Publish() => Contribute("attached.type", new object());
+        private void OnChange()
+        {
+            Calls++;
+            Settings.Widget("from-event", Text("Attached"));
+        }
+        public override void Initialize()
+        {
+            Instance = this;
+            Desktop.WhenAvailable("bar", _ =>
+            {
+                Reader = ContributionType<string>("attached.type");
+                Subscribe();
+            });
+        }
+    }
+
+    [Fact]
+    public async Task DesktopEventsAndContributionContractsEndWithAttachment()
+    {
+        await using var host = new ScreenFixture(typeof(Parent), typeof(Watcher));
+        await host.Screen.InvokeAsync(() =>
+        {
+            host.Manager.Load("watcher");
+            host.Manager.Load("parent");
+            var watcher = Watcher.Instance;
+            Assert.Throws<InvalidOperationException>(watcher.Publish);
+            host.Screen.UpdateDesktop(new(host.Screen.Monitor.Id, 0, 0, 800, 600, 1, true), false, [], 1);
+            Assert.Single(host.Screen.Settings.Snapshot());
+            host.Manager.Unload("parent");
+            Assert.Empty(host.Screen.Settings.Snapshot());
+            host.Screen.UpdateDesktop(host.Screen.Display!, false, [], 2);
+            Assert.Equal(1, watcher.Calls);
+            Assert.Throws<ObjectDisposedException>(() => watcher.Reader.Get());
+            using var replacement = watcher.Publish();
+        });
+        Assert.Throws<InvalidOperationException>(Watcher.Instance.Subscribe);
+    }
+
     [Plugin("parent")]
     public sealed class Parent : Plugin
     {

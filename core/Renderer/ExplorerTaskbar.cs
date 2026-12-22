@@ -6,7 +6,7 @@ namespace WindowsTaskbarFramework.Rendering;
 public sealed class ExplorerTaskbar : IAsyncDisposable
 {
     private readonly EventWaitHandle stop;
-    private readonly Process guard;
+    internal static Func<nint, string, Task<Task>>? StartGuard;
     private int disposed;
     private static int originalAutoHide = -1;
     private static int replaced;
@@ -20,18 +20,17 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
         var value => value != 0
     };
 
-    private ExplorerTaskbar(EventWaitHandle stop, Process guard)
+    private ExplorerTaskbar(EventWaitHandle stop, Task guard)
     {
         this.stop = stop;
-        this.guard = guard;
         Volatile.Write(ref replaced, 1);
         Changed?.Invoke();
         Exited = WaitForRestoration(guard);
     }
 
-    private static async Task WaitForRestoration(Process guard)
+    private static async Task WaitForRestoration(Task guard)
     {
-        try { await guard.WaitForExitAsync().ConfigureAwait(false); }
+        try { await guard.ConfigureAwait(false); }
         finally
         {
             if (Interlocked.Exchange(ref replaced, 0) != 0) Changed?.Invoke();
@@ -39,54 +38,66 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
         }
     }
 
-    private static async Task CleanupFailedStart(Process guard, EventWaitHandle stop)
+    private static async Task CleanupFailedStart(Task<Task> starting, EventWaitHandle stop)
     {
-        using (guard)
         using (stop)
-            await WaitForRestoration(guard).ConfigureAwait(false);
+        {
+            try { await starting.Unwrap().ConfigureAwait(false); }
+            catch { /* The caller receives the startup error. */ }
+            finally { Volatile.Write(ref originalAutoHide, -1); }
+        }
+    }
+
+    internal static async Task<Task> LaunchGuardAsync(int pid, nint window, string id)
+    {
+        var guard = Process.Start(new ProcessStartInfo(Path.Combine(AppContext.BaseDirectory, "TaskbarGuard.exe"))
+        {
+            UseShellExecute = false, RedirectStandardOutput = true, CreateNoWindow = true,
+            ArgumentList = { "--guard", pid.ToString(), window.ToString(), id }
+        })!;
+        try
+        {
+            if (await guard.StandardOutput.ReadLineAsync().ConfigureAwait(false) != "ready")
+                throw new InvalidOperationException("Explorer taskbar suppression failed. Check the visible replacement window and recovery hotkey.");
+            return Observe(guard);
+        }
+        catch { guard.Dispose(); throw; }
+
+        static async Task Observe(Process process)
+        {
+            using (process) await process.WaitForExitAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Completes when the guard exits, including emergency restoration.</summary>
     public Task Exited { get; }
 
     /// <summary>Call once after the first successful frame. Never block the window thread waiting for startup.</summary>
-    public static async Task<ExplorerTaskbar> HideAsync(BarWindow replacement, CancellationToken token = default)
+    internal static async Task<ExplorerTaskbar> HideAsync(BarWindow replacement, CancellationToken token = default)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         token.ThrowIfCancellationRequested();
         var id = Guid.NewGuid().ToString("N");
         var stop = new EventWaitHandle(false, EventResetMode.ManualReset, @"Local\WTF.Stop." + id);
-        var guard = new Process
-        {
-            StartInfo = new(Path.Combine(AppContext.BaseDirectory, "TaskbarGuard.exe"))
-            {
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                CreateNoWindow = true,
-                ArgumentList = { "--guard", Environment.ProcessId.ToString(), replacement.Handle.ToString(), id }
-            }
-        };
-        bool acquired = false, started = false;
+        Task<Task>? starting = null;
+        bool acquired = false;
         try
         {
             acquired = Interlocked.CompareExchange(ref originalAutoHide, AppBar.ReadAutoHide() ? 1 : 0, -1) == -1;
             if (!acquired) throw new InvalidOperationException("Explorer suppression is already active.");
-            started = guard.Start();
-            if (await guard.StandardOutput.ReadLineAsync(token).AsTask()
-                .WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false) != "ready")
-                throw new InvalidOperationException("Explorer taskbar suppression failed. Check the visible replacement window and recovery hotkey.");
+            starting = StartGuard?.Invoke(replacement.Handle, id) ?? LaunchGuardAsync(Environment.ProcessId, replacement.Handle, id);
+            var guard = await starting.WaitAsync(TimeSpan.FromSeconds(8), token).ConfigureAwait(false);
             return new(stop, guard);
         }
         catch
         {
             stop.Set();
             // Preserve the startup timeout even if Explorer is unresponsive.
-            if (started) _ = CleanupFailedStart(guard, stop);
+            if (starting != null) _ = CleanupFailedStart(starting, stop);
             else
             {
                 if (acquired) Volatile.Write(ref originalAutoHide, -1);
                 stop.Dispose();
-                guard.Dispose();
             }
             throw;
         }
@@ -99,7 +110,6 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
         try { await Exited.ConfigureAwait(false); }
         finally
         {
-            guard.Dispose();
             stop.Dispose();
         }
     }

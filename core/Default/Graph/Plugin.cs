@@ -3,7 +3,7 @@ using WindowsTaskbarFramework.BuiltIn.Shared;
 namespace WindowsTaskbarFramework.BuiltIn.Graph;
 
 [Plugin("core.graph", Name = "Graph")]
-public sealed class GraphPlugin : Plugin
+internal sealed class GraphPlugin : Plugin
 {
     public override void Initialize()
     {

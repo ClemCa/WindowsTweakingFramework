@@ -1,7 +1,7 @@
 namespace WindowsTaskbarFramework.Hosting;
 
 /// <summary>One shared catalog, with separate instances and desktops on each attached screen.</summary>
-public sealed class PluginRuntime(Action<string, Exception> report)
+internal sealed class PluginRuntime(Action<string, Exception> report)
 {
     private readonly Dictionary<ScreenThread, PluginManager> screens = [];
     private readonly Dictionary<string, PluginRegistration> catalog = Engine.BuiltInPlugins.ToDictionary(p => p.Id);

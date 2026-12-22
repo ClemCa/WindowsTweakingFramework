@@ -1,5 +1,11 @@
 # Running the shared host
 
+This guide documents the supported plugin surface: `Plugin`, `Desktop` handles,
+UI builders, and the extension APIs below. Names such as `WindowsHost`,
+`ScreenThread`, `BarWindow`, `Engine`, and the renderer's `Widget` are host
+implementation details, not plugin entry points. Use `region.Widget` or
+`region.Icon` to register UI, and `Desktop`/`Monitor` services from `Initialize()`.
+
 Publish with `dotnet publish TaskbarHost -c Release`. Keep the publish folder together. The default build uses the .NET 10 runtime; `-r win-x64 --self-contained true` bundles it. Run as the signed-in desktop user, without elevation.
 
 | Command | Effect |
@@ -12,11 +18,11 @@ Publish with `dotnet publish TaskbarHost -c Release`. Keep the publish folder to
 | `TaskbarHost.exe enable core.taskbar` | Enable the built-in secondary bar. |
 | `TaskbarHost.exe stop` | Request shutdown. Enabled plugins stay in the startup list. |
 
-The launcher exits after the host replies. The first launch starts a supervisor (`--watch`) and a dedicated host (`--serve`); competing launches use a current-user named pipe scoped to the Windows session. Only one server owns the endpoint. Disabling the last external plugin leaves the host running. Restore happens when the host launches; there is no Windows login startup entry.
+The launcher exits after the host replies. The first launch starts a supervisor (`--watch`) and a shared low-integrity process (`--runtime`); the supervisor restarts a failed runtime. Competing launches use a current-user named pipe scoped to the Windows session. Only one server owns the endpoint. Disabling the last external plugin leaves the runtime running. Restore happens when the host launches; there is no Windows login startup entry.
 
 The secondary taskbar starts disabled unless explicitly enabled. To turn it on or manage other plugins, open the **Windows Taskbar Framework** notification-area icon and choose **Manage Plugins**. When the bar is enabled, the same command is available by right-clicking its Start or Actions button.
 
-Files under `%LOCALAPPDATA%\WindowsTaskbarFramework` include `settings-core.plugins.json` (registered DLLs and enablement choices) and `host.log` (errors). A failed restore is logged and skipped; the path remains available for a later retry. The launcher returns exit code 1 on error.
+The runtime stores `settings-core.plugins.json` (registrations and enablement) and `host.log` in `LocalAppDataLow\WindowsTaskbarFramework`. It reads legacy settings from `%LOCALAPPDATA%\WindowsTaskbarFramework` if the corresponding file is missing. Supervisor and launcher errors go to `host.log` in that legacy directory. A failed restore is logged and skipped; the path remains available for a later retry. The launcher returns exit code 1 on error.
 
 ## One project for both launcher and module
 
@@ -163,7 +169,7 @@ Two independently enabled built-ins share the same expression syntax:
 - Actions and Show Desktop appear only on the monitor under the pointer. The Actions button opens the palette on that monitor. It searches actions, pinned links, open windows and installed shortcuts. Select **Open Start menu** to open Start with its extensions, falling back to native Start when empty. No shortcut is registered.
 - The palette promotes the last three distinct selections across monitors for this host session. Recent Start pins fill any remaining slots. Typing ranks all results by fuzzy match.
 - Alongside Explorer, the 40 DIP bar shows the five most frequently launched Start pins, breaking ties by recency then pin order. `ShellLinks.StartUsageAsync()` uses Windows PowerShell's `Export-StartLayout` and `Get-StartApps`, caches the layout in memory and checks matching UserAssist counts and timestamps locally. Windows may omit launches or disable tracking. Framework launches count during this session. The bar falls back to All apps when export is unavailable. `ShellLinks.WaitForChangeAsync` watches for updates; use these APIs off the screen thread.
-- Replacement is opt-in. After a successful frame, a plugin can call `await bar.ReplaceExplorerAsync(token)` once on a screen thread. Retain the returned guard and dispose it asynchronously to restore Explorer. `TaskbarReplaced` and `DesktopChanged` reflect the guard across screens, including emergency restoration. Normal Explorer auto-hide doesn't switch modes.
+- A trusted plugin can call `await bar.ReplaceExplorerAsync(Stopping)` on a visible `IBar` after an explicit user opt-in. Start one session across all monitors. Dispose the returned session to restore Explorer. The framework also releases it on bar removal or plugin unload. **Ctrl+Alt+Shift+F10** requests emergency restoration. See [guard behavior](BarWindows.md).
 - The 48 DIP replacement groups windows by executable on each screen, uses desktop shortcuts from the Windows taskbar pins folder, and shows a picker for multiple windows via `IItem.ShowMenu`. The network and volume glyphs open Quick Settings; the clock opens notifications. `ShellActions` sends Windows shortcuts, so keyboard remapping applies. Native notification icons, live device status, jump lists, thumbnails, packaged taskbar pins and Explorer's pin order are not mirrored.
 - Bars stack by edge. `MonitorId` filters a screen-local instance; use `VisibleWhen` for changing monitor roles. Regions and items sort by `Order`, then creation time. `Auto` regions sum pixel requests, using the bar thickness for each icon or unresolved item. Unspecified widget dimensions fill available space. Size changes queue another layout pass. Read `Chain` after allocation.
 - Registrations belong to the plugin that created them through its desktop handles, even inside another plugin's bar. Unload cancels work, detaches desktop notifications, removes menu sections and contributions, then calls `Dispose`. Removing a parent removes its subtree, including contributions from other plugins. Re-enable dependent plugins after recreating a parent.

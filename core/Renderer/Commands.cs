@@ -4,7 +4,7 @@ using Vortice.DirectWrite;
 
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class BarRenderer
+internal sealed partial class BarRenderer
 {
     private readonly FrameCache<(string Text, float Size, Typeface Face), IDWriteTextLayout> layouts = new();
     private readonly FrameCache<(Gradient, PixelRect), ID2D1Brush> gradients = new();

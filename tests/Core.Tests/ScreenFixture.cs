@@ -8,9 +8,10 @@ internal sealed class ScreenFixture : IAsyncDisposable
     internal readonly PluginManager Manager;
     internal readonly List<(string Id, Exception Error)> Errors = [];
 
-    internal ScreenFixture(params Type[] plugins)
+    internal ScreenFixture(params Type[] plugins) : this(Guid.NewGuid().ToString(), plugins) { }
+
+    internal ScreenFixture(string id, params Type[] plugins)
     {
-        var id = Guid.NewGuid().ToString();
         Engine.Instance.SetScreen(id, 800, 600);
         Screen = Engine.Instance.StartScreenThread(id);
         Screen.ReportFailure = (id, error) => Errors.Add((id, error));

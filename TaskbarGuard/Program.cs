@@ -19,13 +19,13 @@ using var stop = EventWaitHandle.OpenExisting(@"Local\WTF.Stop." + token);
 using var single = new Mutex(true, @"Local\WindowsTaskbarFramework.Guard", out bool first);
 if (!first || !RegisterHotKey(0, 1, 0x4007, 0x79)) return 3; // Ctrl+Alt+Shift+F10
 
-var hidden = new HashSet<(nint Window, uint Pid)>();
-bool changed = false;
+var restoration = new Restoration();
 bool failed = false;
+long? hiddenSince = null;
 void Suppress(nint hwnd)
 {
     if (!IsWindowVisible(hwnd) || !IsBar(hwnd, out var pid)) return;
-    hidden.Add((hwnd, pid));
+    restoration.Remember(hwnd, pid);
     ShowWindowAsync(hwnd, 0);
 }
 
@@ -33,12 +33,7 @@ void Apply()
 {
     var primary = FindWindowExW(0, 0, "Shell_TrayWnd", null);
     if (!IsBar(primary, out _)) return;
-    uint state = State();
-    if ((state & 1) == 0)
-    {
-        changed = true;
-        SetState(primary, state | 1);
-    }
+    if (restoration.EnableAutoHide(State()) is uint state) SetState(primary, state);
     foreach (var bar in Bars()) Suppress(bar);
 }
 
@@ -48,7 +43,11 @@ void OnEvent(nint hook, uint kind, nint hwnd, int obj, int child, uint thread, u
     try
     {
         if (hwnd == window && kind is 0x8001 or 0x8003) stop.Set();
-        if (kind == 0x8002 && IsBar(hwnd, out _)) Apply();
+        if (kind == 0x8002 && IsBar(hwnd, out _))
+        {
+            hiddenSince = null;
+            Apply();
+        }
     }
     catch { failed = true; stop.Set(); }
 }
@@ -66,11 +65,17 @@ try
     long deadline = Environment.TickCount64 + 3000;
     while (!failed)
     {
-        if (!ready && IsBar(FindWindowExW(0, 0, "Shell_TrayWnd", null), out _) && !Bars().Any(IsWindowVisible))
+        if (!ready)
         {
-            Console.WriteLine("ready");
-            Console.Out.Flush();
-            ready = true;
+            // Explorer may show a secondary bar again during the initial layout change.
+            if (!IsBar(FindWindowExW(0, 0, "Shell_TrayWnd", null), out _) || Bars().Any(IsWindowVisible))
+                hiddenSince = null;
+            else if (Environment.TickCount64 - (hiddenSince ??= Environment.TickCount64) >= 100)
+            {
+                Console.WriteLine("ready");
+                Console.Out.Flush();
+                ready = true;
+            }
         }
         if (!ready && Environment.TickCount64 >= deadline) return 7;
         uint result = MsgWaitForMultipleObjectsEx(2, handles, ready ? uint.MaxValue : 30, 0x04FF, 4);
@@ -89,7 +94,6 @@ finally
     UnhookWinEvent(events);
     GC.KeepAlive(callback);
     var primary = FindWindowExW(0, 0, "Shell_TrayWnd", null);
-    if (changed && IsBar(primary, out _)) SetState(primary, State() & ~1u);
-    foreach (var (hwnd, process) in hidden)
-        if (IsBar(hwnd, out var current) && current == process) ShowWindowAsync(hwnd, 4);
+    restoration.Restore(State, state => { if (IsBar(primary, out _)) SetState(primary, state); },
+        hwnd => IsBar(hwnd, out var current) ? current : null, hwnd => ShowWindowAsync(hwnd, 4));
 }

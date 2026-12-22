@@ -2,35 +2,60 @@ using System.Text.Json;
 
 namespace WindowsTaskbarFramework;
 
-/// <summary>One JSON document per plugin, shared across its screens. A missing file uses the supplied default.</summary>
-public static class LocalSettings
+internal static class LocalSettings
 {
-    private static string PathFor(string id)
+    internal static readonly LocalSettingsStore Store = LocalSettingsStore.ForCurrentProcess();
+
+    internal static string DirectoryPath => Store.DirectoryPath;
+}
+
+internal sealed class LocalSettingsStore(string directoryPath, string? legacyDirectoryPath = null)
+{
+    internal string DirectoryPath { get; } = directoryPath;
+
+    internal static LocalSettingsStore ForCurrentProcess()
+    {
+        string normal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "WindowsTaskbarFramework");
+        return LowIntegrityStorage.IsLowIntegrity()
+            ? new(Path.Combine(LowIntegrityStorage.LocalAppDataLow(), "WindowsTaskbarFramework"), normal)
+            : new(normal);
+    }
+
+    private static string PathFor(string directory, string id)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         if (id.Length > 160 || id.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('.' or '-' or '_')))
             throw new ArgumentException("Expected a plugin ID containing letters, digits, dots, hyphens or underscores.", nameof(id));
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "WindowsTaskbarFramework", $"settings-{id}.json");
+        return Path.Combine(directory, $"settings-{id}.json");
     }
 
-    public static async Task<T> ReadAsync<T>(string id, T fallback, CancellationToken token = default)
+    internal async Task<T> ReadAsync<T>(string id, T fallback, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
+        string path = PathFor(DirectoryPath, id);
         try
         {
-            await using var file = new FileStream(PathFor(id), FileMode.Open, FileAccess.Read,
-                FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous);
-            return await JsonSerializer.DeserializeAsync<T>(file, cancellationToken: token).ConfigureAwait(false) ?? fallback;
+            return await ReadFileAsync(path, fallback, token).ConfigureAwait(false);
         }
-        catch (FileNotFoundException) { return fallback; }
-        catch (DirectoryNotFoundException) { return fallback; }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
+        if (legacyDirectoryPath == null) return fallback;
+        try { return await ReadFileAsync(PathFor(legacyDirectoryPath, id), fallback, token).ConfigureAwait(false); }
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException)
+        { return fallback; }
     }
 
-    public static async Task WriteAsync<T>(string id, T value, CancellationToken token = default)
+    private static async Task<T> ReadFileAsync<T>(string path, T fallback, CancellationToken token)
+    {
+        await using var file = new FileStream(path, FileMode.Open, FileAccess.Read,
+            FileShare.Read | FileShare.Delete, 4096, FileOptions.Asynchronous);
+        return await JsonSerializer.DeserializeAsync<T>(file, cancellationToken: token).ConfigureAwait(false) ?? fallback;
+    }
+
+    internal async Task WriteAsync<T>(string id, T value, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        var path = PathFor(id);
+        var path = PathFor(DirectoryPath, id);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         var temp = $"{path}.{Guid.NewGuid():N}.tmp";
         try

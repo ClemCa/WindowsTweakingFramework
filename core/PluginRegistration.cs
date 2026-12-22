@@ -3,7 +3,7 @@ using System.Reflection;
 namespace WindowsTaskbarFramework.Hosting;
 
 /// <summary>Validated once per plugin type, shared by all screen instances.</summary>
-public sealed class PluginRegistration
+internal sealed class PluginRegistration
 {
     private readonly Type type;
 

@@ -73,7 +73,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     {
         try
         {
-            var state = await LocalSettings.ReadAsync(Settings, startup);
+            var state = await LocalSettings.Store.ReadAsync(Settings, startup);
             if (state.Plugins == null || state.Disabled == null ||
                 state.Plugins.Any(e => e == null || string.IsNullOrWhiteSpace(e.Id) || string.IsNullOrWhiteSpace(e.Path)))
                 throw new JsonException("Invalid startup catalog.");
@@ -150,7 +150,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         modules.TryGetValue(path, out var old);
         if (old != null && expected != null && old.Registration.Id != expected)
             throw new InvalidOperationException($"Expected {expected}, found {old.Registration.Id}.");
-        if (old != null && !debug && !old.Registration.Debug)
+        if (old != null && expected != null && !debug && !old.Registration.Debug && old.Context.IsCurrent)
         {
             old.Expiry?.Dispose();
             old.Expiry = null;
@@ -312,18 +312,23 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 
     private async Task SaveAsync(Startup next)
     {
-        await LocalSettings.WriteAsync(Settings, next);
+        await LocalSettings.Store.WriteAsync(Settings, next);
         startup = next;
     }
 
     // Plugins get independent dependency graphs, sharing the host's public contracts.
-    private sealed class PluginAssembly(string path, bool debug) : AssemblyLoadContext(isCollectible: true)
+    internal sealed class PluginAssembly(string path, bool debug) : AssemblyLoadContext(isCollectible: true)
     {
         private readonly AssemblyDependencyResolver resolver = new(path);
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (long Size, DateTime Modified)> files =
+            new(StringComparer.OrdinalIgnoreCase);
+        internal bool IsCurrent => files.All(pair => new FileInfo(pair.Key) is { Exists: true } file &&
+            pair.Value == (file.Length, file.LastWriteTimeUtc));
         internal Assembly ReadAssembly(string file)
         {
-            if (!debug) return LoadFromAssemblyPath(file);
             using var dll = File.OpenRead(file);
+            files[file] = (dll.Length, File.GetLastWriteTimeUtc(file));
+            if (!debug) return LoadFromStream(dll);
             var symbols = Path.ChangeExtension(file, ".pdb");
             using var pdb = File.Exists(symbols) ? File.OpenRead(symbols) : null;
             return LoadFromStream(dll, pdb);

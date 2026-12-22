@@ -1,6 +1,6 @@
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class Widget
+internal sealed partial class Widget
 {
     private State? BuildBox(State s, PixelSize available)
     {

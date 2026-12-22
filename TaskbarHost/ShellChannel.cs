@@ -1,0 +1,123 @@
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
+using WindowsTaskbarFramework;
+using WindowsTaskbarFramework.Rendering;
+using MonitorInfo = WindowsTaskbarFramework.Rendering.NativeWindow.MonitorInfo;
+
+internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
+{
+    private static string Name(string channel) => $"WindowsTaskbarFramework.shell.{channel}";
+
+    [DllImport("kernel32")]
+    private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
+    [DllImport("user32")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
+    [DllImport("user32")]
+    private static extern bool PostMessageW(nint window, uint message, nuint w, nint l);
+
+    internal static async Task<ShellChannel> AcceptAsync(string channel)
+    {
+        var server = new NamedPipeServerStream(Name(channel), PipeDirection.InOut, 1, PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly | PipeOptions.FirstPipeInstance);
+        try
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await server.WaitForConnectionAsync(timeout.Token);
+            return new(server);
+        }
+        catch { server.Dispose(); throw; }
+    }
+
+    internal MonitorInfo Request(nint window, Edge edge, int pixels)
+    {
+        lock (pipe)
+        {
+            Span<byte> request = stackalloc byte[16];
+            BitConverter.TryWriteBytes(request, (long)window);
+            BitConverter.TryWriteBytes(request[8..], (int)edge);
+            BitConverter.TryWriteBytes(request[12..], pixels);
+            pipe.Write(request);
+            MonitorInfo info = default;
+            pipe.ReadExactly(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref info, 1)));
+            if (info.Size == -1) throw new IOException("Appbar request failed. See supervisor log.");
+            return info;
+        }
+    }
+
+    internal static async Task ServeAsync(string channel, int pid, CancellationToken token)
+    {
+        using var client = new NamedPipeClientStream(".", Name(channel), PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Anonymous);
+        await client.ConnectAsync(10000, token);
+        if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out uint owner) || owner != pid)
+            throw new UnauthorizedAccessException("Unexpected shell channel owner.");
+        await Task.Factory.StartNew(() => Pump(client, pid, token), token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    private static void Pump(Stream stream, int pid, CancellationToken token)
+    {
+        NativeWindow.EnablePerMonitorDpi();
+        using var wake = new AutoResetEvent(false);
+        Dictionary<nint, (Edge Edge, AppBar Bar)> bars = [];
+        byte[] request = new byte[16];
+        try
+        {
+            while (true)
+            {
+                var read = stream.ReadExactlyAsync(request, token).AsTask();
+                _ = read.ContinueWith(_ => wake.Set(), CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+                while (!read.IsCompleted)
+                {
+                    NativeWindow.Wait(wake);
+                    NativeWindow.Pump();
+                }
+                read.GetAwaiter().GetResult();
+                NativeWindow.Pump();
+                MonitorInfo result;
+                try
+                {
+                    result = Apply(checked((nint)BitConverter.ToInt64(request)), (Edge)BitConverter.ToInt32(request, 8),
+                        BitConverter.ToInt32(request, 12));
+                }
+                catch (Exception e)
+                {
+                    Program.Log("appbar", e.Message);
+                    result = new() { Size = -1 };
+                }
+                stream.WriteAsync(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref result, 1)).ToArray(), token)
+                    .AsTask().GetAwaiter().GetResult();
+            }
+        }
+        finally { foreach (var item in bars.Values) item.Bar.Dispose(); }
+
+        MonitorInfo Apply(nint window, Edge edge, int pixels)
+        {
+            if (pixels == -1 && window == 0) return new() { Flags = AppBar.ReadAutoHide() ? 1 : 0 };
+            if (!Enum.IsDefined(edge) || pixels < 0 || !Owned()) throw new InvalidDataException("Invalid appbar request.");
+            if (pixels == 0)
+            {
+                if (bars.Remove(window, out var item)) item.Bar.Dispose();
+                return default;
+            }
+            var monitor = NativeWindow.Monitor(window).Info;
+            if (pixels > (edge is Edge.Left or Edge.Right ? monitor.Right - monitor.Left : monitor.Bottom - monitor.Top))
+                throw new InvalidDataException("Appbar exceeds monitor.");
+            if (!bars.TryGetValue(window, out var entry))
+            {
+                entry = (edge, new AppBar(edge, monitor, () =>
+                {
+                    if (Owned()) PostMessageW(window, AppBar.Callback, 1, 0);
+                }));
+                bars.Add(window, entry);
+            }
+            if (entry.Edge != edge) throw new InvalidDataException("Appbar edge changed.");
+            return entry.Bar.Arrange(monitor, pixels);
+            bool Owned() => GetWindowThreadProcessId(window, out uint owner) != 0 && owner == pid;
+        }
+    }
+
+    public void Dispose() => pipe.Dispose();
+}

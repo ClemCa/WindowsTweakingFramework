@@ -15,7 +15,7 @@ namespace WindowsTaskbarFramework.Rendering;
 /// Pass a WS_EX_NOREDIRECTIONBITMAP window, or zero for an offscreen surface.
 /// Recreate when the physical size, DPI or graphics device changes.
 /// </summary>
-public sealed partial class BarRenderer : IDisposable
+internal sealed partial class BarRenderer : IDisposable
 {
     private readonly Thread owner = Thread.CurrentThread;
     private readonly Stack<IDisposable> resources = new();

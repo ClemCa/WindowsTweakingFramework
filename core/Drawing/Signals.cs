@@ -3,17 +3,25 @@ namespace WindowsTaskbarFramework;
 public sealed class Signal<T>(T initial)
 {
     private T value = initial;
+    private readonly int thread = Environment.CurrentManagedThreadId;
+    private void Verify()
+    {
+        if (Environment.CurrentManagedThreadId != thread)
+            throw new InvalidOperationException("Use the thread that created the signal.");
+    }
     private readonly Dependency dependency = new();
 
     public T Value
     {
         get
         {
+            Verify();
             Dependency.Read(dependency);
             return value;
         }
         set
         {
+            Verify();
             if (EqualityComparer<T>.Default.Equals(this.value, value)) return;
             this.value = value;
             dependency.Notify();

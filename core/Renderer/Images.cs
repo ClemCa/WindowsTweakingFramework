@@ -5,7 +5,7 @@ using Vortice.WIC;
 
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class BarRenderer
+internal sealed partial class BarRenderer
 {
     private readonly FrameCache<DrawCommand, ID2D1Bitmap1> images = new();
     private IWICImagingFactory? imaging;

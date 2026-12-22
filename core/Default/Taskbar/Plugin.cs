@@ -16,7 +16,7 @@ public static class Taskbar
 }
 
 [Plugin(Taskbar.Id, Name = "Taskbar")]
-public sealed class TaskbarPlugin : Plugin
+internal sealed class TaskbarPlugin : Plugin
 {
     private static readonly Typeface Symbols = new("Segoe Fluent Icons");
     private static readonly Typeface Semibold = new(Weight: 600);
@@ -32,6 +32,7 @@ public sealed class TaskbarPlugin : Plugin
         var apps = bar.Region(Taskbar.Applications, Fill);
         var tray = bar.Region(Taskbar.Tray, Auto);
         var replacement = Signal(TaskbarReplaced);
+        var compact = Signal(false);
         var pins = Signal<IReadOnlyList<ShellLink>>([]);
         IReadOnlyList<ShellLink> recent = [];
         var windows = Signal<IReadOnlyList<ApplicationWindow>>([]);
@@ -39,6 +40,17 @@ public sealed class TaskbarPlugin : Plugin
         var clock = Signal(DateTime.Now);
         var status = Signal("");
         var changes = new SemaphoreSlim(0, 1);
+        Style();
+        Refresh();
+        DesktopChanged += OnDesktopChanged;
+        RegisterActions();
+        RegisterSettings();
+        CreateLauncher();
+        CreateApplications();
+        CreateTray();
+        _ = WatchPins();
+        _ = UpdateClock();
+
         void Refresh()
         {
             bool full = TaskbarReplaced;
@@ -56,56 +68,111 @@ public sealed class TaskbarPlugin : Plugin
         }
         void Style()
         {
-            bar.Thickness = replacement.Value ? 48 : 40;
+            bar.Thickness = compact.Value ? 36 : replacement.Value ? 48 : 40;
             bar.Background = replacement.Value ? new(31, 32, 36, 251) : new(17, 24, 37, 251);
         }
-        Style();
-        Refresh();
-        DesktopChanged += () =>
+        void OnDesktopChanged()
         {
             bool previous = replacement.Value;
             Refresh();
             if (previous != replacement.Value) Style();
-        };
+        }
 
-        var processors = Queries(Taskbar.Queries);
-        StandaloneMenu("actions", host =>
+        void RegisterSettings()
         {
-            var input = replacement.Value ? new Color(40, 42, 48) : new Color(24, 34, 51);
-            var theme = new PaletteTheme(bar.Background with { A = 255 }, input, Accent, Muted, Highlight(1));
-            QuickActions.Open(host, Applications, pins.Value, recent, theme, processors);
-        }, int.MaxValue);
-        var launcher = start.Widget("launcher", widget =>
+            string key = $"compact/{Monitor.Id}";
+            var feedback = Signal("This display");
+            Task writes = Task.CompletedTask;
+            bool edited = false;
+            SettingsPage(Taskbar.Id, "Taskbar").Widget("height", Row(
+                Column(Text("Taskbar height"), Text(() => feedback.Value).FontSize(12).Color(Muted))
+                    .Gap(3).Width(Fill),
+                Button(Text(() => compact.Value ? "Compact" : "Standard"), Toggle)
+                    .ContentAlign(Alignment.Center).Width(120).Height(36))
+                .ContentAlign(Alignment.Left).Size(Fill));
+            _ = Restore();
+
+            void Toggle()
+            {
+                edited = true;
+                compact.Value = !compact.Value;
+                Style();
+                writes = Save(writes, compact.Value);
+            }
+
+            async Task Restore()
+            {
+                try
+                {
+                    bool saved = await Config.ReadAsync(key, false);
+                    if (edited || Stopping.IsCancellationRequested || !saved) return;
+                    compact.Value = true;
+                    Style();
+                }
+                catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    if (!edited && !Stopping.IsCancellationRequested) feedback.Value = "Couldn’t load preference";
+                }
+            }
+
+            async Task Save(Task previous, bool value)
+            {
+                try
+                {
+                    await previous;
+                    await Config.WriteAsync(key, value);
+                    if (!Stopping.IsCancellationRequested) feedback.Value = "This display";
+                }
+                catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    if (!Stopping.IsCancellationRequested) feedback.Value = "Couldn’t save preference";
+                }
+            }
+        }
+
+        void RegisterActions()
+        {
+            var processors = Queries(Taskbar.Queries);
+            StandaloneMenu("actions", host =>
+            {
+                var input = replacement.Value ? new Color(40, 42, 48) : new Color(24, 34, 51);
+                var theme = new PaletteTheme(bar.Background with { A = 255 }, input, Accent, Muted, Highlight(1));
+                QuickActions.Open(host, Applications, pins.Value, recent, theme, processors);
+            }, int.MaxValue);
+        }
+        void CreateLauncher() => start.Widget("launcher", widget =>
         {
             widget.Width(() => replacement.Value ? 184 : 120);
             var motion = new Motion(whileHover: 1, whilePressed: .5f, durationMs: 110);
             var actions = Button(Row(Glyph("\uE945", 16).Color(Accent), Text("Actions").Font(Semibold).FontSize(13))
                     .Gap(8).ContentAlign(Alignment.Center),
                 () => widget.ShowMenu("actions"), animation: motion)
-                .ContextMenu(() => widget.ShowMenu(Taskbar.StartContext))
+                 .Label("Actions").ContextMenu(() => widget.ShowMenu(Taskbar.StartContext))
                 .Width(98).Height(30).ContentAlign(Alignment.Center)
                 .Gradient(() => Highlight(motion.Value));
             return Component(() => replacement.Value
                 ? Row(actions, Text(() => status.Value).Width(Fill).Color(Muted).FontSize(11))
                     .Gap(8).Padding(8).Size(Fill).ContentAlign(Alignment.Left)
                 : actions.Align(Alignment.Center)).Size(Fill);
-        });
-        launcher.VisibleWhen = monitor => monitor.IsPerceived;
-        apps.Widget("windows", widget => Component(layout => replacement.Value
+        }).VisibleWhen = monitor => monitor.IsPerceived;
+        void CreateApplications() => apps.Widget("windows", widget => Component(layout => replacement.Value
             ? Tasks(layout.Width, pins.Value, windows.Value, focused, status, widget)
             : Frequent(layout.Width, pins.Value, status)).Size(Fill));
-        var trayControls = tray.Widget("clock", widget =>
+        void CreateTray()
         {
-            widget.Width(() => replacement.Value ? 184 : 120);
-            return Component(() => replacement.Value
-                ? SystemTray(clock, Monitor)
-                : Tile(Glyph("\uE7F4", 17), ShellActions.ShowDesktop).Width(44).Align(Alignment.Center)).Size(Fill);
-        });
-        trayControls.Order = int.MaxValue;
-        trayControls.VisibleWhen = monitor => replacement.Value || monitor.IsPerceived;
+            var trayControls = tray.Widget("clock", widget =>
+            {
+                widget.Width(() => replacement.Value ? 184 : 120);
+                return Component(() => replacement.Value
+                    ? SystemTray(clock, Monitor)
+                    : Tile(Glyph("\uE7F4", 17), ShellActions.ShowDesktop, label: "Show desktop").Width(44).Align(Alignment.Center)).Size(Fill);
+            });
+            trayControls.Order = int.MaxValue;
+            trayControls.VisibleWhen = monitor => replacement.Value || monitor.IsPerceived;
+        }
 
-        _ = WatchPins();
-        _ = UpdateClock();
         async Task WatchPins()
         {
             var token = Stopping;
@@ -147,8 +214,8 @@ public sealed class TaskbarPlugin : Plugin
                 {
                     var now = DateTime.Now;
                     await Task.Delay(TimeSpan.FromTicks(TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute),
-                        Stopping).ConfigureAwait(false);
-                    await PostAsync(() => clock.Value = DateTime.Now).ConfigureAwait(false);
+                        Stopping);
+                    clock.Value = DateTime.Now;
                 }
             }
             catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
@@ -160,7 +227,7 @@ public sealed class TaskbarPlugin : Plugin
     {
         if (pins.Count == 0)
             return Tile(Row(Glyph("\uE71D"), Text("All apps")).Gap(8).ContentAlign(Alignment.Center),
-                () => new ShellLink("All apps", "shell:AppsFolder").Launch()).Width(112).Align(Alignment.Center);
+                () => new ShellLink("All apps", "shell:AppsFolder").Launch(), label: "All apps").Width(112).Align(Alignment.Center);
         bool compact = width < 680;
         var links = pins.Select(pin =>
         {
@@ -213,12 +280,12 @@ public sealed class TaskbarPlugin : Plugin
 
     private static UiNode SystemTray(Signal<DateTime> clock, MonitorContext monitor) =>
         Row(Tile(Row(Glyph("\uE701", 15), Glyph("\uE767", 15)).Gap(7).ContentAlign(Alignment.Center),
-                ShellActions.QuickSettings).Width(58),
+                ShellActions.QuickSettings, label: "Quick settings").Width(58),
             Tile(Column(Text(() => clock.Value.ToShortTimeString()).FontSize(12),
                     Text(() => clock.Value.ToShortDateString()).FontSize(12)).ContentAlign(Alignment.Right),
                 ShellActions.Notifications).Width(98),
             Show(() => monitor.IsPerceived, () =>
-                Tile(Canvas(c => c.Fill(Muted)).Width(1).Height(20), ShellActions.ShowDesktop).Width(10)))
+                Tile(Canvas(c => c.Fill(Muted)).Width(1).Height(20), ShellActions.ShowDesktop, label: "Show desktop").Width(10)))
             .Gap(3).Size(Fill).ContentAlign(Alignment.Center);
 
     private static UiNode Glyph(string code, float size = 19) => Text(code).Font(Symbols).FontSize(size);
@@ -234,10 +301,11 @@ public sealed class TaskbarPlugin : Plugin
         string? label = null, Signal<string>? status = null)
     {
         var motion = new Motion(whileHover: 1, whilePressed: .42f, durationMs: 95);
-        return Button(child, click, animation: motion, onHover: over =>
+        var tile = Button(child, click, animation: motion, onHover: over =>
             {
                 if (status != null) status.Value = over ? label ?? "" : "";
             }).Height(Percent(84)).ContentAlign(Alignment.Center)
             .Color(() => new Color(195, 220, 255, (byte)((active?.Invoke() == true ? 32 : 4) + motion.Value * 36)));
+        return string.IsNullOrWhiteSpace(label) ? tile : tile.Label(label);
     }
 }

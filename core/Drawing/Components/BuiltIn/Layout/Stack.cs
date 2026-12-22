@@ -1,6 +1,6 @@
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class Widget
+internal sealed partial class Widget
 {
     // Rows and columns share the same layout pass. Single-child wrappers use a row.
     private PixelSize MeasureStack(State s, UiNode[] children, PixelSize inner)

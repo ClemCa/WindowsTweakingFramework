@@ -13,14 +13,23 @@ public sealed class WidgetLayout : Layout
     private readonly Signal<Func<Length>?> height = new(null);
 
     internal WidgetLayout() { }
+    private readonly Action<bool, Func<Length>?>? write;
+    internal WidgetLayout(WidgetLayout source, Action<bool, Func<Length>?> write) : base(source) =>
+        (width, height, this.write) = (source.width, source.height, write);
+
+    internal void Set(bool horizontal, Func<Length>? request)
+    {
+        if (write != null) write(horizontal, request);
+        else (horizontal ? width : height).Value = request;
+    }
 
     public Length? RequestedWidth => width.Value?.Invoke();
     public Length? RequestedHeight => height.Value?.Invoke();
 
     public void RequestWidth(Length value) => RequestWidth(() => value);
     public void RequestHeight(Length value) => RequestHeight(() => value);
-    public void RequestWidth(Func<Length> get) => width.Value = get;
-    public void RequestHeight(Func<Length> get) => height.Value = get;
+    public void RequestWidth(Func<Length> get) => Set(true, get);
+    public void RequestHeight(Func<Length> get) => Set(false, get);
 
     public void RequestSize(Length width, Length height)
     {
@@ -30,8 +39,8 @@ public sealed class WidgetLayout : Layout
 
     public void ClearRequests()
     {
-        width.Value = null;
-        height.Value = null;
+        Set(true, null);
+        Set(false, null);
     }
 
     internal (Length? Width, Length? Height) ReadRequests() => (RequestedWidth, RequestedHeight);

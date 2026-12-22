@@ -5,13 +5,14 @@ namespace WindowsTaskbarFramework.Rendering;
 // A stable shell identity for an edge, independent of which bar is currently outermost.
 internal sealed class AppBar : IDisposable
 {
-    private const uint Callback = 0x8001;
+    internal const uint Callback = 0x8001;
+    internal static Func<nint, Edge, int, NativeWindow.MonitorInfo>? Broker;
+    private readonly Edge edge;
     internal static readonly uint TaskbarCreated = RegisterWindowMessageW("TaskbarCreated");
     private readonly NativeWindow.Procedure procedure;
     private readonly Action changed;
     private Data data;
-    private bool registered;
-    private Bounds? accepted;
+    private readonly AppBarRegistration<Bounds> registration = new();
 
     [StructLayout(LayoutKind.Sequential)]
     private record struct Bounds(int Left, int Top, int Right, int Bottom);
@@ -28,6 +29,7 @@ internal sealed class AppBar : IDisposable
 
     internal static bool ReadAutoHide()
     {
+        if (Broker != null) return Broker(0, default, -1).Flags != 0;
         var state = new Data { Size = (uint)Marshal.SizeOf<Data>() };
         return (SHAppBarMessage(4, ref state) & 1) != 0; // ABM_GETSTATE, ABS_AUTOHIDE
     }
@@ -35,6 +37,7 @@ internal sealed class AppBar : IDisposable
     internal AppBar(Edge edge, NativeWindow.MonitorInfo monitor, Action changed)
     {
         this.changed = changed;
+        this.edge = edge;
         procedure = OnMessage;
         data.Size = (uint)Marshal.SizeOf<Data>();
         data.Message = Callback;
@@ -44,25 +47,25 @@ internal sealed class AppBar : IDisposable
 
     internal NativeWindow.MonitorInfo Arrange(NativeWindow.MonitorInfo monitor, int pixels)
     {
-        if (!registered)
+        if (Broker != null)
         {
-            if (SHAppBarMessage(0, ref data) == 0) // ABM_NEW
-                throw new InvalidOperationException("Explorer rejected the appbar registration.");
-            registered = true;
+            NativeWindow.Place(data.Window, monitor.Left, monitor.Top, 1, 1);
+            return Broker(data.Window, edge, pixels);
         }
+        registration.Ensure(() => SHAppBarMessage(0, ref data) != 0); // ABM_NEW
 
         // Query from the full monitor: rcWork already excludes our own previous reservation.
         data.Rect = Fit(new(monitor.Left, monitor.Top, monitor.Right, monitor.Bottom), pixels);
         if (SHAppBarMessage(2, ref data) == 0) throw new InvalidOperationException("Appbar query failed.");
         data.Rect = Fit(data.Rect, pixels);
         // ABM_SETPOS itself broadcasts position changes to other appbars.
-        if (accepted != data.Rect)
+        registration.Place(data.Rect, () =>
         {
             if (SHAppBarMessage(3, ref data) == 0) throw new InvalidOperationException("Appbar placement failed.");
             var r = data.Rect;
             NativeWindow.Place(data.Window, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
-            accepted = r;
-        }
+            return r;
+        });
         monitor.WorkLeft = data.Rect.Left;
         monitor.WorkTop = data.Rect.Top;
         monitor.WorkRight = data.Rect.Right;
@@ -82,8 +85,7 @@ internal sealed class AppBar : IDisposable
     {
         if (message == TaskbarCreated && message != 0)
         {
-            registered = false;
-            accepted = null;
+            registration.ExplorerRestarted();
             changed();
         }
         else if (message == Callback && w is 0 or 1) changed(); // ABN_STATECHANGE, ABN_POSCHANGED
@@ -93,8 +95,12 @@ internal sealed class AppBar : IDisposable
 
     public void Dispose()
     {
-        if (registered) SHAppBarMessage(1, ref data); // ABM_REMOVE
-        NativeWindow.DestroyWindow(data.Window);
+        try
+        {
+            if (Broker != null) Broker(data.Window, edge, 0);
+            else registration.Remove(() => SHAppBarMessage(1, ref data)); // ABM_REMOVE
+        }
+        finally { NativeWindow.DestroyWindow(data.Window); }
     }
 
     [DllImport("shell32")] private static extern nuint SHAppBarMessage(uint message, ref Data data);

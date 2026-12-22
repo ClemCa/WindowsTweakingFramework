@@ -1,6 +1,6 @@
 namespace WindowsTaskbarFramework.Rendering;
 
-public sealed partial class Widget
+internal sealed partial class Widget
 {
     private sealed partial class State
     {
@@ -25,7 +25,9 @@ public sealed partial class Widget
             InvalidatePaint();
         });
         var ctx = new DrawContext(chain);
-        ctx.Rectangle(ctx.Bounds, fill: s.ButtonInk.Read(s.ReadButtonInk), cornerRadius: 4);
+        if (contrast is { } colors)
+            ctx.Rectangle(ctx.Bounds, colors.Background, colors.Text, cornerRadius: 4);
+        else ctx.Rectangle(ctx.Bounds, fill: s.ButtonInk.Read(s.ReadButtonInk), cornerRadius: 4);
         s.InkDirty = false;
         return ctx.Finish();
     }

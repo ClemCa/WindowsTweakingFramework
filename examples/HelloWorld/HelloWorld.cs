@@ -12,6 +12,10 @@ public sealed class HelloWorld : Plugin
         void Greet() => count.Value++;
         string Greeting() => $"Hello, world! ({count.Value})";
 
+        Settings.Widget("counter", Row(
+            Text(Greeting).Width(Fill),
+            Button(Text("Reset"), () => count.Value = 0).Width(96).Height(36)).Size(Fill));
+
         var bar = Desktop.Bar(Id, Edge.Top, 36);
         bar.Background = new(25, 32, 45);
         var region = bar.Region("greeting", Fill);
@@ -24,7 +28,7 @@ public sealed class HelloWorld : Plugin
                     .Where(entry => entry.Label.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray()));
         });
 
-        Desktop.FindBar(Taskbar.Bar)?.FindRegion(Taskbar.Tray)?.Icon(Id, _ => Button(Text("Hi"), Greet));
+        Desktop.WhenAvailable(Taskbar.Bar, Taskbar.Tray, tray => tray.Icon(Id, _ => Button(Text("Hi"), Greet)));
         StartMenu(() => [new("Say hello", Greet)]);
         StartMenu(() => [new("Say hello", Greet)], "actions");
 

@@ -4,7 +4,7 @@ namespace WindowsTaskbarFramework.Rendering;
 /// One non-activating overlay on a screen thread. Coordinates passed to the constructor
 /// are any physical desktop point inside the desired monitor. Widgets remain caller-owned.
 /// </summary>
-public sealed class BarWindow : IDisposable
+internal sealed partial class BarWindow : IDisposable
 {
     private readonly ScreenThread screen;
     private readonly NativeWindow.Procedure callback;
@@ -26,12 +26,6 @@ public sealed class BarWindow : IDisposable
     private bool moving, dirty;
     private NativeWindow.MonitorInfo? cachedReservation;
     private Timer? settle;
-    private bool? concealed;
-    private Edge slideEdge;
-    private float slideFrom, slideSeconds;
-    private long slideStart;
-    private int slideVersion;
-    private bool slidingOut;
     private DrawChain? painted;
     private DrawBatch? backgroundBatch;
     private Color paintedBackground;
@@ -133,7 +127,7 @@ public sealed class BarWindow : IDisposable
         {
             if (!window.visible || window.edge != side) continue;
             if (!window.autoHide) hasFixed = true;
-            hoveredStack |= window.tracking || window.pressed != null || window.palette != null;
+            hoveredStack |= window.tracking || window.pressed != null || window.palette != null || window.keyboard;
             window.SchedulePosition();
         }
         if (!hoveredStack) screen.PinnedDepth.Remove(side);
@@ -142,17 +136,13 @@ public sealed class BarWindow : IDisposable
 
     private (int Offset, int Size, int Total) Stack(float scale, bool overlay)
     {
-        float logical = 0;
-        int total = 0, offset = 0, size = 0;
+        EdgeStack stack = new(scale);
         foreach (var window in screen.Windows.Where(w => w.visible && w.edge == edge && w.autoHide == overlay)
                      .OrderBy(w => w.order))
         {
-            logical += window.thickness;
-            int end = Math.Max(total + 1, checked((int)MathF.Round(logical * scale)));
-            if (window == this) (offset, size) = (total, end - total);
-            total = end;
+            stack.Add(window.thickness, window == this);
         }
-        return (offset, size, total);
+        return stack.Bounds;
     }
 
     private bool explorerRevealed;
@@ -227,46 +217,6 @@ public sealed class BarWindow : IDisposable
             (int)MathF.Round(b.Width * scale), (int)MathF.Round(b.Height * scale), screen.IsFullscreen);
     }
 
-    private void UpdateSlide()
-    {
-        bool hide = Collapsed;
-        if (concealed == hide && slideEdge == edge) return;
-        int version = ++slideVersion;
-        float target = hide ? 1 : 0;
-        float from = target;
-        if (concealed.HasValue && slideEdge == edge && autoHide)
-        {
-            float previous = concealed.Value ? 1 : 0;
-            float remaining = slideSeconds <= 0 ? 0 : Math.Max(0,
-                1 - (float)System.Diagnostics.Stopwatch.GetElapsedTime(slideStart).TotalSeconds / slideSeconds);
-            from = previous + (slideFrom - previous) * remaining * remaining;
-        }
-        slideFrom = from;
-        slideSeconds = MathF.Abs(target - from) * (hide ? .13f : .115f);
-        slideStart = System.Diagnostics.Stopwatch.GetTimestamp();
-        slideEdge = edge;
-        renderer!.Slide(edge, from, target, slideSeconds);
-        concealed = hide;
-        slidingOut = hide && slideSeconds > 0;
-        if (hide)
-        {
-            pointer = null;
-            ClearInput();
-            if (slidingOut) _ = FinishSlideAsync(version, (int)(slideSeconds * 1000) + 20);
-        }
-    }
-
-    private async Task FinishSlideAsync(int version, int milliseconds)
-    {
-        await Task.Delay(milliseconds).ConfigureAwait(false);
-        screen.PostWindowAction(() =>
-        {
-            if (version != slideVersion) return;
-            slidingOut = false;
-            ScheduleMovement();
-        });
-    }
-
     // Move the entire stack inward without changing its shell reservation or counting
     // space already excluded by the Windows work area a second time.
     private void FollowExplorer(ref NativeWindow.MonitorInfo m, int depth)
@@ -315,6 +265,7 @@ public sealed class BarWindow : IDisposable
         if (items.RemoveAll(item => item.Widget == widget) == 0) return;
         if (palette?.Owner == widget) palette.Dispose();
         hits.RemoveAll(item => item.Widget == widget);
+        if (focusedButton?.Widget == widget) focusedButton = null;
         widget.Invalidated -= Invalidate;
         if (hovered == widget) hovered = null;
         if (pressed == widget) pressed = null;
@@ -349,16 +300,14 @@ public sealed class BarWindow : IDisposable
         ShowMenu(button, entries);
     }
 
-    public void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
-        PalettePreview? preview = null, QuerySession? queries = null) => ShowPalette(button, search, theme, preview, null, queries);
-
     internal void ClosePalette(IStartMenu menu)
     {
         if (presenter == menu) palette?.Dispose();
     }
 
     internal void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme,
-        PalettePreview? preview, IStartMenu? menu, QuerySession? queries)
+        PalettePreview? preview, IStartMenu? menu, QuerySession? queries, Plugin? caller = null,
+        Action<Action>? track = null, Action<Action>? untrack = null)
     {
         Verify();
         if (!shown || !hits.Any(h => h.Widget == button)) return;
@@ -368,18 +317,22 @@ public sealed class BarWindow : IDisposable
             palette.Dispose();
             if (toggle) return;
         }
-        var popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, preview, queries, () =>
+        PaletteWindow? popup = null;
+        popup = new PaletteWindow(screen, button, theme ?? PaletteTheme.Default, search, preview, queries, () =>
         {
+            untrack?.Invoke(popup!.Dispose);
             palette = null;
             presenter = null;
             if (visible) Leave();
         }, error =>
         {
-            if (menu != null && screen.ReportFailure != null) screen.ReportFailure(menu.Owner.Id, error);
+            if (caller != null && screen.ReportFailure != null) screen.ReportFailure(caller.Id, error);
+            else if (menu != null && screen.ReportFailure != null) screen.ReportFailure(menu.Owner.Id, error);
             else ItemFailed?.Invoke(button, error);
         });
         presenter = menu;
         palette = popup;
+        track?.Invoke(popup.Dispose);
         try
         {
             Reveal(true);
@@ -396,17 +349,23 @@ public sealed class BarWindow : IDisposable
         var index = hits.FindIndex(hit => hit.Widget == button);
         if (index < 0 || !shown) return;
         var bounds = hits[index].Bounds;
+        if (keyboard && focusedButton is { } focus && focus.Widget == button)
+            foreach (var (node, rect) in button.FocusableButtons())
+                if (node == focus.Node) { bounds = rect; break; }
         var origin = (painted ?? bar).Bounds;
         int x = (int)MathF.Round((bounds.X - origin.X) * bar.Scale);
         int y = (int)MathF.Round((bounds.Y - origin.Y) * bar.Scale);
-        if (hovered == button && pointer is { } p) (x, y) = p;
+        if (!keyboard && hovered == button && pointer is { } p) (x, y) = p;
         screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, x, y, entries));
     }
 
-    public void Show()
+    public void Show() => Show(true);
+
+    internal void Show(bool activateSurface)
     {
         Verify();
         if (visible) { Invalidate(); return; }
+        offscreen = !activateSurface;
         visible = true;
         Reflow(edge);
     }
@@ -415,6 +374,9 @@ public sealed class BarWindow : IDisposable
     {
         Verify();
         visible = shown = false;
+        keyboard = false;
+        focusedButton = null;
+        automation?.Update([]);
         tracking = false;
         NativeWindow.ShowWindow(Handle, 0);
         ReleaseSurface();
@@ -486,11 +448,12 @@ public sealed class BarWindow : IDisposable
             LastError = null;
             if (!shown)
             {
-                NativeWindow.ShowWindow(Handle, 4); // SW_SHOWNOACTIVATE
+                if (!offscreen) NativeWindow.ShowWindow(Handle, 4); // SW_SHOWNOACTIVATE
                 // The first present already covered the update region created by ShowWindow.
                 NativeWindow.ValidateRect(Handle, 0);
                 shown = true;
             }
+            if (automation != null) PublishAccessibility();
         }
         catch (Exception error)
         {
@@ -508,14 +471,15 @@ public sealed class BarWindow : IDisposable
         hits.Clear();
         batches.Clear();
         ArrangeItems?.Invoke(bar);
-        if (Background.A != 0)
+        var fill = contrast?.Background ?? Background;
+        if (fill.A != 0)
         {
-            if (backgroundBatch == null || paintedBackground != Background || painted != bar)
+            if (backgroundBatch == null || paintedBackground != fill || painted != bar)
             {
                 var canvas = new DrawContext(bar);
-                canvas.Fill(Background);
+                canvas.Fill(fill);
                 backgroundBatch = canvas.Finish();
-                paintedBackground = Background;
+                paintedBackground = fill;
             }
             batches.Add(backgroundBatch);
         }
@@ -524,7 +488,7 @@ public sealed class BarWindow : IDisposable
         {
             if (allocate(bar) is not { } item) continue;
             if (item.Monitor != screen.Monitor) throw new InvalidOperationException("Widget belongs to another screen.");
-            try { batches.AddRange(widget.Record(item, orientation)); }
+            try { batches.AddRange(widget.Record(item, orientation, contrast)); }
             catch (Exception error) when (ItemFailed != null)
             {
                 ItemFailed(widget, error);
@@ -532,6 +496,7 @@ public sealed class BarWindow : IDisposable
             }
             hits.Add((widget, item.Bounds, item.Clip));
         }
+        if (keyboard) DrawFocus();
         renderer.Render(bar, batches);
         if (palette != null && !hits.Any(hit => hit.Widget == palette.Owner)) palette.Dispose();
         painted = bar;
@@ -562,7 +527,7 @@ public sealed class BarWindow : IDisposable
     {
         var hwnd = NativeWindow.UnderPointer();
         foreach (var window in screen.Windows)
-            if (window.visible && window.edge == edge && (window.Handle == hwnd || window.palette != null)) return;
+            if (window.visible && window.edge == edge && (window.Handle == hwnd || window.palette != null || window.keyboard)) return;
         Reveal(false);
     }
 
@@ -570,6 +535,27 @@ public sealed class BarWindow : IDisposable
     {
         switch (message)
         {
+            case 0x3D when (int)l == -25 && visible && painted != null:
+                if (automation == null)
+                {
+                    automation = new(hwnd, default, (key, invoke) =>
+                        screen.PostWindowAction(() => Automate(key, invoke)), "Taskbar");
+                    PublishAccessibility();
+                }
+                return automation.Connect(w, l);
+            case 8 when keyboard: // WM_KILLFOCUS
+                screen.PostWindowAction(() => { if (Handle != 0 && GetFocus() != Handle) EndKeyboard(false); });
+                break;
+            case 0x100 when visible && w is 9 or 13 or 27 or 32 or 35 or 36 or 37 or 38 or 39 or 40 or 93 or 121:
+                bool shift = GetKeyState(16) < 0;
+                if (w == 121 && !shift) break;
+                if (w is 13 or 32 or 93 or 121 && (l & (1 << 30)) != 0) return 0;
+                screen.PostWindowAction(() => Key(w, shift));
+                return 0;
+            case 0x15 or 0x31A:
+                contrast = SettingsContrast.Read();
+                if (visible) Invalidate();
+                break;
             case 0x000F: // WM_PAINT
                 NativeWindow.ValidateRect(hwnd, 0);
                 // DirectComposition retains the last frame across moves and exposure.
@@ -580,6 +566,9 @@ public sealed class BarWindow : IDisposable
                 screen.PostWindowAction(Dispose);
                 return 0;
             case 0x001A: // WM_SETTINGCHANGE also affects Explorer beside a fixed bar
+                contrast = SettingsContrast.Read();
+                goto case 0x007E;
+            case 0x218 when w is 7 or 18:
             case var created when created != 0 && created == AppBar.TaskbarCreated:
             case 0x007E: // WM_DISPLAYCHANGE
             case 0x02E0: // WM_DPICHANGED
@@ -710,6 +699,8 @@ public sealed class BarWindow : IDisposable
         screen.MonitorRolesChanged -= Invalidate;
         foreach (var item in items) item.Widget.Invalidated -= Invalidate;
         items.Clear();
+        automation?.Disconnect();
+        focusedButton = null;
         ReleaseSurface();
         NativeWindow.DestroyWindow(Handle);
         Handle = 0;

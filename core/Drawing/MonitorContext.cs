@@ -1,7 +1,7 @@
 namespace WindowsTaskbarFramework;
 
 /// <summary>Host-reported monitor IDs. A null role matches no monitor.</summary>
-public sealed record MonitorRoles(string? Main, string? Active, string? Perceived);
+internal sealed record MonitorRoles(string? Main, string? Active, string? Perceived);
 
 /// <summary>Shared by every allocation on this monitor, including after a resize.</summary>
 public sealed class MonitorContext

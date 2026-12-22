@@ -1,8 +1,9 @@
 using WindowsTaskbarFramework.Rendering;
+using System.Runtime.CompilerServices;
 
 namespace WindowsTaskbarFramework.Hosting;
 
-public sealed partial class ScreenThread
+internal sealed partial class ScreenThread
 {
     private readonly List<MenuContribution> menus = [];
     private readonly HashSet<string> opening = [];
@@ -10,14 +11,19 @@ public sealed partial class ScreenThread
     private sealed class MenuContribution(ScreenThread screen, Plugin owner, string id,
         int order, Func<IReadOnlyList<LauncherEntry>> entries, Action<IMenuHost>? open) : IStartMenu
     {
+        internal readonly Desktop.CallbackScope Scope = owner.CaptureScope();
         public PluginMetadata Owner => owner.Metadata;
         internal bool BelongsTo(Plugin plugin) => owner == plugin;
         public string Id => id;
-        public int Order { get; set; } = order;
+        public int Order
+        {
+            get { screen.VerifyMenuAccess(); return field; }
+            set { screen.VerifyMenuAccess(); field = value; }
+        } = order;
         public Action<IMenuHost>? Open => open;
         public bool Visible
         {
-            get;
+            get { screen.VerifyMenuAccess(); return field; }
             set
             {
                 screen.VerifyMenuAccess();
@@ -25,7 +31,7 @@ public sealed partial class ScreenThread
                 if (!value) Close();
             }
         } = true;
-        public bool Active => Visible && screen.menus.Contains(this);
+        public bool Active => Visible && !Scope.Closed && screen.menus.Contains(this);
         public void Close()
         {
             if (Open != null)
@@ -33,9 +39,34 @@ public sealed partial class ScreenThread
         }
         public IReadOnlyList<LauncherEntry> Entries() => entries();
 
+        // Keep a launch delegate only while both the menu and the snapshot exist.
+        private readonly ConditionalWeakTable<object, Action> launches = new();
+        internal LauncherEntry Snapshot(LauncherEntry entry)
+        {
+            var key = new object();
+            launches.Add(key, entry.Launch);
+            return new(entry.Label, Bind(new(this), key));
+        }
+
+        private static Action Bind(WeakReference<MenuContribution> target, object key) => () =>
+        {
+            if (!target.TryGetTarget(out var menu) || !menu.Active ||
+                !menu.launches.TryGetValue(key, out var launch)) return;
+            using var invocation = menu.Scope.Enter();
+            try { launch(); }
+            catch (Exception e) { menu.Report(e); }
+        };
+
+        private void Report(Exception error)
+        {
+            if (screen.ReportFailure is { } report) report(Owner.Id, error);
+            else System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(error);
+        }
+
         public void Dispose()
         {
             screen.VerifyMenuAccess();
+            Scope.Cleanup.Remove(Dispose);
             if (screen.menus.Remove(this)) Close();
         }
     }
@@ -52,6 +83,7 @@ public sealed partial class ScreenThread
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(entries);
         var menu = new MenuContribution(this, owner, id, order, entries, open);
+        menu.Scope.Cleanup.Add(menu.Dispose);
         menus.Add(menu);
         return menu;
     }
@@ -94,6 +126,7 @@ public sealed partial class ScreenThread
             foreach (var menu in menus.Where(m => m.Id == id && m.Open != null).OrderBy(m => m.Order))
             {
                 if (!menu.Active) continue;
+                using var restore = menu.Scope.Enter();
                 try
                 {
                     menu.Open!(new MenuHost(this, menu, bar, button));
@@ -117,15 +150,11 @@ public sealed partial class ScreenThread
         List<LauncherEntry> result = [];
         foreach (var menu in menus.Where(menu => menu.Id == id && menu.Open == null && menu.Visible).OrderBy(menu => menu.Order))
         {
+            if (!menu.Active) continue;
+            using var restore = menu.Scope.Enter();
             try
             {
-                foreach (var entry in menu.Entries())
-                    result.Add(entry with { Launch = () =>
-                    {
-                        if (!menu.Active) return;
-                        try { entry.Launch(); }
-                        catch (Exception e) when (ReportFailure != null) { ReportFailure(menu.Owner.Id, e); }
-                    } });
+                foreach (var entry in menu.Entries()) result.Add(menu.Snapshot(entry));
             }
             catch (Exception error) when (ReportFailure != null) { ReportFailure(menu.Owner.Id, error); }
         }

@@ -1,28 +1,36 @@
 # Styling and sizing
 
+The UI builders, styles, signals, and drawing types shown here are user-facing
+plugin APIs. `Widget` and `BarWindow` are framework implementation types, however;
+the first example is a component definition, not a complete plugin setup. Add
+components to a plugin-owned item with `region.Widget(...)` as shown in
+[Plugins.md](Plugins.md).
+
 ```csharp
-using WindowsTaskbarFramework.Drawing;
 using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTaskbarFramework.Drawing;
 using static WindowsTaskbarFramework.UI;
 
-var count = Signal(0);
-var background = Gradient.Linear(new Color(44, 80, 190), new Color(96, 42, 168), 45);
-var face = new Typeface("Segoe UI", Weight: 600);
-
-UiNode Counter() => Button(
-    Text(() => $"Clicks: {count.Value}").Font(face).FontSize(14),
-    () => count.Value++)
-    .Padding(6)
-    .Gradient(background);
-
-using var widget = new Widget(_ => Component(Counter)
-    .Align(Alignment.Center)
-    .Shadow(new Shadow(new Color(0, 0, 0, 140), Y: 2, Blur: 2)), window.MeasureText);
+[Plugin("sample.styled")]
+public sealed class StyledPlugin : Plugin
+{
+    public override void Initialize()
+    {
+        var count = Signal(0);
+        var background = Gradient.Linear(new Color(44, 80, 190), new Color(96, 42, 168), 45);
+        var face = new Typeface("Segoe UI", Weight: 600);
+        var bar = Desktop.Bar(Id, Edge.Top, 36);
+        bar.Region("content", Fill).Widget("counter",
+            Button(Text(() => $"Clicks: {count.Value}").Font(face).FontSize(14),
+                () => count.Value++).Padding(6).Gradient(background));
+    }
+}
 ```
 
-`window` is the owning `BarWindow`. Pass its `MeasureText` method directly so measurement and rendering use the same typeface. A custom two-argument measurer still works, but receives only the text and size. Font families come from installed fonts. Size is in logical pixels, weight is 1–999 (400 regular, 700 bold), and `Italic` defaults to false. Text measures at its natural width without wrapping.
+For plugin items, use `region.Widget`/`region.Icon` rather than constructing the
+renderer `Widget` directly. Font families come from installed fonts. Size is in
+logical pixels, weight is 1–999 (400 regular, 700 bold), and `Italic` defaults
+to false. Text measures at its natural width without wrapping.
 
 ## Placement
 

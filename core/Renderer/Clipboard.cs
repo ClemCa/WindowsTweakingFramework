@@ -38,7 +38,7 @@ internal static class Clipboard
     [DllImport("user32")] private static extern bool CloseClipboard();
 }
 
-public sealed partial class BarRenderer
+internal sealed partial class BarRenderer
 {
     // Replay the result alone on the existing device, only when the user requests a copy.
     internal byte[] ImageData(DrawChain canvas, DrawBatch batch, Color background)

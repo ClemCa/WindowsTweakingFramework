@@ -6,9 +6,10 @@ internal sealed class CrashWindow
     internal const int Limit = 5;
     private readonly Queue<long> failures = [];
 
-    internal int Record()
+    internal int Record() => Record(Environment.TickCount64);
+
+    internal int Record(long now)
     {
-        long now = Environment.TickCount64;
         while (failures.TryPeek(out long oldest) && now - oldest >= 60_000) failures.Dequeue();
         failures.Enqueue(now);
         return failures.Count;

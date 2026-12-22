@@ -25,7 +25,10 @@ internal static class NativeWindow
 
     internal delegate nint Procedure(nint hwnd, uint message, nuint w, nint l, nuint id, nuint data);
 
-    internal static void EnablePerMonitorDpi() => SetThreadDpiAwarenessContext(-4); // PER_MONITOR_AWARE_V2
+    internal static void EnablePerMonitorDpi()
+    {
+        if (SetThreadDpiAwarenessContext(-4) == 0) throw new Win32Exception();
+    }
 
     internal static void Wait(AutoResetEvent wake)
     {
@@ -100,7 +103,7 @@ internal static class NativeWindow
     [DllImport("user32")] private static extern nint WindowFromPoint(long point);
 
     [DllImport("user32")] internal static extern nint DefWindowProcW(nint hwnd, uint message, nuint w, nint l);
-    [DllImport("user32")] private static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32", SetLastError = true)] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32", SetLastError = true)] private static extern uint MsgWaitForMultipleObjectsEx(uint count, ref nint handles, uint timeout, uint mask, uint flags);
     [DllImport("user32")] private static extern bool PeekMessageW(out Message message, nint hwnd, uint min, uint max, uint remove);
     [DllImport("user32")] private static extern bool TranslateMessage(ref Message message);

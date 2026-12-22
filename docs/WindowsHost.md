@@ -1,4 +1,10 @@
-# Windows host lifecycle
+# Windows host lifecycle internals
+
+`WindowsHost` and `ScreenThread` are framework implementation types, not supported
+plugin APIs. Plugins are loaded by `TaskbarHost` and should use the services on
+their `Plugin` instance (`Desktop`, `Monitor`, and events); see
+[Plugins.md](Plugins.md). This page describes the host layer for framework
+development and integration.
 
 The [shared host](Plugins.md) starts one `WindowsHost` per interactive session and attaches the plugin runtime. The lower-level `WindowsHost` owns display discovery, monitor roles, screen threads and shutdown. Used directly, it creates no visible UI by default. This example adds a secondary bar and leaves Explorer and the Windows key alone.
 
@@ -34,4 +40,9 @@ Call `host.Stop()`, cancel the token, or dispose asynchronously. On removal or s
 
 ## Settings
 
-`LocalSettings.ReadAsync(id, fallback)` and `LocalSettings.WriteAsync(id, value)` use `%LOCALAPPDATA%\WindowsTaskbarFramework\settings-{id}.json`. Use one ID per plugin, shared across screens. Writes replace the whole document atomically; the last completed write wins. A missing file returns the fallback. Malformed JSON and permission errors propagate to the caller. Settings are opt-in.
+Plugin settings use the protected `Plugin.Config` property (`PluginConfig.ReadAsync`,
+`WriteAsync` and `RemoveAsync`). The API stores per-plugin keys in a fixed JSON file
+shared across screens; keys are data, never paths. The reduced-integrity runtime
+stores settings and its logs under `%LOCALAPPDATA%\..\LocalLow\WindowsTaskbarFramework`
+(`LocalAppDataLow`), with legacy-file fallback. Supervisor logs remain under normal
+`%LOCALAPPDATA%\WindowsTaskbarFramework`.

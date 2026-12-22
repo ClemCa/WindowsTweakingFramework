@@ -4,7 +4,7 @@ using System.Text;
 
 namespace WindowsTaskbarFramework.Hosting;
 
-/// <summary>Short-lived launcher. Only the dedicated host loads plugin code.</summary>
+/// <summary>Short-lived launcher. Only the lower-integrity runtime loads plugin code.</summary>
 public static class PluginLauncher
 {
     public static Task RegisterAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default) =>
@@ -29,7 +29,7 @@ public static class PluginLauncher
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         using var pipe = new NamedPipeClientStream(".", LaunchPipe.Name, PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, System.Security.Principal.TokenImpersonationLevel.Anonymous);
         try { await pipe.ConnectAsync(150, timeout.Token).ConfigureAwait(false); }
         catch (TimeoutException) when (command is "register" or "debug" or "start")
         {
@@ -47,7 +47,7 @@ public static class PluginLauncher
 
 internal static class LaunchPipe
 {
-    internal static readonly string Name = $"WindowsTaskbarFramework.v1.{Process.GetCurrentProcess().SessionId}";
+    internal static readonly string Name = $"WindowsTaskbarFramework.v2.{Process.GetCurrentProcess().SessionId}";
     private const int Limit = 128 * 1024;
     internal static async Task WriteAsync(Stream stream, string message, CancellationToken token)
     {

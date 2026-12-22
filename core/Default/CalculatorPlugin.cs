@@ -4,7 +4,7 @@ using WindowsTaskbarFramework.BuiltIn.Shared;
 namespace WindowsTaskbarFramework.BuiltIn;
 
 [Plugin("core.calculator", Name = "Calculator")]
-public sealed class CalculatorPlugin : Plugin
+internal sealed class CalculatorPlugin : Plugin
 {
     public override void Initialize()
     {

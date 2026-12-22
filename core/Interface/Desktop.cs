@@ -13,4 +13,6 @@ public interface IDesktop
     IBar? FindBar(string id);
     /// <summary>Require an existing bar. Throws if absent.</summary>
     IBar GetBar(string id);
+    IDisposable WhenAvailable(string barId, Action<IBar> apply);
+    IDisposable WhenAvailable(string barId, string regionId, Action<IRegion> apply);
 }

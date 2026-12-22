@@ -106,7 +106,7 @@ public static class ShellLinks
     // Export once per Start layout, shared across screens. No user paths interpolated into script.
     private static async Task<ShellLink[]> ExportAsync()
     {
-        var file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.json");
+        var file = Path.Combine(LocalSettings.DirectoryPath, $"{Guid.NewGuid():N}.json");
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
         {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
@@ -130,6 +130,7 @@ public static class ShellLinks
         info.Environment["WTF_LAYOUT"] = file;
         try
         {
+            Directory.CreateDirectory(LocalSettings.DirectoryPath);
             using var process = Process.Start(info)!;
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var output = process.StandardOutput.ReadToEndAsync();
