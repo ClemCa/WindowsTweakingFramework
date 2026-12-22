@@ -1,48 +1,37 @@
-# Windows host lifecycle internals
+# How the host tracks the Windows desktop
 
-`WindowsHost` and `ScreenThread` are framework implementation types, not supported
-plugin APIs. Plugins are loaded by `TaskbarHost` and should use the services on
-their `Plugin` instance (`Desktop`, `Monitor`, and events); see
-[Plugins.md](Plugins.md). This page describes the host layer for framework
-development and integration.
+When you connect a display, the framework starts a thread for it and loads a fresh instance of each enabled plugin. Unplugging the display unloads those instances. The other displays keep running.
 
-The [shared host](Plugins.md) starts one `WindowsHost` per interactive session and attaches the plugin runtime. The lower-level `WindowsHost` owns display discovery, monitor roles, screen threads and shutdown. Used directly, it creates no visible UI by default. This example adds a secondary bar and leaves Explorer and the Windows key alone.
+Two parts of the runtime handle that work. [`WindowsHost`](../core/Windows/WindowsHost.cs) listens for changes to the desktop. Each `ScreenThread` owns the windows, plugin instances and input for one display. Plugin authors work with `Monitor`, `Desktop` and `DesktopChanged` through the [plugin API](Plugins.md).
+
+## From a Windows event to a plugin callback
+
+The desktop thread listens for display changes, power notifications and window events. It groups pending changes before updating the screen threads, so a `DesktopChanged` handler can see several changes at once. Read the current state in the handler instead of counting events.
+
+`Monitor.IsMain` identifies the primary display, `Monitor.IsActive` the one containing the foreground window and `Monitor.IsPerceived` the one under the pointer. A launcher that follows the pointer can use `IsPerceived` even when the foreground window stays on another display.
+
+`Applications` covers the whole desktop. To list windows on just the current display, filter by `Monitor.Id` as the [built-in taskbar](../core/Default/Taskbar/Plugin.cs) does:
 
 ```csharp
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Rendering;
-using WindowsTaskbarFramework.Windows;
-using static WindowsTaskbarFramework.UI;
-
-await using var host = await WindowsHost.StartAsync(screen => screen.InvokeAsync(() =>
-{
-    var window = new BarWindow(screen, Edge.Top, 32, autoHide: true);
-    var count = Signal(screen.Applications.Count);
-    screen.DesktopChanged += () => count.Value = screen.Applications.Count;
-    var widget = new Widget(_ => Text(() => $"{count.Value} windows")
-        .Align(Alignment.Center), window.MeasureText);
-    window.Add(widget, bar => bar);
-    window.Show();
-    screen.Stopping += widget.Dispose;
-}), stoppingToken);
-await host.Completion;
+var localWindows = Applications.Where(window => window.MonitorId == Monitor.Id).ToArray();
 ```
 
-`StartAsync` waits for initialization on every connected display. The callback also runs on hotplug. Return `screen.InvokeAsync(...)` for screen-owned work, or pass `runtime.AttachAsync` as the callback to attach a `PluginRuntime` to each screen. Avoid synchronous waits on the worker. Keep initialization short and pass cancellation through to any external work. Initialization failure tears down the host and faults startup or `Completion`.
+The list excludes hidden, cloaked and untitled windows, the host’s own windows and most tool and owned windows. `ApplicationWindow.Activate()` asks Windows to restore a window and bring it to the foreground. Windows can deny the request.
 
-Use `host.Screens` for a snapshot of workers. Read `Display`, `ForegroundWindow`, `IsFullscreen` and `Applications` on the worker. `DesktopChanged` publishes the latest snapshot; intermediate updates may be coalesced. `MonitorRolesChanged` covers primary, foreground and pointer monitor changes. Windows display names identify current display routes and can change after reconnection. Coordinates in `DisplayInfo` are physical; bar thickness is in logical pixels.
+## Placement and scaling
 
-The application list is desktop-wide. Filter by `MonitorId` for a per-display view. It excludes hidden, cloaked, untitled and host-process windows and most owned/tool windows. `Activate()` requests restoration and foreground activation, subject to Windows restrictions. Fullscreen detection uses the foreground client area; covered displays lower their bars while keeping existing work-area reservations.
+Windows reports display bounds in physical pixels. The framework divides the width and height by the display scale before laying out a bar. A bar 40 logical pixels thick occupies 50 physical pixels at 125% scale.
 
-Call `host.Stop()`, cancel the token, or dispose asynchronously. On removal or shutdown each worker calls `Stopping`, unloads plugins and releases remaining windows. The host forgets retired screen roots. Await shutdown from outside the worker. The session mutex prevents multiple owners. `TaskbarHost` handles launcher registration separately. No plugin directory scanning or automatic shell suppression is involved.
+The host checks the foreground window’s client area for fullscreen use on each display. On that display, it places bars behind the fullscreen window. On resume, it checks the connected displays again and refreshes the shell state on surviving screens.
 
-## Settings
+Display IDs come from Windows and can change after reconnection. A preference keyed by `Monitor.Id` may therefore fall back to its default after a display moves to another port.
 
-Plugin settings use the protected `Plugin.Config` property (`PluginConfig.ReadAsync`,
-`WriteAsync` and `RemoveAsync`). The API stores per-plugin keys in a fixed JSON file
-shared across screens; keys are data, never paths. The reduced-integrity runtime
-stores settings and its logs under `%LOCALAPPDATA%\..\LocalLow\WindowsTaskbarFramework`
-(`LocalAppDataLow`), with legacy-file fallback. Supervisor logs remain under normal
-`%LOCALAPPDATA%\WindowsTaskbarFramework`.
+## Startup and shutdown
+
+`WindowsHost.StartAsync` acquires a mutex for the Windows session and sets up the desktop message loop. It waits for the initialization callback on every connected display. The [catalog](../TaskbarHost/Catalog.cs) uses `PluginRuntime.AttachAsync` to attach each screen. The same callback runs for new displays. An exception there fails startup or faults `Completion` if the host is already running.
+
+Framework code that needs a screen’s current state should use `screen.InvokeAsync`. `WindowsHost.Screens` gives a snapshot of the workers at the time of the read.
+
+`Stop()`, cancellation of the startup token and asynchronous disposal all request shutdown. The host stops the screen threads, clears monitor roles and releases the mutex. Await `Completion` or disposal from outside the screen threads, since shutdown waits for them to exit.
+
+For the processes that supervise the runtime and restore Explorer, see [Privilege separation](PrivilegeSeparation.md). The [desktop checks](Testing.md#on-the-desktop) exercise placement, focus and recovery.

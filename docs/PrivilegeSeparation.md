@@ -1,32 +1,40 @@
-# Plugin privilege separation
+# Plugin privileges
 
-Publish `TaskbarHost` and use `register` or `debug` as described in [Plugins](Plugins.md). Both commands load the regular C# `Plugin` API. The [counter](../examples/Counter) uses that API for a bar and a Settings page.
+Only install plugins you trust. Windows restricts where a plugin can write, but it can still read much of your data, use the network, call native code and start other programs.
 
-## Processes
+All plugins, including the built-ins, run in one low-integrity process. A plugin can change another plugin’s settings, block a display’s UI thread or crash the runtime. There are no per-plugin CPU or memory limits. Keep secrets out of plugin configuration.
 
-- The supervisor (`--watch`) starts the runtime suspended, checks its token and job membership, then resumes it. It monitors the runtime and owns Explorer work-area reservations. It can start the bundled `TaskbarGuard.exe` for a visible replacement window owned by the runtime. The guard restores Explorer independently on exit or failure.
-- The runtime (`--runtime`) verifies its own token before starting the catalog. It owns plugin discovery, DLL loading, settings, rendering and plugin callbacks. Built-ins and extensions run together, with one instance per display. Queries, contributions and the bus stay in-process.
-- The supervisor connects to per-launch pipes with anonymous impersonation and checks the server PID. The runtime can request auto-hide state, work-area reservations and guard sessions. These operations have fixed message formats. There is no supervisor operation to write a plugin file, load a plugin or run a command supplied by a plugin.
+## What runs under your account
 
-Run `TaskbarHost` from a standard, non-elevated Windows desktop session. The launcher and supervisor require medium integrity and reject elevation, active administrator membership and UIAccess. The supervisor creates a low-integrity runtime with privileges reduced and the Windows no-write-up policy enabled. If Windows denies that operation, startup fails. There is no fallback to loading plugins at the supervisor's privilege level.
+Start [TaskbarHost](UsingTaskbarHost.md) from a regular Windows desktop session. The launcher and supervisor require medium integrity and reject elevated tokens, active administrator membership and UIAccess.
 
-## What this protects
+The [supervisor](../TaskbarHost/RuntimeProcess.cs) creates a restricted token with low integrity and the Windows no-write-up policy. It starts the runtime suspended, checks its token and job membership, then lets it run. The runtime checks its own token before loading any plugin DLLs. If a check fails, startup stops.
 
-Low integrity limits changes to higher-integrity files, processes and windows. It still permits reading much user data and can allow networking, native code and child processes. Windows can deny a plugin's own shell, filesystem or window operations. There are no per-plugin CPU, memory or process quotas. Plugins share a process and can interfere with each other, modify runtime settings or crash the runtime. Install only plugins you trust. Keep the supervisor, guard, framework and their dependencies in a trusted installation directory.
+Windows normally prevents the runtime from writing to higher-integrity objects. It can also block attempts to control another application’s windows. Two operations that need the supervisor go through dedicated named pipes:
 
-## Configuration
+- [Work area requests](../TaskbarHost/ShellChannel.cs) reserve space for fixed bars so maximized windows fit beside them.
+- [Guard requests](../TaskbarHost/GuardChannel.cs) start `TaskbarGuard.exe` when a plugin asks to replace Explorer’s taskbars.
 
-```csharp
-var key = $"compact/{Monitor.Id}";
-bool compact = await Config.ReadAsync(key, false);
-await Config.WriteAsync(key, true);
-await Config.RemoveAsync(key);
-```
+Each launch uses new pipe names. The channels check process identity and accept a fixed set of requests. A plugin cannot use these channels to run an arbitrary command or write a file as the supervisor.
 
-`Config` scopes each key to the plugin ID. Omit the monitor ID to share a preference across screens. Both strings are JSON data inside `settings-plugin-config.json` in `LocalAppDataLow\WindowsTaskbarFramework`. The runtime chooses every filename. A missing key returns the fallback. Values use `System.Text.Json`; malformed data, incompatible types and I/O errors propagate. Unload cancels pending operations. Writes serialize changes and atomically replace the file. A separate read and write are two operations, so coordinate concurrent increments yourself. Treat this as a preference store, never a secret store.
+## What happens after a failure
 
-The [PluginServices example](../examples/PluginServices) demonstrates async reads, coalesced writes and error reporting.
+If a plugin callback fails, the runtime logs the error and tries to restart that plugin. Five failures for the same plugin within 60 seconds disable it. You can enable it again in **Manage Plugins** after fixing the problem.
 
-## Live recovery check
+If the whole runtime exits with an error, the supervisor starts a new one and reloads the saved catalog. After five such exits within 60 seconds, the supervisor stops retrying. Check `host.log` and start the host manually once you’ve corrected the problem.
 
-Use a test profile with no existing runtime catalog or config. Publish `TaskbarHost` and build `tests/RuntimeProbe` in Release. Run `tests/LiveDesktop/RuntimeProbe.ps1` with the host stopped. The check briefly replaces Explorer's bars, releases the guard, forcibly ends the test runtime and checks that the supervisor restarts it with the saved value. The script stops the host and removes its test catalog and preferences.
+Windows ends the runtime when the last handle to its job closes. Programs launched by plugins can outlive that job. The [Explorer guard](BarWindows.md#replacing-explorers-taskbar) runs independently so it can restore the Windows taskbars if the runtime exits.
+
+## Where files go
+
+The runtime writes to `WindowsTaskbarFramework` in the Windows `LocalAppDataLow` folder, usually `%USERPROFILE%\AppData\LocalLow\WindowsTaskbarFramework`.
+
+| File | Contents |
+| --- | --- |
+| `settings-core.plugins.json` | Plugin paths, watch settings and which plugins start enabled |
+| `settings-plugin-config.json` | Preferences grouped by plugin ID |
+| `host.log` | Runtime errors and plugin diagnostics |
+
+The launcher and supervisor write their own `host.log` under `%LOCALAPPDATA%\WindowsTaskbarFramework`. If a settings file is missing from `LocalAppDataLow`, the runtime also looks for it in this directory. Writes always go to `LocalAppDataLow`.
+
+The [runtime recovery test](Testing.md#runtime-recovery) checks that preferences survive a forced restart.

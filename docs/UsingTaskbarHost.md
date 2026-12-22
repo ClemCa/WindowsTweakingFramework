@@ -1,0 +1,53 @@
+# Using TaskbarHost
+
+Publish the host from the repository root in a non-elevated PowerShell session:
+
+```powershell
+dotnet publish TaskbarHost -c Release
+$hostExe = (Resolve-Path TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe).Path
+& $hostExe
+```
+
+The host runs in the background. On a fresh profile, look for **Windows Taskbar Framework** in the notification area on the primary display. The icon may be in the overflow menu. The built-in taskbar is off by default.
+
+## Manage plugins
+
+Open the tray menu and choose **Manage Plugins**. Search by name and select an entry to toggle it. Choose **Settings** from the tray menu to open the pages contributed by active plugins on that display.
+
+To try the built-in bar, enable **Taskbar**. It appears at the bottom of each display alongside Explorer. On the **Taskbar** Settings page, select **Standard** or **Compact** to switch heights for that display.
+
+### Commands
+
+Run `& $hostExe` followed by the arguments below. Starting the host restores enabled plugins from the saved catalog. Both `register` and `debug` start the host if needed. Run `enable`, `disable` and `stop` while the host is running.
+
+| Arguments | Effect |
+| --- | --- |
+| *none* | Start the host or connect to the running instance. |
+| `register <dll>` | Load a local plugin DLL and save its path. |
+| `debug <dll>` | Register a DLL and watch for rebuilds. The watch setting persists across launches. |
+| `disable <id>` | Unload a plugin’s UI and keep the plugin disabled on subsequent launches. |
+| `enable <built-in>` | Enable a built-in plugin by ID. |
+| `stop` | Stop the host and all plugins, preserving the catalog and preferences. |
+
+For example, `& $hostExe enable core.taskbar` enables the built-in bar. To re-enable an external plugin, use **Manage Plugins** or run `register` or `debug` again with its DLL path. Keep the DLL and its dependencies in a stable local directory.
+
+TaskbarHost is a Windows GUI executable. In PowerShell scripts, pipe a command to `Out-Null` to wait for the launcher to finish before sending another command. Check `$LASTEXITCODE` for success (`0`) or failure (`1`).
+
+## Keyboard and accessibility
+
+With Windows UI Automation, focus a visible taskbar button or select **Show taskbar** on a collapsed bar to reveal it and focus the first button.
+
+| Surface | Navigation | Actions |
+| --- | --- | --- |
+| Taskbar | **Tab** / **Shift+Tab** or arrow keys move between buttons. **Home** / **End** jump to the first or last. | **Enter** or **Space** activates. **Esc** returns to the previous window. |
+| Settings | **↑** / **↓** switch pages. **Page Up** / **Page Down** scroll. **Tab** / **Shift+Tab** move between visible buttons. | **Enter** or **Space** activates. **Esc** closes Settings. |
+| Command palette | Type to filter. **↑** / **↓** move one result, **Page Up** / **Page Down** move a page, and **Ctrl+Home** / **Ctrl+End** jump to either end. | **Enter** runs the selected result. **Esc** closes the palette. |
+
+On a taskbar or Settings button with a context menu, press **Shift+F10** or the **Menu** key to open it. Standard controls follow Windows contrast themes. Plugins supply the colors for custom drawings and embedded images.
+
+## Troubleshooting
+
+- **No tray icon:** Check the notification area overflow. If the plugin manager is disabled, run `& $hostExe enable core.plugin-manager` with the host running.
+- **A plugin fails to load:** Check the DLL path, its dependencies and the [plugin entry point](PluginDevelopment.md). Look for the plugin ID in the runtime log.
+- **No error in the terminal:** The launcher and supervisor log to `%LOCALAPPDATA%\WindowsTaskbarFramework\host.log`. The runtime log is typically `%USERPROFILE%\AppData\LocalLow\WindowsTaskbarFramework\host.log`. See [Privilege separation](PrivilegeSeparation.md) for storage details.
+- **Windows taskbars are hidden during replacement:** Press **Ctrl+Alt+Shift+F10** while the guard is active to request restoration across all displays. See [Windows host](WindowsHost.md) for how recovery works.

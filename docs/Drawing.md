@@ -1,50 +1,52 @@
-# Styling and sizing
+# Drawing and layout
 
-The UI builders, styles, signals, and drawing types shown here are user-facing
-plugin APIs. `Widget` and `BarWindow` are framework implementation types, however;
-the first example is a component definition, not a complete plugin setup. Add
-components to a plugin-owned item with `region.Widget(...)` as shown in
-[Plugins.md](Plugins.md).
+The label on this button changes each time you click it. `Text` reads the
+signal through a lambda, so the button can stay in place as the count changes.
 
 ```csharp
 using WindowsTaskbarFramework;
 using WindowsTaskbarFramework.Drawing;
 using static WindowsTaskbarFramework.UI;
-
-[Plugin("sample.styled")]
-public sealed class StyledPlugin : Plugin
-{
-    public override void Initialize()
-    {
-        var count = Signal(0);
-        var background = Gradient.Linear(new Color(44, 80, 190), new Color(96, 42, 168), 45);
-        var face = new Typeface("Segoe UI", Weight: 600);
-        var bar = Desktop.Bar(Id, Edge.Top, 36);
-        bar.Region("content", Fill).Widget("counter",
-            Button(Text(() => $"Clicks: {count.Value}").Font(face).FontSize(14),
-                () => count.Value++).Padding(6).Gradient(background));
-    }
-}
 ```
 
-For plugin items, use `region.Widget`/`region.Icon` rather than constructing the
-renderer `Widget` directly. Font families come from installed fonts. Size is in
-logical pixels, weight is 1–999 (400 regular, 700 bold), and `Italic` defaults
-to false. Text measures at its natural width without wrapping.
+In `Initialize`, after [creating a region](BarWindows.md):
 
-## Placement
+```csharp
+var clicks = Signal(0);
+var button = Button(
+    Text(() => $"Clicks: {clicks.Value}").Font(new Typeface("Segoe UI", Weight: 600))
+        .FontSize(14),
+    () => clicks.Value++)
+    .Padding(6)
+    .Gradient(Gradient.Linear(new Color(44, 80, 190), new Color(96, 42, 168)));
 
-`Align` places a node within its slot. `ContentAlign` controls the contents of a node, including text inside a larger rectangle. Both accept getters. The default is `Alignment.TopLeft`; the nine positions include `Center`, `Right` and `BottomRight`.
+region.Widget("counter", button);
+```
 
-- In a box, button or grid cell, a child's `Align` overrides the parent's `ContentAlign`.
-- In a row, `ContentAlign` places the whole row of children in leftover horizontal space. A child can override its vertical placement. Columns swap the axes. Use a `Fill` spacer or grid tracks to separate groups.
-- `Fill` leaves no room to move on that axis. For example, `Text("Ready").Size(Fill).ContentAlign(Alignment.Right)` aligns the glyphs inside a full-size node.
+Text stays on one line. Choose an installed font and specify its size in
+logical pixels. A weight of 400 is regular and 700 is bold.
 
-## Natural sizes
+Buttons get their accessible names from the text they display. Give an
+icon-only button a name with `.Label("Task view")`. Use `.ContextMenu(...)`
+for actions that should work with both right-click and **Shift+F10**.
 
-Text, buttons and `Component` default to `Auto`. `Component(() => Row(...))` measures the returned subtree, including padding and gaps. `Box` still defaults to `Fill`; `.Size(Auto)` opts into measurement. During measurement a layout-aware builder sees the available constraint. Avoid computing an auto dimension from itself. Use a getter in the paint callback for the final dimensions.
+## Size and placement
 
-`Canvas(paint)` fills its slot. Supply a reactive measure function for an auto-sized canvas:
+- `Auto` measures natural content; `Fill` uses the available slot. Text, buttons
+  and `Component` default to `Auto`; `Box` defaults to `Fill`.
+- `Component(() => Row(...))` measures the returned subtree, including padding
+  and gaps. A layout-aware builder can inspect available constraints while
+  measuring. Avoid making an automatic dimension depend on itself.
+- `Align` positions a node in its slot. `ContentAlign` positions content inside
+  a node. Both accept getters. The default is `Alignment.TopLeft`.
+- In a row, `ContentAlign` positions the row in leftover horizontal space; child
+  alignment controls vertical placement. Columns swap the axes. Use a `Fill`
+  spacer or grid tracks to separate groups.
+- `Size(Auto)` on a `Box` opts into measurement. Use `.Size(Fill)` when content
+  should occupy the full slot and `ContentAlign` should position its contents.
+
+`Canvas(paint)` fills its slot. To measure a canvas from reactive state, provide
+a measure callback:
 
 ```csharp
 var width = Signal(24f);
@@ -52,36 +54,36 @@ var dot = Canvas(() => new PixelSize(width.Value, 16),
     ctx => ctx.Ellipse(ctx.Bounds, Gradient.Radial(Colors.White, Colors.Black)));
 ```
 
-To pass natural size up to the item container, call `layout.RequestSize(Auto, Auto)` in the widget builder. The container still decides the allocation.
+To ask for a widget’s natural size, call `widget.Layout.RequestSize(Auto, Auto)`
+in its initializer. The region decides how much space the widget gets.
 
-## Drawing directly
+## Direct drawing
 
-```csharp
-var badge = ctx.Bounds.Align((72, 24), Alignment.BottomRight, x: -6, y: -6);
-ctx.Rectangle(badge, background, cornerRadius: 6);
-ctx.Text("Ready", badge, 13, Colors.White, face, Alignment.Center);
-var batch = ctx.Finish(new Shadow(new Color(0, 0, 0, 150)));
-```
-
-`Paint` accepts a solid `Color` or a two-color `Gradient`. Linear angles run clockwise from horizontal in degrees. Radial gradients follow the ellipse inscribed in the bounds. Gradients work on shape fills and strokes, lines, text, button backgrounds and progress fills. Icons use a solid tint. Use `Icon(ShellLinks.Icon(path))` for a Windows shortcut, executable or shell parsing name.
-
-### Pointer animation
-
-Every component accepts `animation:` alongside the pointer callbacks. Use one `WindowsTaskbarFramework.Animation.Motion` per component. For rows, columns and grids pass children as an array when using named callbacks or animations.
+The origin of a canvas is its top left corner. This badge sits six logical
+pixels from the bottom right corner:
 
 ```csharp
-var highlight = new Motion(whileHover: 1, whilePressed: .4f, durationMs: 100);
-return Button(Text("Launch"), launch, animation: highlight)
-    .Color(() => new Color(90, 180, 255, (byte)(20 + 55 * highlight.Value)));
+var status = Canvas(ctx =>
+{
+    var badge = ctx.Bounds.Align((72, 24), Alignment.BottomRight, x: -6, y: -6);
+    ctx.Rectangle(badge, new Color(24, 95, 53), cornerRadius: 6);
+    ctx.Text("Ready", badge, 13, Colors.White, alignment: Alignment.Center);
+});
 ```
 
-Bind any reactive property to `Value`. Press takes precedence over hover. Transitions reverse from the current value and ease out by default (`linear: true` selects linear interpolation). The screen thread stops scheduling frames at rest. Standalone drawings without a screen thread use the target immediately.
+`Paint` accepts a solid `Color` or a `Gradient`. Linear angles increase clockwise
+from left-to-right; radial gradients follow the ellipse in the drawing bounds.
+Gradients work on shapes, strokes, lines, text, button backgrounds and progress
+fills. Icons use a solid tint. `Icon(ShellLinks.Icon(path))` resolves a Windows
+shortcut, executable or shell parsing name.
 
-`Finish(shadow)` shadows a recorded batch. On a component, `.Shadow(...)` uses the alpha of the whole subtree. Blur is Gaussian standard deviation in logical pixels (0–250). Shadows add no layout space or hit area. Leave room inside the enclosing clip for the blur and offset; item boundaries always clip.
+Use `ctx.Pixels(...)` with `PixelCanvas` to draw individual pixels.
+Custom drawing keeps its own colors when Windows switches contrast themes.
 
-## Pointer states
+## Pointer state and animation
 
-Pass handlers directly as optional arguments. They receive `true` when the state starts and `false` when it ends. Use a signal to drive styling:
+Pointer handlers receive `true` when a state begins and `false` when it ends.
+Bind them to signals to update styles:
 
 ```csharp
 var over = Signal(false);
@@ -91,18 +93,33 @@ var button = Button(Text("Launch"),
     onHover: value => over.Value = value,
     onPressed: value => down.Value = value)
     .Padding(6)
-    .Color(() => new Color(255, 255, 255, (byte)(down.Value ? 90 : over.Value ? 60 : 32)));
+    .Color(() => new Color(255, 255, 255,
+        (byte)(down.Value ? 90 : over.Value ? 60 : 32)));
 ```
 
-From the perspective of the component receiving the callback:
+Moving the pointer over a label inside a button sets `onHover` on both the
+label and the button. Move onto the button’s padding and the label loses
+`onHover`, but its `inHover` stays true because the button is under the pointer.
+`onPressed` and `inPressed` follow the same rule. A click requires a press
+and release on the same button.
 
-| State | Direct target |
-| --- | --- |
-| `onHover` | This component or a descendant |
-| `inHover` | This component or an ancestor |
-| `onPressed` | This component or a descendant when pressed |
-| `inPressed` | This component or an ancestor when pressed |
+To fade the highlight, import `WindowsTaskbarFramework.Animation` and give
+each button its own `Motion`:
 
-The deepest visible component under the pointer is the direct target. Its own two variants are both true. Hovering a button's padding sets `inHover` on its label. Hovering the label sets `onHover` on the button. A sibling of the label receives neither in the latter case.
+```csharp
+var highlight = new Motion(whileHover: 1, whilePressed: .4f, durationMs: 100);
+var button = Button(Text("Launch"), Launch, animation: highlight)
+    .Color(() => new Color(90, 180, 255,
+        (byte)(20 + 55 * highlight.Value)));
+```
 
-For rows, columns and grids with handlers, group children in an array: `Row([Icon("app.png"), Text("Launch")], onHover: Highlight)`. The press stays with its original target until release or cancellation. A click requires pressing and releasing inside the same button. Removing the pressed target cancels the gesture.
+Bind any reactive property to `Motion.Value`. Press takes precedence over hover;
+transitions reverse from the current value and ease out by default. Set
+`linear: true` for linear interpolation.
+
+## Shadows
+
+`.Shadow(...)` applies to a component and its children. Blur is the Gaussian
+standard deviation in logical pixels (0–250). A shadow doesn’t enlarge the
+layout or the clickable area. Leave room inside the item or its edges will
+clip the shadow.

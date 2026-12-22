@@ -1,0 +1,71 @@
+# Testing
+
+Run these commands from the repository root in PowerShell on Windows with the .NET 10 SDK.
+
+```powershell
+dotnet test tests/Core.Tests -c Release
+dotnet run --project tests/LiveDesktop -c Release -- --check-accessibility
+```
+
+The second command uses hidden windows. It checks keyboard navigation and Windows UI Automation on a taskbar, in the command palette and in Settings. It simulates light and dark contrast themes without changing Windows settings or starting Narrator.
+
+## Longer runs
+
+The reload test normally loads and unloads a plugin 20 times and checks that cached snapshots let go of the assembly. Set `WTF_RELOAD_CYCLES` to run between 20 and 5,000 cycles.
+
+```powershell
+$env:WTF_RELOAD_CYCLES = '1000'
+dotnet test tests/Core.Tests -c Release --filter FullyQualifiedName~CachedSnapshots
+Remove-Item Env:WTF_RELOAD_CYCLES
+```
+
+The software rendering test runs only when `WTF_SOAK_SECONDS` is positive. It draws offscreen at a target of 60 frames per second and updates the text every 60 frames. The detailed output includes CPU time, allocations, private memory and handle counts. Exceeding a resource threshold produces a warning.
+
+```powershell
+$env:WTF_SOAK_SECONDS = '180'
+dotnet test tests/Core.Tests -c Release --filter FullyQualifiedName~SustainedSoftwareRendering --logger 'console;verbosity=detailed'
+Remove-Item Env:WTF_SOAK_SECONDS
+```
+
+## On the desktop
+
+Stop [TaskbarHost](UsingTaskbarHost.md) first. Use an interactive desktop where the tests can open windows and take keyboard focus. Run one check at a time.
+
+```powershell
+dotnet run --project tests/LiveDesktop -c Release -- --check-ui
+```
+
+This opens Settings on each display and checks placement, scaling, hit testing, scrolling and keyboard input. To check mixed DPI, set two displays to different scales before running it. Explorer stays visible.
+
+For the other checks, replace `--check-ui` with one of these flags:
+
+| Flag | What to expect |
+| --- | --- |
+| `--check-focus` | The test focuses a taskbar through UI Automation, selects a menu command, checks that Esc restores focus and opens a command palette. It simulates mouse input without moving the pointer so Windows will allow foreground activation. |
+| `--check-narrator` | Start Narrator first. Listen for “First” and “Second” during the pauses in the focus check. |
+| `--verify-live` | The test temporarily hides Explorer’s taskbars and checks that their visibility and appbar state recover after both a normal exit and an abrupt exit. |
+| `--watch-shell` | Open Task Manager first. When the test prints `Guard ready; Explorer hidden.`, restart **Windows Explorer** within 35 seconds. This can close folder windows. The test checks that the replacement stays active. |
+
+During taskbar replacement, **Ctrl+Alt+Shift+F10** requests emergency restoration.
+
+## Test the published host
+
+The [Counter script](../tests/LiveDesktop/Counter.ps1) registers the example, invokes **Increment** through UI Automation and looks for **Count: 1**. It disables the plugin, checks that the button disappears, stops the host and restores the catalog.
+
+```powershell
+dotnet publish TaskbarHost -c Release
+dotnet build examples/Counter -c Release
+.\tests\LiveDesktop\Counter.ps1
+```
+
+### Runtime recovery
+
+**Use a separate Windows test profile with no saved plugin catalog or preferences.** Stop TaskbarHost and TaskbarGuard before running the [recovery script](../tests/LiveDesktop/RuntimeProbe.ps1). The script deletes the catalog and preferences it creates during the test.
+
+```powershell
+dotnet publish TaskbarHost -c Release
+dotnet build tests/RuntimeProbe -c Release
+.\tests\LiveDesktop\RuntimeProbe.ps1
+```
+
+The probe briefly hides and restores Explorer’s taskbars, then saves a count of `1`. The script kills the runtime. After the supervisor restarts it, the probe must read the saved count and write `2`.

@@ -1,29 +1,36 @@
 # Plugin Services
 
-From the repository root in PowerShell, with .NET 10:
+[PluginServices.cs](PluginServices.cs) saves a separate count for each display.
+It also answers requests for the current count through the plugin bus. The
+example includes both ends of the conversation, so you only need one DLL.
+
+## Build and run
+
+From the repository root in PowerShell, with the .NET 10 SDK:
 
 ```powershell
-dotnet build examples/PluginServices
+dotnet build examples/PluginServices -c Release
 dotnet publish TaskbarHost -c Release
-$hostExe = ".\TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe"
-& $hostExe register (Resolve-Path .\examples\PluginServices\bin\Debug\net10.0\PluginServices.dll).Path
+$hostExe = (Resolve-Path .\TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe).Path
+$plugin = (Resolve-Path .\examples\PluginServices\bin\Release\net10.0\PluginServices.dll).Path
+& $hostExe register $plugin
 ```
 
-The top bar stores a per-monitor counter through the plugin's protected `Config` property
-(`PluginConfig`), loads and saves it asynchronously,
-publishes updates on the screen-local plugin bus, and exposes a request/reply bus
-handler. Another plugin can interoperate by declaring matching `BusContract` IDs
-and field types. The sample logs its own status subscription to demonstrate delivery.
-Changes are ignored until the initial load succeeds; saves are serialized and
-intermediate values coalesced. Failed loads and saves are displayed. A later click
-retries a failed save. Pending writes may be canceled when the plugin unloads.
-Settings follow the host-reported monitor ID, which can change with display configuration.
+Wait for **Ready** on the top bar, then click **+1** a few times. Once you
+see **Saved**, click **Read via bus**. The reply should match the displayed
+count. Disable and re-enable the plugin to check that it loads the saved value.
 
-The separate `Greeting` project compiles the introductory example in
-[Plugin development](../../docs/PluginDevelopment.md):
+`SaveNext` lets one write finish before starting another. If you click three
+times during a write, the next write saves the latest count. The key
+`count/{Monitor.Id}` keeps each display's value separate.
+
+Disable the plugin with:
 
 ```powershell
-dotnet build examples/PluginServices/Greeting
+& $hostExe disable sample.services
 ```
 
-Remove it with `& $hostExe disable sample.services`.
+To request the count from another plugin on the same display, copy the
+`ReadCount` and `CountReply` contracts and the `Bus.Send` call from
+[PluginServices.cs](PluginServices.cs). See the [plugin API](../../docs/Plugins.md)
+for how the bus checks messages.

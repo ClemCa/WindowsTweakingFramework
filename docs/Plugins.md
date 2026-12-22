@@ -1,179 +1,229 @@
-# Running the shared host
+# Plugin runtime and API reference
 
-This guide documents the supported plugin surface: `Plugin`, `Desktop` handles,
-UI builders, and the extension APIs below. Names such as `WindowsHost`,
-`ScreenThread`, `BarWindow`, `Engine`, and the renderer's `Widget` are host
-implementation details, not plugin entry points. Use `region.Widget` or
-`region.Icon` to register UI, and `Desktop`/`Monitor` services from `Initialize()`.
+For a working example, [build the Greeting plugin](PluginDevelopment.md).
+For installation and launcher commands, see [Using TaskbarHost](UsingTaskbarHost.md).
 
-Publish with `dotnet publish TaskbarHost -c Release`. Keep the publish folder together. The default build uses the .NET 10 runtime; `-r win-x64 --self-contained true` bundles it. Run as the signed-in desktop user, without elevation.
+## Module and metadata
 
-| Command | Effect |
-|---|---|
-| `TaskbarHost.exe` | Start or contact the host, restoring enabled plugins on startup. |
-| `TaskbarHost.exe register "C:\Plugins\Count\Count.dll"` | Start if needed, load the module on every screen and remember its path. |
-| `TaskbarHost.exe debug "C:\Plugins\Count\Count.dll"` | Enable the plugin and watch this DLL for rebuilds. |
-| `TaskbarHost.exe disable sample.count` | Unload the plugin and keep it disabled at startup. Re-enable it in **Manage Plugins** or register its DLL again. |
-| `TaskbarHost.exe disable core.taskbar` | Remove the secondary bar and its subtree. |
-| `TaskbarHost.exe enable core.taskbar` | Enable the built-in secondary bar. |
-| `TaskbarHost.exe stop` | Request shutdown. Enabled plugins stay in the startup list. |
+The host reads the ID from exactly one public `[Plugin]` class before creating
+instances. The type must be concrete and have a public parameterless
+constructor. IDs must be unique; `core.*` is reserved. Optional attribute
+metadata includes `Name`, `Author`, `Description`, `Version`, and `Website`.
 
-The launcher exits after the host replies. The first launch starts a supervisor (`--watch`) and a shared low-integrity process (`--runtime`); the supervisor restarts a failed runtime. Competing launches use a current-user named pipe scoped to the Windows session. Only one server owns the endpoint. Disabling the last external plugin leaves the runtime running. Restore happens when the host launches; there is no Windows login startup entry.
+The host creates one plugin instance per display. Use `Initialize` for work
+that needs `Desktop`, `Monitor` or other plugin services. They become available
+after the constructor returns. Override `Dispose` to release resources you
+acquired yourself, such as timers and subscriptions to external events.
 
-The secondary taskbar starts disabled unless explicitly enabled. To turn it on or manage other plugins, open the **Windows Taskbar Framework** notification-area icon and choose **Manage Plugins**. When the bar is enabled, the same command is available by right-clicking its Start or Actions button.
+Private dependencies should be deployed beside the module. The host shares its
+core assembly and resolves other dependencies in the module's load context.
+`PluginDirectory` identifies the module directory (or the application base
+directory when none is recorded).
 
-The runtime stores `settings-core.plugins.json` (registrations and enablement) and `host.log` in `LocalAppDataLow\WindowsTaskbarFramework`. It reads legacy settings from `%LOCALAPPDATA%\WindowsTaskbarFramework` if the corresponding file is missing. Supervisor and launcher errors go to `host.log` in that legacy directory. A failed restore is logged and skipped; the path remains available for a later retry. The launcher returns exit code 1 on error.
+## Registration and screen state
 
-## One project for both launcher and module
+`Plugins.Registered` lists the plugins available on this display.
+`Plugins.Loaded` lists the ones running here. Both return snapshots.
+Use `Plugins.Find(id)` or `Plugins.Get(id)` to inspect metadata and
+`Plugins.IsLoaded(id)` to check whether the instance is running.
+`Plugins.Load` and `Plugins.Unload` affect only this display. Use the host
+commands to change which plugins start on all displays.
 
-Use a .NET 10 `WinExe` referencing `WindowsTaskbarFramework.Core`. The generated apphost runs `Main`; the host imports the corresponding managed DLL. Place `TaskbarHost.exe` and its dependencies alongside the launcher, or pass its absolute path as `hostPath`. A class library can omit `Main` and use the register command directly.
+Use instance fields for state that belongs to one display. `Shared` holds
+one value per type across all instances of the same registration.
+`Shared.Read<T>(initial)` returns the current value or the supplied default.
+Pass immutable values to `Shared.Update<T>(initial, update)` and keep side
+effects out of `update`: competing writes can cause it to run more than once.
+
+## Desktop lookup
+
+| Interface | Create | Require | Optional lookup |
+|---|---|---|---|
+| `IDesktop` | `Bar(id, edge, thickness)` | `GetBar(id)` | `FindBar(id)` |
+| `IBar` | `Region(id, size)` | `GetRegion(id)` | `FindRegion(id)` |
+| `IRegion` | `Widget(id, build)` / `Icon(id, build)` | `GetItem(id)` | `FindItem(id)` |
+
+IDs must be unique within a parent. If the target is missing, `Get…` throws
+`InvalidOperationException` and `Find…` returns `null`. Both check once.
+
+`Widget(id, initialize)` calls the initializer once. Use `Component(...)`
+inside the widget to rebuild part of the [layout](Drawing.md) when its
+dependencies change.
+
+## Attaching to another plugin’s bar
+
+`Desktop.WhenAvailable` works whichever plugin loads first. This example
+uses `Taskbar` from `WindowsTaskbarFramework.BuiltIn`:
 
 ```csharp
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Hosting;
-using static WindowsTaskbarFramework.UI;
-
-[Plugin("sample.count", Name = "Window Count", Version = "1.0")]
-public sealed class CountPlugin : Plugin
-{
-    public static Task Main() =>
-        PluginLauncher.RegisterAsync(typeof(CountPlugin).Assembly.Location);
-
-    public override void Initialize()
-    {
-        var tray = Desktop.FindBar("taskbar")?.FindRegion("tray");
-        if (tray == null) return;
-        var count = Signal(Applications.Count);
-        DesktopChanged += () => count.Value = Applications.Count;
-        tray.Widget("count", Text(() => $"{count.Value} windows").Padding(6)).Width(Auto);
-    }
-}
+var clicks = Signal(0);
+var subscription = Desktop.WhenAvailable(Taskbar.Bar, Taskbar.Tray, tray =>
+    tray.Icon(Id, _ => Button(Text("+"), () => clicks.Value++).Label("Increment")));
 ```
 
-Export one public `Plugin` class with a public parameterless constructor and a unique `[Plugin]` ID outside `core.*`. `Name`, `Author`, `Description`, `Version` and `Website` are optional. `Metadata` and each registration's `Owner` expose immutable `PluginMetadata`. Inspect `Plugins.Registered` or `Plugins.Loaded` for snapshots, `Plugins.Get(id)` or `Plugins.Find(id)` for a registration, and `Plugins.IsRegistered(id)` or `Plugins.IsLoaded(id)` for membership. The host reads the ID before construction, creates one instance per monitor and supplies services before `Initialize()`. See [Hello World](../examples/HelloWorld/README.md) for a runnable class library.
+The callback runs as soon as the region is registered, even if it’s hidden.
+If the taskbar disappears and comes back, the callback runs again. Keeping
+`clicks` outside the callback preserves the count across those changes.
 
-Built-ins and external plugins use the same `Plugin` base class. Access `Desktop`, `Plugins`, `Monitor` and other services from `Initialize()` onward. Keep private dependencies alongside the DLL and locate assets through `PluginDirectory`. The host shares its core assembly and resolves other dependencies in the module's load context.
+Each subscription owns the items and property overrides it adds. If two
+callbacks change the same property, removing the most recent override exposes
+the previous value. Call `subscription.Dispose()` to undo your changes and
+stop listening. Removing the target ends the current attachment; unloading
+your plugin also ends the subscription. The host attributes callback failures
+to the plugin that registered the callback.
 
-## Declaring and finding desktop items
+## Async and cancellation
 
-| Declare a new resource | Require an existing one | Look up an optional one |
-|---|---|---|
-| `Desktop.Bar(id, edge, thickness)` | `Desktop.GetBar(id)` | `Desktop.FindBar(id)` |
-| `bar.Region(id, size)` | `bar.GetRegion(id)` | `bar.FindRegion(id)` |
-| `region.Widget(id, build)` or `region.Icon(id, build)` | `region.GetItem(id)` | `region.FindItem(id)` |
-
-Declarations reject duplicate IDs within a parent. `Get…` throws `InvalidOperationException` for a missing ID. `Find…` returns `null` and checks only what's present at the time of the call. For example, this skips the icon if the tray hasn't loaded yet:
+Change signals and UI on the display’s screen thread. A normal `await` in
+a screen callback resumes there. Pass `Stopping` to asynchronous operations
+and check cancellation before applying a result. For example, inside an
+async method:
 
 ```csharp
-Desktop.FindBar("taskbar")?.FindRegion("tray")?.Icon(Id, _ => Text("Hi"));
+var key = $"compact/{Monitor.Id}";
+var saved = await Config.ReadAsync(key, false, Stopping);
+Stopping.ThrowIfCancellationRequested();
+compact.Value = saved;
 ```
 
-Pass a node directly for simple content. For local logic, the widget initializer runs once at registration:
+Use `PostAsync(Action)` to return from a callback on another thread.
+`RunAsync(compute, apply)` runs `compute` on a worker and posts the result
+back to the screen. If the work only matters while a widget exists, use
+`widget.RunAsync` and `widget.Stopping`. Removing the widget cancels that
+work even if the plugin stays loaded.
+
+## Contributions
+
+Use `ContributionType<T>(id)` to invite other plugins on this display to
+supply implementations of `T`. Providers call `Contribute<T>(id, implementation)`
+and can load first. Both sides need the same CLR type. Two private copies of
+a contract assembly can produce distinct types, even with identical source.
+For plugins that only need to exchange data, use the [bus](#plugin-bus).
+
+Call `Get()` on the reader to take a snapshot in registration order. Then call
+`entry.TryInvoke(feature => ...)` on the screen thread. If the provider has
+unloaded, the call returns `false`. The host attributes exceptions in your
+`TryInvoke` callback to your plugin. Providers can dispose their registration
+to withdraw it before unload.
+
+## Query API
+
+The framework asks each processor how well it matches the search text.
+Only the highest scoring matches get to build a result. For example, this
+processor contributes to the built-in taskbar’s query group and shows the
+local time when you type `time`:
 
 ```csharp
-tray.Widget("counter", widget =>
-{
-    var clicks = Signal(0);
-    widget.Width(Auto);
-    return Button(Text(() => $"Clicks: {clicks.Value}"), () => clicks.Value++);
-});
-```
-
-Use `Component(layout => ...)` when the tree itself depends on size or a signal.
-Read `widget.Layout` in bindings after allocation. `widget.RunAsync(compute, apply)` runs work
-off-thread and applies on the screen. `widget.Stopping` is canceled when the item or a parent
-is removed. Creating a desktop handle doesn't create a native window; the first visible layout does.
-
-## Debug builds and recovery
-
-Call `PluginLauncher.DebugAsync(path)` or use the `debug` command once, then rebuild in place. The mode persists across host restarts. `IsDebug` exposes it to the plugin. Debug builds load managed assemblies and adjacent PDBs from streams, so `Assembly.Location` is empty. The host watches the main DLL, waits 400 ms for writes to settle, and creates a new load context, registration, shared data and instances. Changes to dependencies alone require rebuilding the main DLL or repeating `debug`. Native libraries can remain locked.
-
-The host validates the module and ID before switching. If initialization fails, it tries to recreate the previous instances from the last working registration. Check `host.log` for reloads, failures and stack traces with source locations when matching symbols are available. The debug launcher returns full exception details. Use `register` to switch back to regular loading.
-
-The host logs managed callback failures and restarts the affected plugin across screens. Concurrent reports during teardown count as one incident. Five incidents in a rolling 60 seconds disable that plugin in startup settings. Register it again (or `enable` a built-in) after fixing it. The supervisor restarts a host that exits with a nonzero code, stopping after five such exits in 60 seconds. A normal `stop` ends both processes. Process-wide crashes cannot always be attributed to an individual plugin.
-
-## Contribution types and Quick Actions
-
-A plugin declares a screen-local extension point with `ContributionType<T>("my.plugin.feature")`.
-The returned reader's `Get()` takes a snapshot in registration order. Call `entry.TryInvoke(feature => ...)`
-on the screen thread so unloaded entries are skipped and the host attributes failures to the provider.
-Providers use `Contribute<T>("my.plugin.feature", implementation)` and may load before the owner.
-Both sides must use the same contract type from a shared assembly. Dispose the returned registration to
-withdraw early. Unloading removes that plugin's registrations automatically.
-
-## Query processors
-
-Import `WindowsTaskbarFramework.BuiltIn`, `.Queries` and `.Drawing` under the same root.
-Declare a processor in `Initialize()` and optionally publish it to one or more groups:
-
-```csharp
-QueryProcessor("example.time",
-    query => query.Equals("time", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-    _ => new QueryResult("Local time", area => area.Text(DateTime.Now.ToString("T"),
-        40, Colors.White, alignment: Alignment.Center)))
+QueryProcessor("acme.time",
+    text => text.Equals("time", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
+    _ => new("Local time", area =>
+        area.Text(DateTime.Now.ToString("T"), 24, Colors.White)))
     .ContributeTo(Taskbar.Queries);
 ```
 
-Any plugin can call `var session = Queries(["example.time", Taskbar.Queries], maxResults: 2);`.
-On the screen thread, `session.Search(text)` returns the completed results so far.
-Render each with `result.Render(area)` in its own `DrawContext`. Read `session.Results` in
-a reactive binding or listen to `session.Changed` for asynchronous completions and provider changes.
-The session considers each processor once, ranks scores in `(0, 1]` and processes only the top N.
-Ties follow source order then registration order. Return zero to abstain.
+Return zero to skip a query or a confidence score above zero and up to one
+to compete for a result. Ties follow group order, then registration order.
+Keep scoring cheap: it runs on the screen thread for every search.
 
-To share parsing between scoring and processing, use `QueryProcessor(id, text => { ... })`.
-Return `null` for no match or `Match(score, () => Compute(parsed))` to defer work until selection.
-For asynchronous processing use `Match(score, async token => ...)` or the two-argument
-`async (text, token) => ...` processing callback. Scoring and synchronous processing run on the
-screen thread. Move expensive CPU work to `Task.Run` and honor the token.
-Repeated searches for the same text reuse the current results. New text, `Reset()`, provider changes
-and disposal cancel pending work and invalidate old callbacks. Use one session per independent
-consumer. Dispose short-lived sessions; plugin unload disposes the rest.
+If scoring requires parsing, use the overload that returns `null` or
+`Match(score, ...)`. The processing callback can then reuse the parsed value.
+Async processors receive a cancellation token.
 
-Pass `queries: session` to `ShowPalette` to place the selected previews automatically. Quick Actions uses
-`Queries(Taskbar.Queries)` (default limit one). The palette trims the query and inserts each preview
-after search entries with equal or higher confidence. When other results match, each preview gets
-one row (44 logical pixels); otherwise it gets the entire result area. Adapt via `area.Height`.
+To run a search, create a session with `Queries(Taskbar.Queries, maxResults: 2)`
+and call `session.Search(text)` on the screen thread. Read `session.Results`
+or subscribe to `session.Changed` for results that arrive asynchronously.
+Repeating the same search reuses its results. Changing the text or providers,
+calling `Reset()` or disposing the session cancels pending work.
 
-For example, `Example 2-2` scores 0.8 for either `2` or `2-2`. The calculator scores 0.2 for a
-number alone, 0.9 for an expression, and 1 for an explicit calculation such as `=2`.
+Pass `queries: session` to `ShowPalette` to display previews. `QueryResult`
+can supply an action for Enter or click, and `QueryInput` can handle right-drag
+and scroll events. Both types live in `WindowsTaskbarFramework.Queries`.
+See [HelloWorld.cs](../examples/HelloWorld/HelloWorld.cs) for a result with an action.
 
-An optional `Action: action => ...` callback on `QueryResult` handles Enter or a click on the preview.
-Return `true` to close or `false` to redraw and keep the query. Set `action.Feedback` for a message
-in the footer and `ActionLabel` on the processor for the default hint. The calculator calls
-`action.CopyText` with the displayed value. `action.CopyImage()` copies the preview at monitor resolution.
-The graph supplies a drawing callback to `CopyImage` to render a full-size plot even from a compact row.
-Both show **Copied!** on success and stay open.
+## Settings pages
 
-`Input: new QueryInput(RightDrag: ..., Scroll: ..., Hint: ...)` lets the winning processor
-handle right-button drag deltas in logical pixels and wheel movement in fractional notches.
-The palette redraws just that preview without running the search again. Drags must start
-on the preview; scrolling elsewhere still navigates the list.
+`Settings.Widget(id, content, height: 56, order: 0)` adds a row to your
+plugin’s own page. Pass a UI node or a `layout => ...` builder. Heights are
+in logical pixels and smaller orders appear first. Row IDs must be unique
+within your plugin on that page. Dispose the returned registration to remove
+a row before unload.
 
-Two independently enabled built-ins share the same expression syntax:
+To share a page, give it an ID. Only the plugin naming the page needs to
+supply a title:
 
-- `core.calculator`: try `2(3 + 4)`, `3.pow(2)`, `3 pow(2)`, `pow(3, 2)`, `3^2`, `3²`,
-  `√9`, `√(9)`, `sqrt 9` or `sqrt(9)`. A leading `=` is optional.
-- `core.graph`: try `2x`, `y²`, `y = √x`, `sin(y)`, `f(y) = 2y + 1` or `plot 3`. Use either
-  `x` or `y` for a 2D curve. Expressions with both variables, like `2x+y` or `sin(x)*cos(y)`,
-  give a 3D surface. `z = 2x+y` and `f(x,y) = 2x+y` also work. Each input ranges over `[-10, 10]`
-  initially and the vertical range adjusts to the samples. Trigonometric functions use radians.
-  Scroll over either graph to zoom around its center. Right-drag a 3D surface to orbit.
-  Copy preserves the view; changing the expression resets it.
+```csharp
+// In the app plugin:
+SettingsPage("acme", "Acme").Widget("account",
+    Text(() => $"Account: {account.Value}"));
 
-## Lifetime and layout
+// In the companion plugin:
+SettingsPage("acme").Widget("sync", Button(Text("Sync now"), Sync));
+```
 
-- Each monitor has its own synchronous `IPluginManager`, desktop and plugin instances. Use `Plugins.Load(id)` and `Plugins.Unload(id)` for screen-local changes. Launcher commands control persistent session-wide enablement. `Shared` holds shared snapshots for a registration.
-- One plugin can contribute several features in `Initialize`. For example, [`core.taskbar`](../core/Default/Taskbar/Plugin.cs) creates a bar, its `start`, `applications` and `tray` regions, their widgets, and the standalone `actions` menu. The [Quick Actions helper](../core/Default/Taskbar/QuickActions.cs) belongs to that same plugin. Disabling `core.taskbar` removes all these contributions together.
-- Any plugin can call `ShellLinks.Programs()` from `WindowsTaskbarFramework.Windows` to list user and shared Start shortcuts. Each `ShellLink` exposes `Name`, `Path`, `Icon` and `Launch()`. Listing shortcuts registers no menu.
-- Actions and Show Desktop appear only on the monitor under the pointer. The Actions button opens the palette on that monitor. It searches actions, pinned links, open windows and installed shortcuts. Select **Open Start menu** to open Start with its extensions, falling back to native Start when empty. No shortcut is registered.
-- The palette promotes the last three distinct selections across monitors for this host session. Recent Start pins fill any remaining slots. Typing ranks all results by fuzzy match.
-- Alongside Explorer, the 40 DIP bar shows the five most frequently launched Start pins, breaking ties by recency then pin order. `ShellLinks.StartUsageAsync()` uses Windows PowerShell's `Export-StartLayout` and `Get-StartApps`, caches the layout in memory and checks matching UserAssist counts and timestamps locally. Windows may omit launches or disable tracking. Framework launches count during this session. The bar falls back to All apps when export is unavailable. `ShellLinks.WaitForChangeAsync` watches for updates; use these APIs off the screen thread.
-- A trusted plugin can call `await bar.ReplaceExplorerAsync(Stopping)` on a visible `IBar` after an explicit user opt-in. Start one session across all monitors. Dispose the returned session to restore Explorer. The framework also releases it on bar removal or plugin unload. **Ctrl+Alt+Shift+F10** requests emergency restoration. See [guard behavior](BarWindows.md).
-- The 48 DIP replacement groups windows by executable on each screen, uses desktop shortcuts from the Windows taskbar pins folder, and shows a picker for multiple windows via `IItem.ShowMenu`. The network and volume glyphs open Quick Settings; the clock opens notifications. `ShellActions` sends Windows shortcuts, so keyboard remapping applies. Native notification icons, live device status, jump lists, thumbnails, packaged taskbar pins and Explorer's pin order are not mirrored.
-- Bars stack by edge. `MonitorId` filters a screen-local instance; use `VisibleWhen` for changing monitor roles. Regions and items sort by `Order`, then creation time. `Auto` regions sum pixel requests, using the bar thickness for each icon or unresolved item. Unspecified widget dimensions fill available space. Size changes queue another layout pass. Read `Chain` after allocation.
-- Registrations belong to the plugin that created them through its desktop handles, even inside another plugin's bar. Unload cancels work, detaches desktop notifications, removes menu sections and contributions, then calls `Dispose`. Removing a parent removes its subtree, including contributions from other plugins. Re-enable dependent plugins after recreating a parent.
-- Call `PostAsync` to return to the screen thread. Avoid blocking it or calling the launcher synchronously from it. Handle external subscriptions and resources in `Dispose`.
-- `disable` removes external registrations from all screens immediately. Registering the same path in regular mode within five minutes reuses the regular factory and shared data with fresh instances. Debug registration always reads the latest build. After five minutes the host drops its cache entry and calls `AssemblyLoadContext.Unload()`. The next registration loads the DLL again. Screen-local `Unload` and built-ins do not use this timer.
-- .NET releases the assembly and file locks when garbage collection reclaims the load context. Running plugin code or external references can delay that. Stop the host if you need to replace a DLL that's still locked.
-- Only register trusted DLLs. A shared process cannot contain a native crash, an unhandled background exception or a hung callback. The host catches initialization failures, skips failing menu providers, and hides widgets that throw during rendering.
+The title from the plugin whose ID matches the page ID takes precedence.
+Otherwise Settings uses another active contributor’s title, then the ID itself.
+Your own page stays separate even if its ID matches a shared page.
+
+## Saving preferences
+
+`Config.ReadAsync(key, fallback)`, `WriteAsync(key, value)` and
+`RemoveAsync(key)` accept an optional cancellation token. The framework
+stores JSON values under your plugin ID. Keys never become file paths.
+All displays share the same keys, so include `Monitor.Id` for per-display
+preferences. If several edits can arrive during a write, queue the saves as
+[Plugin Services](../examples/PluginServices/PluginServices.cs) does.
+
+## Plugin bus
+
+Plugins on the same display can exchange JSON without referencing one
+another’s assemblies. Both sides declare the same contract ID and shape.
+The bus validates messages and replies on the screen thread.
+
+- `Publish` calls active subscribers synchronously. `Subscribe` returns a
+  registration you can dispose.
+- `Set` stores a value that `Get` can read later. `Get` returns `null`
+  when no active provider has set a value.
+- `Handle` registers one handler per request ID. `Send` returns `null` if
+  there’s no handler or the host catches an error from it.
+
+```csharp
+var changed = new BusContract("acme.count.v1", ("count", BusField.Integer));
+Bus.Subscribe(changed, data => count.Value = data.GetProperty("count").GetInt32());
+Bus.Publish(changed, changed.Message(("count", 1)));
+```
+
+Use `BusShape` for nested data. Here each item needs a `label`, `detail` can
+contain any JSON value, and the sender can omit `note` or set it to `null`:
+
+```csharp
+var updated = new BusContract("acme.results.updated.v1", BusShape.Object(
+    ("items", BusShape.Array(BusShape.Object(
+        ("label", BusShape.String),
+        ("detail", BusShape.Any.Optional())))),
+    ("note", BusShape.String.Nullable().Optional())));
+
+var payload = System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(
+    """{"items":[{"label":"Active","detail":{"visible":true}}]}""");
+Bus.Publish(updated, payload);
+```
+
+`BusShape.Object` rejects unknown or duplicate properties. Field order
+doesn’t matter. Choose a new contract ID if you change the shape.
+
+`MessageFrom(value)` serializes and validates a complete JSON value. For
+types defined in a reloadable DLL, use `MessageFrom(value, typeInfo)` with
+source-generated `JsonTypeInfo<T>` or pass a `JsonElement` directly. Shared
+reflection caches can keep plugin types alive after unload.
+
+## Reloading a plugin
+
+The `debug` command watches the main DLL. Rebuild it after changing a
+dependency. Once the build finishes writing the DLL, the host loads it into
+a new assembly load context and creates fresh plugin instances. If initialization
+fails, the host tries to restore the working registration. Check
+[the runtime log](PrivilegeSeparation.md#where-files-go) for errors.
+
+The host reads managed assemblies from streams, so `Assembly.Location` is
+empty. Use `PluginDirectory` to find files beside the DLL. In debug mode the
+host also loads adjacent PDBs. Native libraries can stay locked until you stop
+the host. Run `register` on the same DLL to turn off automatic reloads.
