@@ -40,7 +40,7 @@ public sealed class PluginApiBoundaryTests
     {
         var metadata = typeof(PluginMetadata);
         Assert.True(metadata.IsSealed);
-        Assert.Equal(["Id", "Name", "Author", "Description", "Version", "Website"],
+        Assert.Equal(["Id", "Name", "Author", "Description", "Version", "Website", "ApiVersion"],
             metadata.GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 .Select(p => p.Name).ToArray());
         Assert.All(metadata.GetProperties(), property =>

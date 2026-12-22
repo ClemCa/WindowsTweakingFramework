@@ -161,7 +161,7 @@ public class ModuleTests
         return new(context);
     }
 
-    private sealed class TemporaryDirectory : IDisposable
+    internal sealed class TemporaryDirectory : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory().FullName;
         public void Dispose() => Directory.Delete(Path, true);

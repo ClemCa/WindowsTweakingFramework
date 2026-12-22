@@ -33,7 +33,7 @@ internal static class Program
                 case ["disable", var id]: await PluginLauncher.DisableAsync(id); break;
                 case ["enable", var id]: await PluginLauncher.EnableBuiltInAsync(id); break;
                 case ["stop"]: await PluginLauncher.StopAsync(); break;
-                default: throw new ArgumentException("Expected register <dll>, debug <dll>, disable <id>, enable <built-in>, stop or no arguments.");
+                default: throw new ArgumentException("Expected register <path>, debug <path>, disable <id>, enable <built-in>, stop or no arguments.");
             }
             return 0;
         }

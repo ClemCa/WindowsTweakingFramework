@@ -1,6 +1,6 @@
 # Plugin runtime and API reference
 
-For a working example, [build the Greeting plugin](PluginDevelopment.md).
+For a working example, [build the C# Greeting plugin](PluginDevelopment.md) or try the [Go and TypeScript counters](Bindings.md).
 For installation and launcher commands, see [Using TaskbarHost](UsingTaskbarHost.md).
 
 ## Module and metadata
@@ -9,6 +9,7 @@ The host reads the ID from exactly one public `[Plugin]` class before creating
 instances. The type must be concrete and have a public parameterless
 constructor. IDs must be unique; `core.*` is reserved. Optional attribute
 metadata includes `Name`, `Author`, `Description`, `Version`, and `Website`.
+`ApiVersion` selects the [framework API](Compatibility.md) the plugin requires. It defaults to 1.
 
 The host creates one plugin instance per display. Use `Initialize` for work
 that needs `Desktop`, `Monitor` or other plugin services. They become available

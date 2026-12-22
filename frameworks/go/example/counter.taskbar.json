@@ -1,0 +1,6 @@
+{
+  "id": "sample.go",
+  "name": "Go counter",
+  "apiVersion": 1,
+  "entry": "counter.exe"
+}

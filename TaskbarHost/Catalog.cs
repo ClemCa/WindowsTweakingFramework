@@ -59,9 +59,9 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     private const string Settings = "core.plugins";
     private sealed record Entry(string Id, string Path, bool Debug = false, bool Disabled = false, string? Name = null);
     private sealed record Startup(Entry[] Plugins, string[] Disabled, string[]? Enabled = null);
-    private sealed class Module(PluginAssembly context, PluginRegistration registration)
+    private sealed class Module(PluginAssembly? context, PluginRegistration registration)
     {
-        internal PluginAssembly Context => context;
+        internal PluginAssembly? Context => context;
         internal PluginRegistration Registration => registration;
         internal Timer? Expiry;
         internal BuildWatch? Watch;
@@ -122,15 +122,15 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 
     private Module Prepare(string path, bool debug, string? expected)
     {
+        bool manifest = path.EndsWith(".taskbar.json", StringComparison.OrdinalIgnoreCase);
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
-            !string.Equals(Path.GetExtension(path), ".dll", StringComparison.OrdinalIgnoreCase))
-            throw new ArgumentException("Expected an absolute local DLL path.");
+            !(manifest || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException("Expected an absolute local DLL or .taskbar.json path.");
         if (!File.Exists(path)) throw new FileNotFoundException("Plugin not found.", path);
-        var context = new PluginAssembly(path, debug);
+        var context = manifest ? null : new PluginAssembly(path, debug);
         try
         {
-            var assembly = context.ReadAssembly(path);
-            var registration = Discover(assembly);
+            var registration = context == null ? ExternalPlugin.Read(path) : Discover(context.ReadAssembly(path));
             registration.Directory = Path.GetDirectoryName(path);
             registration.Debug = debug;
             if (expected != null && registration.Id != expected)
@@ -142,7 +142,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             if (debug) prepared.Watch = new BuildWatch(path, () => Reload(path, prepared));
             return prepared;
         }
-        catch { context.Unload(); throw; }
+        catch { context?.Unload(); throw; }
     }
 
     private async Task<string> EnableAsync(string path, bool debug, string? expected = null)
@@ -150,7 +150,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         modules.TryGetValue(path, out var old);
         if (old != null && expected != null && old.Registration.Id != expected)
             throw new InvalidOperationException($"Expected {expected}, found {old.Registration.Id}.");
-        if (old != null && expected != null && !debug && !old.Registration.Debug && old.Context.IsCurrent)
+        if (old != null && expected != null && !debug && !old.Registration.Debug && old.Context?.IsCurrent == true)
         {
             old.Expiry?.Dispose();
             old.Expiry = null;
@@ -177,7 +177,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
                 try { await runtime.DisableAsync(next.Registration.Id); }
                 catch (Exception e) { report(next.Registration.Id, e); }
             }
-            next.Context.Unload();
+            next.Context?.Unload();
             if (running)
             {
                 try { await runtime.EnableAsync(old!.Registration); }
@@ -188,7 +188,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         modules[path] = next;
         old?.Watch?.Dispose();
         old?.Expiry?.Dispose();
-        old?.Context.Unload();
+        old?.Context?.Unload();
         return next.Registration.Id;
     }
 
@@ -211,7 +211,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             {
                 modules.Remove(path);
                 timer!.Dispose();
-                module.Context.Unload();
+                module.Context?.Unload();
             }
             return Task.CompletedTask;
         }), null, TimeSpan.FromMinutes(5), Timeout.InfiniteTimeSpan);

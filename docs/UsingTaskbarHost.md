@@ -23,13 +23,13 @@ Run `& $hostExe` followed by the arguments below. Starting the host restores ena
 | Arguments | Effect |
 | --- | --- |
 | *none* | Start the host or connect to the running instance. |
-| `register <dll>` | Load a local plugin DLL and save its path. |
-| `debug <dll>` | Register a DLL and watch for rebuilds. The watch setting persists across launches. |
+| `register <path>` | Load a local C# DLL or [Go or TypeScript manifest](Bindings.md) and save its path. |
+| `debug <path>` | Register the plugin and watch the specified file for changes. The watch setting persists across launches. |
 | `disable <id>` | Unload a plugin’s UI and keep the plugin disabled on subsequent launches. |
 | `enable <built-in>` | Enable a built-in plugin by ID. |
 | `stop` | Stop the host and all plugins, preserving the catalog and preferences. |
 
-For example, `& $hostExe enable core.taskbar` enables the built-in bar. To re-enable an external plugin, use **Manage Plugins** or run `register` or `debug` again with its DLL path. Keep the DLL and its dependencies in a stable local directory.
+For example, `& $hostExe enable core.taskbar` enables the built-in bar. To re-enable an external plugin, use **Manage Plugins** or run `register` or `debug` again with its path. Keep the plugin and its dependencies in a stable local directory.
 
 TaskbarHost is a Windows GUI executable. In PowerShell scripts, pipe a command to `Out-Null` to wait for the launcher to finish before sending another command. Check `$LASTEXITCODE` for success (`0`) or failure (`1`).
 
@@ -48,6 +48,6 @@ On a taskbar or Settings button with a context menu, press **Shift+F10** or the 
 ## Troubleshooting
 
 - **No tray icon:** Check the notification area overflow. If the plugin manager is disabled, run `& $hostExe enable core.plugin-manager` with the host running.
-- **A plugin fails to load:** Check the DLL path, its dependencies and the [plugin entry point](PluginDevelopment.md). Look for the plugin ID in the runtime log.
+- **A plugin fails to load:** Check the path, dependencies and [API version](Compatibility.md). Look for the plugin ID in the runtime log.
 - **No error in the terminal:** The launcher and supervisor log to `%LOCALAPPDATA%\WindowsTaskbarFramework\host.log`. The runtime log is typically `%USERPROFILE%\AppData\LocalLow\WindowsTaskbarFramework\host.log`. See [Privilege separation](PrivilegeSeparation.md) for storage details.
 - **Windows taskbars are hidden during replacement:** Press **Ctrl+Alt+Shift+F10** while the guard is active to request restoration across all displays. See [Windows host](WindowsHost.md) for how recovery works.

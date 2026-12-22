@@ -2,7 +2,7 @@
 
 Only install plugins you trust. Windows restricts where a plugin can write, but it can still read much of your data, use the network, call native code and start other programs.
 
-All plugins, including the built-ins, run in one low-integrity process. A plugin can change another plugin’s settings, block a display’s UI thread or crash the runtime. There are no per-plugin CPU or memory limits. Keep secrets out of plugin configuration.
+The low-integrity runtime loads C# plugins and the built-ins. It starts a child process for each Go or TypeScript plugin on each display. These children inherit the runtime’s low integrity. A plugin can change another plugin’s settings, block a display’s UI thread or crash the runtime. There are no per-plugin CPU or memory limits. Keep secrets out of plugin configuration.
 
 ## What runs under your account
 

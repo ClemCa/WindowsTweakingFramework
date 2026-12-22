@@ -1,0 +1,10 @@
+import { run, UI } from './index.js';
+
+run(plugin => {
+  const count = UI.signal(0);
+  plugin.desktop().whenAvailableWithRegionId('taskbar', 'tray', region => {
+    const label = UI.textDynamic(() => `TypeScript: ${count.value()}`);
+    region.widget('counter', UI.button(label, () => count.setValue(Number(count.value()) + 1)));
+  });
+  plugin.settings().widget('reset', UI.button(UI.text('Reset TypeScript counter'), () => count.setValue(0)));
+});

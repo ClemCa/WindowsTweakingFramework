@@ -5,7 +5,15 @@ namespace WindowsTaskbarFramework.Hosting;
 /// <summary>Validated once per plugin type, shared by all screen instances.</summary>
 internal sealed class PluginRegistration
 {
-    private readonly Type type;
+    private readonly Func<Plugin> create;
+
+    internal PluginRegistration(PluginMetadata metadata, Func<Plugin> create)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(metadata.Id);
+        Framework.Require(metadata.Id, metadata.ApiVersion);
+        Metadata = metadata;
+        this.create = create;
+    }
 
     public PluginRegistration(Type type)
     {
@@ -15,15 +23,16 @@ internal sealed class PluginRegistration
         var attribute = type.GetCustomAttribute<PluginAttribute>()
             ?? throw new InvalidOperationException($"{type.Name} needs a [Plugin] attribute.");
         ArgumentException.ThrowIfNullOrWhiteSpace(attribute.Id);
+        Framework.Require(attribute.Id, attribute.ApiVersion);
         Metadata = new(attribute.Id, attribute.Name ?? attribute.Id, attribute.Author,
-            attribute.Description, attribute.Version, attribute.Website);
-        this.type = type;
+            attribute.Description, attribute.Version, attribute.Website) { ApiVersion = attribute.ApiVersion };
+        create = () => (Plugin)Activator.CreateInstance(type)!;
     }
 
     public PluginMetadata Metadata { get; }
     public string Id => Metadata.Id;
     internal bool EnabledByDefault { get; init; } = true;
-    internal Plugin Create() => (Plugin)Activator.CreateInstance(type)!;
+    internal Plugin Create() => create();
     public PluginData Shared { get; } = new();
     internal string? Directory { get; set; }
     internal bool Debug { get; set; }

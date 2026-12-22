@@ -1,6 +1,6 @@
 # WindowsTaskbarFramework
 
-Build a Windows taskbar in C#, add a widget to an existing bar, or give a plugin its own Settings page. Each display gets its own plugin instance. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
+Build a Windows taskbar in C#, Go or TypeScript, add a widget to an existing bar, or give a plugin its own Settings page. Each display gets its own plugin instance. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
 
 ## Run Hello World
 
@@ -25,11 +25,11 @@ To disable the sample and stop the host:
 & $hostExe stop
 ```
 
-**Only load plugins you trust.** Plugins share a low-integrity process and can read user data and interfere with one another. See [Privilege separation](docs/PrivilegeSeparation.md) for the security boundary.
+**Only load plugins you trust.** Plugins run at low integrity and can read user data and interfere with one another. See [Privilege separation](docs/PrivilegeSeparation.md) for the security boundary.
 
 ## Build a plugin
 
-Start with [Writing a plugin](docs/PluginDevelopment.md) or open one of the runnable examples:
+Start with [Writing a C# plugin](docs/PluginDevelopment.md) or [Go and TypeScript](docs/Bindings.md). See the [compatibility table](docs/Compatibility.md) to choose an API version.
 
 | Example | What to look for |
 | --- | --- |
