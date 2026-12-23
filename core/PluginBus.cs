@@ -230,6 +230,11 @@ public sealed class BusContract
     };
 }
 
+internal interface IAsyncJsonHandler
+{
+    Task<JsonElement> Request(object? caller, JsonElement value);
+}
+
 public sealed class PluginBus
 {
     private readonly Plugin owner;
@@ -354,13 +359,28 @@ public sealed class PluginBus
 
     public JsonElement? Send(BusContract request, BusContract reply, JsonElement data)
     {
+        if (Handler(request)?.Handle?.Target is IAsyncJsonHandler)
+            throw new InvalidOperationException("Use SendAsync for external handlers.");
+        return SendAsync(request, reply, data).GetAwaiter().GetResult();
+    }
+
+    public ValueTask<JsonElement?> SendAsync(BusContract request, BusContract reply, JsonElement data) =>
+        SendAsync(request, reply, data, InvokeAsync);
+
+    /// <summary>Invoke a JSON contribution from either a managed or external provider.</summary>
+    public static ValueTask<JsonElement> InvokeAsync(Func<JsonElement, JsonElement> handler, JsonElement data) =>
+        handler.Target is IAsyncJsonHandler remote ? new(remote.Request(null, data)) : new(handler(data));
+
+    internal async ValueTask<JsonElement?> SendAsync(BusContract request, BusContract reply, JsonElement data,
+        Func<Func<JsonElement, JsonElement>, JsonElement, ValueTask<JsonElement>> invoke)
+    {
         ArgumentNullException.ThrowIfNull(reply);
         var entry = Handler(request);
         var message = request.Validate(data);
         if (entry == null) return null;
         if (!reply.Accepts(entry.Reply!)) throw new InvalidOperationException($"Incompatible reply for '{request.Id}'.");
         using var restore = entry.Scope.Enter();
-        try { return reply.Validate(entry.Handle!(message)); }
+        try { return reply.Validate(await invoke(entry.Handle!, message)); }
         catch (Exception e) when (owner.Screen.ReportFailure != null)
         {
             owner.Screen.ReportFailure(entry.Owner.Id, e);

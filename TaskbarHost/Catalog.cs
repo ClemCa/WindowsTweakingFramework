@@ -8,12 +8,14 @@ using WindowsTaskbarFramework.Windows;
 internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 {
     private readonly PluginRuntime runtime;
+    private readonly LocalSettingsStore store;
     private readonly Action<string, Exception> report;
     private readonly SemaphoreSlim gate = new(1, 1);
     private bool stopped;
 
-    internal Catalog(Action<string, Exception> report)
+    internal Catalog(Action<string, Exception> report, LocalSettingsStore? store = null)
     {
+        this.store = store ?? LocalSettings.Store;
         this.report = report;
         runtime = new PluginRuntime(Failed);
     }
@@ -73,7 +75,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     {
         try
         {
-            var state = await LocalSettings.Store.ReadAsync(Settings, startup);
+            var state = await store.ReadAsync(Settings, startup);
             if (state.Plugins == null || state.Disabled == null ||
                 state.Plugins.Any(e => e == null || string.IsNullOrWhiteSpace(e.Id) || string.IsNullOrWhiteSpace(e.Path)))
                 throw new JsonException("Invalid startup catalog.");
@@ -136,7 +138,8 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             if (expected != null && registration.Id != expected)
                 throw new InvalidOperationException($"Expected {expected}, found {registration.Id}.");
             if (registration.Id.StartsWith("core.", StringComparison.OrdinalIgnoreCase) ||
-                modules.Any(p => !modules.Comparer.Equals(p.Key, path) && p.Value.Registration.Id == registration.Id))
+                modules.Any(p => p.Value.Expiry == null && !modules.Comparer.Equals(p.Key, path) &&
+                    p.Value.Registration.Id == registration.Id))
                 throw new InvalidOperationException($"Reserved or duplicate ID: {registration.Id}");
             var prepared = new Module(context, registration);
             if (debug) prepared.Watch = new BuildWatch(path, () => Reload(path, prepared));
@@ -229,6 +232,15 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         var next = startup with { Plugins = [.. startup.Plugins.Where(e => e.Id != id), entry] };
         try { await SaveAsync(next); }
         catch { await DeactivateAsync(path); throw; }
+
+        // A moved plugin can no longer be re-enabled from its cached location.
+        foreach (var (previous, module) in modules.Where(p => p.Value.Expiry != null &&
+                     p.Value.Registration.Id == id).ToArray())
+        {
+            modules.Remove(previous);
+            module.Expiry!.Dispose();
+            module.Context?.Unload();
+        }
     }
 
     internal async Task DisableAsync(string id)
@@ -312,7 +324,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 
     private async Task SaveAsync(Startup next)
     {
-        await LocalSettings.Store.WriteAsync(Settings, next);
+        await store.WriteAsync(Settings, next);
         startup = next;
     }
 

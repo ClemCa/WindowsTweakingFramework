@@ -23,7 +23,7 @@ If a plugin callback fails, the runtime logs the error and tries to restart that
 
 If the whole runtime exits with an error, the supervisor starts a new one and reloads the saved catalog. After five such exits within 60 seconds, the supervisor stops retrying. Check `host.log` and start the host manually once you’ve corrected the problem.
 
-Windows ends the runtime when the last handle to its job closes. Programs launched by plugins can outlive that job. The [Explorer guard](BarWindows.md#replacing-explorers-taskbar) runs independently so it can restore the Windows taskbars if the runtime exits.
+Windows ends the runtime when the last handle to its job closes. The runtime owns a separate job for each Go or TypeScript plugin process, so Windows ends those processes even if the runtime crashes. Programs launched by plugins can stay open. The [Explorer guard](BarWindows.md#replacing-explorers-taskbar) runs independently so it can restore the Windows taskbars if the runtime exits.
 
 ## Where files go
 

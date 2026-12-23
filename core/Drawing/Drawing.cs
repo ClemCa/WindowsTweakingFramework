@@ -86,6 +86,8 @@ public sealed record DrawPixels(PixelRect Rect, int Width, int Height, ReadOnlyM
 public sealed class DrawContext
 {
     private readonly List<DrawCommand> commands = [];
+    internal void Replay(IReadOnlyList<DrawCommand> snapshot) => commands.AddRange(snapshot);
+    internal Action<DrawBatch>? Publish { get; init; }
     public DrawContext(DrawChain chain) => Chain = chain;
     public DrawChain Chain { get; }
     public MonitorContext Monitor => Chain.Monitor;

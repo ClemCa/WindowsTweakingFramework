@@ -8,7 +8,7 @@ using WindowsTaskbarFramework.Queries;
 using PixelCanvas = BindingApi.PixelCanvas;
 using static BindingApi;
 
-internal sealed class BindingSession(ExternalPlugin plugin, Func<int, object?[], JsonElement> callback, bool node)
+internal sealed partial class BindingSession(ExternalPlugin plugin, bool node)
 {
     private readonly Dictionary<int, object> references = [];
     private int next;
@@ -16,18 +16,30 @@ internal sealed class BindingSession(ExternalPlugin plugin, Func<int, object?[],
     private sealed record PendingQuery(TaskCompletionSource<QueryResult> Result, CancellationToken Token,
         CancellationTokenRegistration Registration, Desktop.CallbackScope Scope);
 
-    private ValueTask<QueryResult> StartQuery(int id, CancellationToken token)
+    private async ValueTask<QueryResult> ProcessAsync(int callback, object?[] args, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        var reply = await plugin.CallbackAsync(callback, args);
+        if (reply.ValueKind != JsonValueKind.Object || !reply.TryGetProperty("pending", out var pending))
+            return (QueryResult)Import(reply, typeof(QueryResult))!;
+        int id = pending.GetInt32();
         var result = new TaskCompletionSource<QueryResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var scope = plugin.CaptureScope();
         var registration = token.Register(() => _ = plugin.Screen.InvokeAsync(() => FinishQuery(id)));
         queries.Add(id, new(result, token, registration, scope));
-        return new(result.Task);
+        return await result.Task;
+    }
+
+    internal async Task QueryReady(int id)
+    {
+        // A fast worker may publish readiness before its pending reply is imported.
+        await plugin.ConfidenceReady;
+        FinishQuery(id);
     }
 
     // Both readiness and cancellation arrive on the screen queue. Only the first
     // one consumes the one-shot callback, and cancellation wins a race with readiness.
-    internal void FinishQuery(int id)
+    private async void FinishQuery(int id)
     {
         if (!queries.Remove(id, out var query)) return;
         query.Registration.Dispose();
@@ -35,7 +47,7 @@ internal sealed class BindingSession(ExternalPlugin plugin, Func<int, object?[],
         try
         {
             using var restore = query.Scope.Enter();
-            var reply = callback(id, [cancelled]);
+            var reply = await plugin.CallbackAsync(id, [cancelled]);
             if (cancelled) query.Result.TrySetCanceled();
             else if (reply.TryGetProperty("error", out var error))
                 query.Result.TrySetException(new InvalidOperationException(error.GetString()));
@@ -105,30 +117,53 @@ internal sealed class BindingSession(ExternalPlugin plugin, Func<int, object?[],
     private Delegate Bind(int id, Type type)
     {
         var lease = new CallbackLease(id, expired);
-        if (type == typeof(Action<WindowsTaskbarFramework.Drawing.PixelCanvas>))
-            return (Action<WindowsTaskbarFramework.Drawing.PixelCanvas>)(canvas =>
+        if (type == typeof(Func<JsonElement, JsonElement>))
+            return (Func<JsonElement, JsonElement>)new JsonHandler(this, lease).Invoke;
+        if (type == typeof(Func<IWidget, UiNode>))
+            return (Func<IWidget, UiNode>)(widget =>
             {
-                var proxy = new PixelCanvas(canvas.Width, canvas.Height);
-                var handle = Export(proxy, typeof(PixelCanvas));
-                int key = next;
-                try
+                var content = new Signal<UiNode>(UI.Text(""));
+                _ = InitializeAsync();
+                return UI.Component(() => content.Value);
+
+                async Task InitializeAsync()
                 {
-                    callback(lease.Id, [handle]);
-                    proxy.Buffer.CopyTo(canvas.Pixels);
+                    var result = await plugin.CallbackAsync(lease.Id, [Export(widget, typeof(IWidget))]);
+                    content.Value = (UiNode)Import(result, typeof(UiNode))!;
                 }
-                finally { references.Remove(key); }
             });
         var invoke = type.GetMethod("Invoke")!;
         var args = invoke.GetParameters().Select(p => Expression.Parameter(p.ParameterType)).ToArray();
+        var snapshot = new Snapshot(this, lease, invoke.ReturnType);
         object? Dispatch(object?[] values)
         {
-            var reply = callback(lease.Id, values.Select((v, i) => Export(v, args[i].Type)).ToArray());
-            if (invoke.ReturnType == typeof(void)) return null;
-            if (invoke.ReturnType == typeof(ValueTask<QueryResult>) && reply.ValueKind == JsonValueKind.Object &&
-                reply.TryGetProperty("pending", out var pending))
-                return StartQuery(pending.GetInt32(), (CancellationToken)values[^1]!);
-            var value = Import(reply, Result(invoke.ReturnType));
-            return IsTask(invoke.ReturnType) ? Activator.CreateInstance(invoke.ReturnType, value) : value;
+            object?[] Encode() => values.Select((v, i) => Export(v, args[i].Type)).ToArray();
+            if (type == typeof(Func<string, double>) || type == typeof(Func<string, QueryMatch>))
+                return Import(plugin.Confidence(lease.Id, Encode()), invoke.ReturnType);
+            if (invoke.ReturnType == typeof(ValueTask<QueryResult>))
+                return ProcessAsync(lease.Id, Encode(), (CancellationToken)values[^1]!);
+            if (values is [IDeferredPaletteAction action])
+            {
+                action.Completion = RunAsync();
+                return false;
+                async Task<bool> RunAsync() => (await plugin.CallbackAsync(lease.Id, Encode())).GetBoolean();
+            }
+            if (values is [DrawContext { Publish: { } publish } area, ..])
+            {
+                _ = RedrawAsync();
+                return null;
+                async Task RedrawAsync()
+                {
+                    await plugin.CallbackAsync(lease.Id, Encode());
+                    publish(area.Finish());
+                }
+            }
+            if (invoke.ReturnType == typeof(void) && !values.Any(v => v is DrawContext))
+            {
+                _ = plugin.CallbackAsync(lease.Id, Encode());
+                return null;
+            }
+            return snapshot.Read(values, args);
         }
         var call = Expression.Invoke(Expression.Constant((Func<object?[], object?>)Dispatch),
             Expression.NewArrayInit(typeof(object), args.Select(p => Expression.Convert(p, typeof(object)))));
@@ -136,7 +171,7 @@ internal sealed class BindingSession(ExternalPlugin plugin, Func<int, object?[],
             args).Compile(preferInterpretation: true);
     }
 
-    internal object? Invoke(string key, JsonElement message)
+    internal async ValueTask<object?> InvokeAsync(string key, JsonElement message)
     {
         if (message.TryGetProperty("release", out var release) && release.ValueKind == JsonValueKind.Array)
             foreach (var id in release.EnumerateArray()) references.Remove(id.GetInt32());
@@ -145,11 +180,47 @@ internal sealed class BindingSession(ExternalPlugin plugin, Func<int, object?[],
         if (key == "invoke")
         {
             var function = (Func<JsonElement, JsonElement>)references[target];
-            return Export(function(input[0]), typeof(JsonElement));
+            return Export(await InvokeJsonAsync(function, input[0]), typeof(JsonElement));
         }
         var op = Operations[key];
         var instance = op.Static ? null : references[target];
         if (!op.Static && !op.Owner.IsInstanceOfType(instance)) throw new InvalidDataException("Wrong receiver.");
+        if (instance is DrawContext context && op.Member.Name is "Pixels" or "Custom")
+        {
+            await PaintAsync(context, op.Parameters[0].ParameterType, input[0].GetInt32());
+            return null;
+        }
+        if (instance is IDeferredPaletteAction action && op.Member.Name == "CopyImage" &&
+            input.GetArrayLength() > 0 && input[0].ValueKind == JsonValueKind.Number)
+        {
+            var area = action.CreateImage();
+            await PaintAsync(area, typeof(Action<DrawContext>), input[0].GetInt32());
+            return ((IPaletteAction)instance).CopyImage(targetArea => targetArea.Replay(area.Finish().Commands));
+        }
+        if (instance is PluginBus bus && op.Member.Name == "Send")
+        {
+            var answer = await bus.SendAsync((BusContract)Import(input[0], typeof(BusContract))!,
+                (BusContract)Import(input[1], typeof(BusContract))!, input[2], InvokeJsonAsync);
+            return Export(answer, typeof(JsonElement));
+        }
+        if (instance is PluginData data && op.Member.Name == "Update")
+        {
+            int callback = input[1].GetInt32();
+            var updated = await data.UpdateJsonAsync(input[0], async current =>
+                await plugin.NestedAsync(callback, [Export(current, typeof(JsonElement))]));
+            return Export(updated, typeof(JsonElement));
+        }
+        if (op.Member.Name is "QueryProcessor" or "Match" && op.Parameters[^1].ParameterType is var process &&
+            (process == typeof(Func<string, QueryResult>) || process == typeof(Func<QueryResult>)))
+        {
+            var lease = new CallbackLease(input[op.Parameters.Length - 1].GetInt32(), expired);
+            if (process == typeof(Func<QueryResult>))
+                return Export(new QueryMatch(input[0].GetDouble(), token => ProcessAsync(lease.Id, [], token)), typeof(QueryMatch));
+            var score = (Func<string, double>)Import(input[1], typeof(Func<string, double>))!;
+            var processor = plugin.RegisterProcessor(input[0].GetString()!, score,
+                (text, token) => ProcessAsync(lease.Id, [text], token));
+            return Export(processor, typeof(QueryProcessor));
+        }
         int n = 0;
         var values = new object?[op.Parameters.Length];
         foreach (var p in op.Parameters)

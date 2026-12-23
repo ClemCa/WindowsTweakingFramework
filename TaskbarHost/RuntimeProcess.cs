@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
@@ -17,6 +18,7 @@ internal sealed class RuntimeProcess : IDisposable
     private const uint CreateNoWindow = 0x08000000;
     private const uint JobSilentBreakawayOk = 0x1000, JobKillOnClose = 0x2000;
     private const uint JobListAttribute = 0x0002000D;
+    private const uint HandleListAttribute = 0x00020002, StartUseStdHandles = 0x100;
     private const int JobExtendedLimitInformation = 9;
     private const int ErrorInsufficientBuffer = 122;
     private const string LowIntegritySid = "S-1-16-4096";
@@ -89,32 +91,51 @@ internal sealed class RuntimeProcess : IDisposable
 
     public void Dispose() => job.Dispose();
 
-    private static RuntimeProcess Launch(string executable, string arguments, SafeAccessTokenHandle token)
+    // Each plugin gets a job owned only by the runtime. Attach it at creation so even
+    // a runtime crash during launch cannot leave an unowned plugin running.
+    internal static RuntimeProcess StartPlugin(string entry, bool node, string directory,
+        AnonymousPipeServerStream input, AnonymousPipeServerStream output)
+    {
+        try
+        {
+            return Launch(node ? "node.exe" : entry, node ? $"\"{entry}\"" : "", null, directory,
+                input.ClientSafePipeHandle.DangerousGetHandle(), output.ClientSafePipeHandle.DangerousGetHandle());
+        }
+        finally
+        {
+            input.DisposeLocalCopyOfClientHandle();
+            output.DisposeLocalCopyOfClientHandle();
+        }
+    }
+
+    private static RuntimeProcess Launch(string executable, string arguments, SafeAccessTokenHandle? token,
+        string? directory = null, nint input = 0, nint output = 0)
     {
         var job = CreateJobObject(0, null);
         try
         {
             Check(!job.IsInvalid);
-            // Start the runtime in the job explicitly. Its children can start outside it,
-            // so closing the runtime job does not also shut down applications it launched.
+            // Desktop applications launched by either process must survive teardown.
             ExtendedLimits limits = new() { Basic = new() { Flags = JobKillOnClose | JobSilentBreakawayOk } };
             Check(SetInformationJobObject(job, JobExtendedLimitInformation, ref limits, Marshal.SizeOf<ExtendedLimits>()));
-            var info = CreateSuspended(executable, arguments, token, job);
+            var info = CreateSuspended(executable, arguments, token, job, directory, input, output);
             var process = new SafeProcessHandle(info.Process, ownsHandle: true);
             using var thread = new SafeFileHandle(info.Thread, ownsHandle: true);
             try
             {
-                Check(OpenProcessToken(info.Process, TokenQuery, out var child));
-                using (child)
-                    VerifyToken(child);
+                if (token != null)
+                {
+                    Check(OpenProcessToken(info.Process, TokenQuery, out var child));
+                    using (child) VerifyToken(child);
+                }
                 Check(IsProcessInJob(process, job, out bool inJob));
                 if (!inJob)
-                    throw new InvalidOperationException("The taskbar runtime is outside its job.");
+                    throw new InvalidOperationException("The child process is outside its job.");
                 int id = checked((int)info.ProcessId);
                 uint previousSuspendCount = ResumeThread(thread);
                 Check(previousSuspendCount != uint.MaxValue);
                 if (previousSuspendCount != 1)
-                    throw new InvalidOperationException("The taskbar runtime had an unexpected suspension count.");
+                    throw new InvalidOperationException("The child process had an unexpected suspension count.");
                 return new RuntimeProcess(id, job, process);
             }
             catch
@@ -131,18 +152,19 @@ internal sealed class RuntimeProcess : IDisposable
         }
     }
 
-    private static ProcessInformation CreateSuspended(string executable, string arguments, SafeAccessTokenHandle token,
-        SafeFileHandle job)
+    private static ProcessInformation CreateSuspended(string executable, string arguments, SafeAccessTokenHandle? token,
+        SafeFileHandle job, string? directory, nint input, nint output)
     {
+        int count = token == null ? 2 : 1;
         nuint size = 0;
-        if (InitializeProcThreadAttributeList(0, 1, 0, ref size) ||
+        if (InitializeProcThreadAttributeList(0, count, 0, ref size) ||
             Marshal.GetLastWin32Error() != ErrorInsufficientBuffer)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not size the runtime process attribute list.");
         int listSize = checked((int)size);
-        nint list = Marshal.AllocHGlobal(checked(listSize + IntPtr.Size));
+        nint list = Marshal.AllocHGlobal(checked(listSize + 3 * IntPtr.Size));
         try
         {
-            Check(InitializeProcThreadAttributeList(list, 1, 0, ref size));
+            Check(InitializeProcThreadAttributeList(list, count, 0, ref size));
             try
             {
                 nint jobValue = list + listSize;
@@ -150,8 +172,24 @@ internal sealed class RuntimeProcess : IDisposable
                 Check(UpdateProcThreadAttribute(list, 0, JobListAttribute, jobValue, (nuint)IntPtr.Size, 0, 0));
                 StartupInfoEx startup = new() { Size = Marshal.SizeOf<StartupInfoEx>(), Attributes = list };
                 var command = new StringBuilder($"\"{executable}\" {arguments}");
-                Check(CreateProcessAsUser(token, executable, command, 0, 0, false,
-                    CreateSuspendedFlag | ExtendedStartupInfoPresent | CreateNoWindow, 0, null, ref startup, out var info));
+                const uint flags = CreateSuspendedFlag | ExtendedStartupInfoPresent | CreateNoWindow;
+                ProcessInformation info;
+                if (token != null)
+                    Check(CreateProcessAsUser(token, executable, command, 0, 0, false,
+                        flags, 0, null, ref startup, out info));
+                else
+                {
+                    // Displays launch concurrently. Inherit only this instance's two pipe ends.
+                    nint handles = jobValue + IntPtr.Size;
+                    Marshal.WriteIntPtr(handles, input);
+                    Marshal.WriteIntPtr(handles, IntPtr.Size, output);
+                    Check(UpdateProcThreadAttribute(list, 0, HandleListAttribute, handles,
+                        (nuint)(2 * IntPtr.Size), 0, 0));
+                    startup.Flags = (int)StartUseStdHandles;
+                    startup.StdInput = input;
+                    startup.StdOutput = output;
+                    Check(CreateProcess(null, command, 0, 0, true, flags, 0, directory, ref startup, out info));
+                }
                 return info;
             }
             finally { DeleteProcThreadAttributeList(list); }
@@ -364,6 +402,11 @@ internal sealed class RuntimeProcess : IDisposable
     private static extern bool CreateProcessAsUser(SafeAccessTokenHandle token, string application,
         StringBuilder command, nint processAttributes, nint threadAttributes, bool inheritHandles, uint flags,
         nint environment, string? directory, ref StartupInfoEx startup, out ProcessInformation info);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool CreateProcess(string? application, StringBuilder command, nint processAttributes,
+        nint threadAttributes, bool inheritHandles, uint flags, nint environment, string? directory,
+        ref StartupInfoEx startup, out ProcessInformation info);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool IsProcessInJob(SafeProcessHandle process, SafeFileHandle job, out bool result);

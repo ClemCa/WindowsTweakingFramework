@@ -82,6 +82,7 @@ internal static class BindingApi
                 or "Deconstruct" or "<Clone>$" or "Initialize" or "Finalize" ||
                 member.Name.StartsWith("op_") && member.Name != "op_Implicit" ||
                 t == typeof(Plugin) && member.Name is "Dispose" or "PostAsync" ||
+                t == typeof(PluginBus) && member.Name is "SendAsync" or "InvokeAsync" ||
                 member.Name.StartsWith("remove_")) continue;
             var m = member;
             if (m is MethodInfo setter && setter.ReturnParameter.GetRequiredCustomModifiers()

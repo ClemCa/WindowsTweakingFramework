@@ -13,6 +13,12 @@ public sealed record PaletteResult(string Heading, Func<IPaletteAction, bool>? R
     double Confidence = 1, Action<DrawContext, float, float>? RightDrag = null,
     Action<DrawContext, float>? Scroll = null, string? InputHint = null);
 
+internal interface IDeferredPaletteAction
+{
+    Task<bool>? Completion { get; set; }
+    DrawContext CreateImage();
+}
+
 public interface IPaletteAction
 {
     bool CopyText(string text);

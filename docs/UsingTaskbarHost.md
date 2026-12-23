@@ -29,7 +29,7 @@ Run `& $hostExe` followed by the arguments below. Starting the host restores ena
 | `enable <built-in>` | Enable a built-in plugin by ID. |
 | `stop` | Stop the host and all plugins, preserving the catalog and preferences. |
 
-For example, `& $hostExe enable core.taskbar` enables the built-in bar. To re-enable an external plugin, use **Manage Plugins** or run `register` or `debug` again with its path. Keep the plugin and its dependencies in a stable local directory.
+For example, `& $hostExe enable core.taskbar` enables the built-in bar. To re-enable an external plugin, use **Manage Plugins** or run `register` or `debug` again with its path. To move a plugin, disable its ID first. You can then immediately register the same ID from the new path.
 
 TaskbarHost is a Windows GUI executable. In PowerShell scripts, pipe a command to `Out-Null` to wait for the launcher to finish before sending another command. Check `$LASTEXITCODE` for success (`0`) or failure (`1`).
 

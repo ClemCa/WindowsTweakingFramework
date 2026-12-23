@@ -12,6 +12,7 @@ public sealed class QueryProcessor
 {
     private readonly Plugin owner;
     internal Func<string, QueryMatch?> Match { get; }
+    internal Task ConfidenceReady => owner.ConfidenceReady;
     public string Id { get; }
 
     internal QueryProcessor(Plugin owner, string id, Func<string, QueryMatch?> match) =>
@@ -97,15 +98,46 @@ public sealed class QuerySession : IDisposable
         text = query;
         active = new();
         var token = active.Token;
-        HashSet<QueryProcessor> seen = [];
-        List<(Contribution<QueryProcessor> Source, QueryMatch Match)> candidates = [];
+        Dictionary<QueryProcessor, Contribution<QueryProcessor>> providers = [];
         foreach (var source in sources.Values.SelectMany(s => s.Get()).ToArray())
+            source.InvokeProvider(p => providers.TryAdd(p, source));
+        var busy = providers.Keys.Select(p => p.ConfidenceReady).Where(t => !t.IsCompleted).ToArray();
+        if (busy.Length != 0)
+        {
+            _ = RetryAsync();
+            return Results;
+        }
+
+        async Task RetryAsync()
+        {
+            try
+            {
+                do
+                {
+                    await Task.WhenAll(busy).WaitAsync(token);
+                    busy = providers.Keys.Select(p => p.ConfidenceReady).Where(t => !t.IsCompleted).ToArray();
+                } while (busy.Length != 0);
+            }
+            catch (OperationCanceledException) { return; }
+            if (token.IsCancellationRequested || scope.Closed) return;
+            using var restore = scope.Enter();
+            ScoreAndProcess(providers.Values, query, token);
+            if (Results.Count > 0) Notify();
+        }
+
+        ScoreAndProcess(providers.Values, query, token);
+        return Results;
+    }
+
+    private void ScoreAndProcess(IEnumerable<Contribution<QueryProcessor>> providers, string query, CancellationToken token)
+    {
+        List<(Contribution<QueryProcessor> Source, QueryMatch Match)> candidates = [];
+        foreach (var source in providers)
             source.InvokeProvider(p =>
             {
-                if (seen.Add(p) && p.Match(query) is { Confidence: > 0 and <= 1 } match)
+                if (p.Match(query) is { Confidence: > 0 and <= 1 } match)
                     candidates.Add((source, match));
             });
-
         int rank = 0;
         foreach (var (source, match) in candidates.OrderByDescending(c => c.Match.Confidence).Take(limit))
         {
@@ -125,7 +157,6 @@ public sealed class QuerySession : IDisposable
                 results.Value = Results.Append(preview).OrderBy(p => p.Rank).ToArray();
             }
         }
-        return Results;
     }
 
     private async Task CompleteAsync(ValueTask<QueryResult> pending, Contribution<QueryProcessor> source,

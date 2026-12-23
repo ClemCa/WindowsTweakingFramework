@@ -7,6 +7,29 @@ namespace WindowsTaskbarFramework.Tests;
 
 public class BindingTests
 {
+    [Fact]
+    public async Task DisabledIdCanImmediatelyMoveToAnotherPath()
+    {
+        using var temp = new TemporaryDirectory();
+        await using var catalog = new Catalog((_, error) => throw error, new LocalSettingsStore(temp.Path));
+        var first = Path.Combine(temp.Path, "first.taskbar.json");
+        var second = Path.Combine(temp.Path, "second.taskbar.json");
+        File.WriteAllText(Path.Combine(temp.Path, "plugin.js"), "");
+        File.WriteAllText(first, """{"id":"moving","apiVersion":1,"entry":"plugin.js"}""");
+        File.Copy(first, second);
+
+        await catalog.RegisterAsync(first);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.RegisterAsync(second));
+        await catalog.DisableAsync("moving");
+        await catalog.RegisterAsync(second);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.RegisterAsync(first));
+        File.WriteAllText(first, """{"id":"replacement","apiVersion":1,"entry":"plugin.js"}""");
+        await catalog.RegisterAsync(first);
+        await catalog.DisableAsync("moving");
+        File.Delete(first);
+        await ((IPluginManagement)catalog).SetEnabledAsync("moving", true);
+    }
+
     [Plugin("future", ApiVersion = int.MaxValue)]
     public sealed class Future : Plugin
     {
@@ -62,6 +85,55 @@ public class BindingTests
     }
 
     [BindingFact]
+    public async Task StalledCallbackReleasesDisplayAndUnloadsPlugin()
+    {
+        using var temp = new TemporaryDirectory();
+        var manifest = Path.Combine(temp.Path, "stall.taskbar.json");
+        File.WriteAllText(manifest, """{"id":"stall","apiVersion":1,"entry":"stall.mjs"}""");
+        File.WriteAllText(Path.Combine(temp.Path, "stall.mjs"), """
+            console.log('{"apiVersion":1}');
+            process.stdin.once('data', () => {
+              console.log('{"post":1}');
+              console.log('{"value":null}');
+              process.stdin.once('data', () => console.log('{"computed":42,"value":true}'));
+              // Never answer the posted callback.
+              setInterval(() => {}, 1000);
+            });
+            """);
+        var registration = ExternalPlugin.Read(manifest);
+        var instance = (ExternalPlugin)registration.Create();
+        registration = new(registration.Metadata, () => instance) { Directory = temp.Path };
+        using var timeout = new CancellationTokenSource(9000);
+        var started = instance.Computation(42)(timeout.Token);
+        await using var host = new ScreenFixture();
+        await host.Screen.InvokeAsync(() =>
+        {
+            host.Manager.Register(registration);
+            Assert.True(host.Manager.Load("stall"));
+        });
+        Assert.True((await started).GetBoolean());
+        await host.Screen.InvokeAsync(() =>
+        {
+            Assert.True(host.Manager.IsLoaded("stall"));
+            Assert.False(instance.ConfidenceReady.IsCompleted);
+        }).WaitAsync(TimeSpan.FromMilliseconds(500));
+        await UntilAsync(host, () => !host.Manager.IsLoaded("stall"), timeout.Token);
+        await host.Screen.InvokeAsync(() =>
+        {
+            var failure = Assert.Single(host.Errors);
+            host.Errors.Clear();
+            Assert.Equal("stall", failure.Id);
+            Assert.IsType<TimeoutException>(failure.Error);
+        });
+    }
+
+    private static async Task UntilAsync(ScreenFixture host, Func<bool> ready, CancellationToken token)
+    {
+        while (!await host.Screen.InvokeAsync(ready).WaitAsync(token))
+            await Task.Delay(10, token);
+    }
+
+    [BindingFact]
     public async Task CounterExamples()
     {
         var root = Environment.GetEnvironmentVariable("WTF_BINDINGS")!;
@@ -76,6 +148,12 @@ public class BindingTests
                 host.Manager.Load("watch");
                 host.Manager.Register(registration);
                 host.Manager.Load(registration.Id);
+            });
+            using var timeout = new CancellationTokenSource(5000);
+            await UntilAsync(host, () => Observer.Tray.Items.Count != 0 &&
+                host.Screen.Settings.Snapshot().Length != 0, timeout.Token);
+            await host.Screen.InvokeAsync(() =>
+            {
                 Assert.Single(Observer.Tray.Items);
                 Assert.Single(host.Screen.Settings.Snapshot());
                 host.Manager.Unload(registration.Id);
@@ -103,19 +181,38 @@ public class BindingTests
                 host.Manager.Register(registration);
                 host.Manager.Load("probe");
                 host.Manager.Load("watch");
+            });
+            using var timeout = new CancellationTokenSource(8000);
+            await UntilAsync(host, () => Observer.Messages.Get(new("reply", BusShape.Any)) != null, timeout.Token);
+            var response = await host.Screen.InvokeAsync(() => Observer.Messages.SendAsync(
+                new("request", BusShape.Any), new("reply", BusShape.Any),
+                System.Text.Json.JsonSerializer.SerializeToElement("from C#")));
+            var answer = await response.AsTask().WaitAsync(timeout.Token);
+            Assert.Equal("from C#", answer!.Value.GetProperty("payload").GetString());
+            await host.Screen.InvokeAsync(() =>
+            {
                 Assert.Equal(42, Observer.Bar.Order);
                 var reply = Observer.Messages.Get(new("reply", BusShape.Any))!.Value;
                 Assert.Equal("probe", reply.GetProperty("owner").GetString());
                 Assert.Equal("nested", reply.GetProperty("payload")[0].GetString());
-                var preview = Assert.Single(Observer.Session.Search("preview"));
+                Assert.Empty(Observer.Session.Search("preview"));
+            });
+            await UntilAsync(host, () => Observer.Session.Results.Count != 0, timeout.Token);
+            await UntilAsync(host, () =>
+            {
+                var preview = Assert.Single(Observer.Session.Results);
                 Assert.Equal("preview", preview.Title);
                 var area = new DrawContext(Engine.Instance.GetScreen(host.Screen.Monitor.Id));
                 preview.Render(area);
+                if (area.Finish().Commands.Count == 0) return false;
                 var pixels = Assert.IsType<DrawPixels>(Assert.Single(area.Finish().Commands));
                 Assert.Equal(new Color(1, 2, 3), pixels.Pixels.Span[0]);
+                return true;
+            }, timeout.Token);
+            await host.Screen.InvokeAsync(() =>
+            {
                 Assert.Empty(Observer.AsyncSession.Search("old"));
             });
-            using var timeout = new CancellationTokenSource(5000);
             while (!await host.Screen.InvokeAsync(() =>
                 Observer.Messages.Get(new("ready", BusShape.Integer))?.GetInt32() == 7 &&
                 Observer.Messages.Get(new("computed", BusShape.Integer))?.GetInt32() == 9 &&
@@ -125,7 +222,10 @@ public class BindingTests
             var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             await host.Screen.InvokeAsync(() =>
             {
-                Observer.AsyncSession.Changed += () => changed.TrySetResult();
+                Observer.AsyncSession.Changed += () =>
+                {
+                    if (Observer.AsyncSession.Results.Count != 0) changed.TrySetResult();
+                };
                 Assert.Empty(Observer.AsyncSession.Search("new"));
             });
             await changed.Task.WaitAsync(timeout.Token);

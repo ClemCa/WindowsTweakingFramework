@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using WindowsTaskbarFramework.Windows;
 
 namespace WindowsTaskbarFramework;
@@ -164,6 +165,17 @@ public abstract partial class Plugin
 public sealed class PluginData
 {
     private readonly ConcurrentDictionary<Type, object> values = new();
+
+    internal async Task<JsonElement> UpdateJsonAsync(JsonElement initial, Func<JsonElement, Task<JsonElement>> update)
+    {
+        var key = typeof(JsonElement);
+        while (true)
+        {
+            bool exists = values.TryGetValue(key, out var current);
+            var next = await update(exists ? (JsonElement)current! : initial);
+            if (exists ? values.TryUpdate(key, next, current!) : values.TryAdd(key, next)) return next;
+        }
+    }
 
     public T Read<T>(T initial) where T : notnull =>
         values.TryGetValue(typeof(T), out var value) ? (T)value : initial;

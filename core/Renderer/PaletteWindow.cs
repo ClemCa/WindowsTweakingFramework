@@ -112,6 +112,14 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
 
     private void Filter(string? message, bool keepPreview)
     {
+        filterBinding?.Dispose();
+        filterBinding = new Binding(Refresh);
+        filterBinding.Read(() => { FilterCore(message, keepPreview); return true; });
+    }
+    private Binding? filterBinding;
+
+    private void FilterCore(string? message, bool keepPreview)
+    {
         EndDrag();
         var text = new StringBuilder(257);
         GetWindowTextW(edit, text, text.Capacity);
@@ -252,10 +260,25 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         if (At(selected) is { } target)
         {
             if (target.Result.Run == null) return;
-            var action = new PreviewAction(window, draw => Image(target.Drawing, draw));
-            if (target.Result.Run(action)) Dispose();
-            else if (!disposed) Filter(action.Feedback, true);
+            var action = new PreviewAction(window, draw => Image(target.Drawing, draw), () => PreviewArea(rows));
+            bool close = target.Result.Run(action);
+            if (action.Completion is { } pending) _ = CompleteAsync(pending);
+            else Finish(close);
             return;
+
+            async Task CompleteAsync(Task<bool> task)
+            {
+                try { Finish(await task); }
+                catch (OperationCanceledException) { }
+                catch (Exception e) { failed(e); }
+            }
+
+            void Finish(bool dismiss)
+            {
+                if (disposed || target != At(selected)) return;
+                if (dismiss) Dispose();
+                else Filter(action.Feedback, true);
+            }
         }
         if (Count == 0) return;
         var entry = items[selected].Entry!;
@@ -274,8 +297,11 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         return renderer!.ImageData(canvas, batch, Background);
     }
 
-    private sealed class PreviewAction(nint hwnd, Func<Action<DrawContext>?, byte[]> image) : IPaletteAction
+    private sealed class PreviewAction(nint hwnd, Func<Action<DrawContext>?, byte[]> image,
+        Func<DrawContext> create) : IPaletteAction, IDeferredPaletteAction
     {
+        public Task<bool>? Completion { get; set; }
+        public DrawContext CreateImage() => create();
         public string? Feedback { get; set; }
         public bool CopyText(string text) => Clipboard.Write(hwnd, 13, Encoding.Unicode.GetBytes(text + '\0'));
         public bool CopyImage(Action<DrawContext>? draw = null) => Clipboard.Write(hwnd, 8, image(draw));
@@ -303,7 +329,15 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         Queue(() =>
         {
             if (target != At(index)) return;
-            var area = PreviewArea(Expanded ? rows : 1);
+            var area = new DrawContext(PreviewArea(Expanded ? rows : 1).Chain)
+            {
+                Publish = batch =>
+                {
+                    if (disposed || target != At(index)) return;
+                    target.Drawing = batch;
+                    Draw();
+                }
+            };
             update(area);
             target.Drawing = area.Finish();
             feedback = null;
@@ -453,6 +487,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
 
     public void Dispose()
     {
+        filterBinding?.Dispose();
         if (disposed) return;
         disposed = true;
         EndDrag();

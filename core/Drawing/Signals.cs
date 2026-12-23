@@ -34,7 +34,12 @@ internal sealed class Dependency
     [ThreadStatic] internal static HashSet<Dependency>? Collecting;
     internal static void Read(Dependency source) => Collecting?.Add(source);
     internal event Action? Changed;
-    internal void Notify() => Changed?.Invoke();
+    internal long Version { get; private set; }
+    internal void Notify()
+    {
+        Version++;
+        Changed?.Invoke();
+    }
 }
 
 // Each getter tracks its own reads, including changes of branch on the next evaluation

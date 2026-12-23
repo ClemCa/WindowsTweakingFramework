@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using WindowsTaskbarFramework;
 using WindowsTaskbarFramework.Hosting;
 
@@ -5,6 +6,21 @@ namespace WindowsTaskbarFramework.Tests;
 
 public sealed class RuntimeProcessTests
 {
+    [Fact]
+    public async Task ClosingPluginJobEndsChildEvenWithInputStillOpen()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) return;
+        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        using var child = RuntimeProcess.StartPlugin(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            false, Environment.SystemDirectory, input, output);
+        var exit = child.WaitForExitAsync();
+        Assert.False(exit.IsCompleted);
+        child.Dispose();
+        await exit.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(input.IsConnected);
+    }
+
     [Fact]
     public void NormalProcessCannotEnterRuntimeDirectly()
     {

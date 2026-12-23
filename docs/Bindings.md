@@ -58,7 +58,11 @@ The C# core owns the widgets, layout, drawing, settings, bus and plugin lifecycl
 - Signals, configuration, shared data and bus messages use JSON values. Go decodes numbers in `any` as `float64`. Use strings for integers that need more than 53 bits of precision. Each registration has one shared JSON snapshot; put related values in an object.
 - Contributions use a function that takes and returns JSON. A C# participant declares `Func<JsonElement, JsonElement>` for that contribution. For named messages with validated shapes, use the [plugin bus](Plugins.md).
 
-Callbacks can call the core again before returning. For example, a click handler can update a signal while the core waits for the handler. Keep these calls short: each crosses a pipe, and a synchronous exchange that takes longer than five seconds ends the process.
+The host queues initialization, events, query processing and rendering in order for each child. The display keeps processing input and paints while the child works. SDK calls inside a callback can still return a value directly. A successful load starts initialization; registrations become visible as the child makes them. Dynamic UI bindings initially use placeholders and invalidate when their values or drawing commands arrive.
+
+Only query confidence (including `QueryMatch` selection) requires an immediate reply. Keep scoring local and short: the host allows 50 ms including nested calls. If a provider is busy, the search waits asynchronously for it before ranking. A regular exchange has a five-second timeout, including initialization and the handshake. A timeout or a backlog exceeding 256 callbacks unloads that child on its display.
+
+In C#, use `await bus.SendAsync(request, reply, data)` for requests that may reach an external plugin, and `await PluginBus.InvokeAsync(handler, data)` for JSON contributions. Synchronous `Send` and direct delegate invocation only support managed handlers.
 
 Use `RunAsync` in Go or `runAsync` in TypeScript for background work. The compute function returns JSON; the apply function runs back on the owning display. The widget form discards results when the widget goes away. In TypeScript, use asynchronous I/O or a worker for expensive work: a CPU-bound function still blocks Node’s event loop.
 
