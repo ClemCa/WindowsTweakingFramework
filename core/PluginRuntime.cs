@@ -6,16 +6,37 @@ internal sealed class PluginRuntime(Action<string, Exception> report)
     private readonly Dictionary<ScreenThread, PluginManager> screens = [];
     private readonly Dictionary<string, PluginRegistration> catalog = Engine.BuiltInPlugins.ToDictionary(p => p.Id);
     private readonly HashSet<string> enabled = Engine.BuiltInPlugins.Where(p => p.EnabledByDefault).Select(p => p.Id).ToHashSet();
+    internal event Action? Changed;
+
+    internal PluginState State(string id)
+    {
+        lock (screens)
+        {
+            if (!enabled.Contains(id)) return PluginState.Failed;
+            var state = PluginState.Enabled;
+            foreach (var manager in screens.Values)
+            {
+                var ready = manager.Initialization(id);
+                if (ready == null || ready.IsCanceled || ready.IsFaulted) return PluginState.Failed;
+                if (!ready.IsCompletedSuccessfully) state = PluginState.Starting;
+            }
+            return state;
+        }
+    }
 
     public Task AttachAsync(ScreenThread screen) => screen.InvokeAsync(() =>
     {
-        var manager = new PluginManager(screen, report);
+        var manager = new PluginManager(screen, report, () => Changed?.Invoke());
         screen.ReportFailure = report;
         PluginRegistration[] startup;
         lock (screens)
         {
             screens.Add(screen, manager);
-            screen.Stopping += () => { lock (screens) screens.Remove(screen); };
+            screen.Stopping += () =>
+            {
+                lock (screens) screens.Remove(screen);
+                Changed?.Invoke();
+            };
             screen.Stopping += manager.Shutdown;
             foreach (var registration in catalog.Values) manager.Register(registration);
             startup = catalog.Values.Where(p => enabled.Contains(p.Id)).ToArray();
@@ -25,6 +46,7 @@ internal sealed class PluginRuntime(Action<string, Exception> report)
             try { manager.Load(plugin.Id); }
             catch (Exception e) { report(plugin.Id, e); }
         }
+        Changed?.Invoke();
     });
 
     // The launcher serializes changes. Queue them under the same lock as hotplug snapshots,

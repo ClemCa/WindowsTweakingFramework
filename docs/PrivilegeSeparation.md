@@ -19,7 +19,9 @@ Each launch uses new pipe names. The channels check process identity and accept 
 
 ## What happens after a failure
 
-If a plugin callback fails, the runtime logs the error and tries to restart that plugin. Five failures for the same plugin within 60 seconds disable it. You can enable it again in **Manage Plugins** after fixing the problem.
+If a plugin callback fails, the runtime logs the error and tries to restart that plugin. Five failures for the same plugin within 60 seconds disable it. The runtime stops the plugin before saving that change. If the settings write fails, the plugin stays disabled for this session, but may start again on the next launch.
+
+**Manage Plugins** shows **Starting** during initialization and **Enabled** once the plugin has initialized on every attached display. If a startup file is missing or a load fails, choose **Retry** after fixing the problem, or **Disable** to stop startup attempts.
 
 If the whole runtime exits with an error, the supervisor starts a new one and reloads the saved catalog. After five such exits within 60 seconds, the supervisor stops retrying. Check `host.log` and start the host manually once you’ve corrected the problem.
 

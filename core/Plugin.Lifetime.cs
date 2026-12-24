@@ -29,6 +29,7 @@ public abstract partial class Plugin
     protected string PluginDirectory { get; private set; } = null!;
     protected bool IsDebug { get; private set; }
     internal ScreenThread Screen => screen;
+    internal virtual Task Initialization => Task.CompletedTask;
     internal Action? Cleanup { get; set; }
     internal HashSet<Action> CurrentCleanup => WindowsTaskbarFramework.Desktop.CurrentCleanup(Desktop);
     internal Desktop.CallbackScope CaptureScope() => new(Desktop);

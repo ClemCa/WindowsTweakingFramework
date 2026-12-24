@@ -18,6 +18,8 @@ internal sealed class ExternalPlugin(string entry, bool node) : Plugin
     private Task tail = Task.CompletedTask;
     private int queued;
     internal override Task ConfidenceReady => tail;
+    private Task initialization = Task.CompletedTask;
+    internal override Task Initialization => initialization;
     internal QueryProcessor RegisterProcessor(string id, Func<string, double> score,
         Func<string, CancellationToken, ValueTask<QueryResult>> process) => QueryProcessor(id, score, process);
     private CancellationTokenSource? exchange;
@@ -87,7 +89,7 @@ internal sealed class ExternalPlugin(string entry, bool node) : Plugin
         }, TaskScheduler.Default);
         _ = Task.Run(() => WriteMessages(stdin));
         _ = Task.Run(() => ReadMessages(stdout));
-        _ = CallbackAsync(0, [session.Export(this, typeof(Plugin))]);
+        initialization = CallbackAsync(0, [session.Export(this, typeof(Plugin))]);
     }
 
     internal async Task CompleteAsync(int callback, Task task, Type type)

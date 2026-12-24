@@ -13,6 +13,7 @@ internal sealed class ManagePluginsPlugin : Plugin
     private SettingsWindow? settings;
     private nint anchor;
     private bool updating;
+    private Action? refresh;
 
     public override void Initialize()
     {
@@ -55,9 +56,18 @@ internal sealed class ManagePluginsPlugin : Plugin
             display.X, display.Y, 1, 1, 0, 0, 0, 0);
         if (anchor == 0) throw new Win32Exception();
         IReadOnlyList<PaletteEntry> entries = [];
+        int revision = 0;
         var popup = new PaletteWindow(Screen, null, PaletteTheme.Default, query => QuickActions.Match(entries, query),
             null, null, ClosePalette, error => Screen.ReportFailure?.Invoke(Id, error), Title, "Search plugins", keepOpen: true);
         palette = popup;
+        if (Screen.PluginManagement is { } catalog)
+        {
+            refresh = () => Screen.PostWindowAction(() =>
+            {
+                if (palette == popup && !updating) _ = RefreshAsync();
+            });
+            catalog.Changed += refresh;
+        }
         try
         {
             popup.Open(anchor);
@@ -65,13 +75,14 @@ internal sealed class ManagePluginsPlugin : Plugin
         }
         catch { popup.Dispose(); throw; }
 
-        async Task RefreshAsync(PluginStatus? toggle = null)
+        async Task RefreshAsync(PluginStatus? toggle = null, bool enable = false)
         {
             if (toggle != null)
             {
                 if (updating) return;
                 updating = true;
             }
+            int request = ++revision;
             string? feedback = null;
             IReadOnlyList<PluginStatus>? plugins = null;
             try
@@ -79,14 +90,21 @@ internal sealed class ManagePluginsPlugin : Plugin
                 if (Screen.PluginManagement is { } management)
                 {
                     if (toggle != null)
-                        await management.SetEnabledAsync(toggle.Id, !toggle.Enabled).ConfigureAwait(false);
+                    {
+                        try { await management.SetEnabledAsync(toggle.Id, enable).ConfigureAwait(false); }
+                        catch (Exception error) { feedback = $"Could not update {toggle.Name}: {error.Message}"; }
+                    }
                     plugins = await management.ListAsync().ConfigureAwait(false);
                 }
                 else
                 {
-                    if (toggle is { Enabled: true }) Plugins.Unload(toggle.Id);
-                    else if (toggle != null) Plugins.Load(toggle.Id);
-                    plugins = Plugins.Registered.Select(p => new PluginStatus(p.Id, p.Name, Plugins.IsLoaded(p.Id))).ToArray();
+                    if (toggle != null)
+                    {
+                        if (enable) Plugins.Load(toggle.Id);
+                        else Plugins.Unload(toggle.Id);
+                    }
+                    plugins = Plugins.Registered.Select(p => new PluginStatus(p.Id, p.Name,
+                        Plugins.IsLoaded(p.Id) ? PluginState.Enabled : PluginState.Disabled)).ToArray();
                 }
             }
             catch (Exception error)
@@ -99,21 +117,31 @@ internal sealed class ManagePluginsPlugin : Plugin
                 await PostAsync(() =>
                 {
                     if (toggle != null) updating = false;
-                    if (palette != popup) return;
+                    if (palette != popup || request != revision) return;
                     if (plugins != null)
                         entries = [.. plugins.Where(p => p.Id != Id).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)
-                            .Select(p => new PaletteEntry($"{(p.Enabled ? "Disable" : "Enable")} {p.Name}",
-                                p.Enabled ? "Enabled" : "Disabled", () => _ = RefreshAsync(p)))];
+                            .SelectMany(Actions)];
                     popup.Update(feedback);
                 }).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
             catch (ObjectDisposedException) { }
         }
+        IEnumerable<PaletteEntry> Actions(PluginStatus plugin)
+        {
+            var state = plugin.State.ToString();
+            if (plugin.State is PluginState.Failed or PluginState.Disabled)
+                yield return new($"{(plugin.State == PluginState.Failed ? "Retry" : "Enable")} {plugin.Name}",
+                    state, () => _ = RefreshAsync(plugin, true));
+            if (plugin.State != PluginState.Disabled)
+                yield return new($"Disable {plugin.Name}", state, () => _ = RefreshAsync(plugin));
+        }
     }
 
     private void ClosePalette()
     {
+        if (refresh != null && Screen.PluginManagement is { } catalog) catalog.Changed -= refresh;
+        refresh = null;
         palette = null;
         if (anchor != 0) NativeWindow.DestroyWindow(anchor);
         anchor = 0;

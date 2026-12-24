@@ -1,7 +1,72 @@
+using TemporaryDirectory = WindowsTaskbarFramework.Tests.ModuleTests.TemporaryDirectory;
+
 namespace WindowsTaskbarFramework.Tests;
 
 public class RecoveryTests
 {
+    [Plugin("recovery.observer")]
+    public sealed class Observer : Plugin
+    {
+        internal static Queries.QuerySession Calculator = null!;
+        public override void Initialize() => Calculator = Queries("core.calculator");
+    }
+
+    [Fact]
+    public async Task MissingStartupPluginCanBeRetriedAfterRepair()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new LocalSettingsStore(temp.Path);
+        var path = Path.Combine(temp.Path, "missing.taskbar.json");
+        await store.WriteAsync("core.plugins", new
+        {
+            Plugins = new[] { new { Id = "missing", Path = path } }, Disabled = Array.Empty<string>()
+        });
+        List<Exception> errors = [];
+        await using var catalog = new Catalog((_, e) => errors.Add(e), store);
+        IPluginManagement management = catalog;
+        await catalog.ReadAsync();
+        await catalog.RestoreAsync();
+        Assert.IsType<FileNotFoundException>(Assert.Single(errors));
+        var failed = (await management.ListAsync()).Single(p => p.Id == "missing");
+        Assert.False(failed.Enabled);
+        Assert.Equal(PluginState.Failed, failed.State);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => management.SetEnabledAsync("missing", true));
+        File.WriteAllText(path, """{"id":"missing","apiVersion":1,"entry":"plugin.js"}""");
+        File.WriteAllText(Path.Combine(temp.Path, "plugin.js"), "");
+        await management.SetEnabledAsync("missing", true);
+        Assert.True((await management.ListAsync()).Single(p => p.Id == "missing").Enabled);
+    }
+
+    [Fact]
+    public async Task UnwritableSettingsDoNotPreventRuntimeDisableOrLaterPersistence()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new LocalSettingsStore(temp.Path);
+        await using var host = new ScreenFixture(typeof(Observer));
+        await using var catalog = new Catalog((_, error) => throw error, store);
+        await catalog.AttachAsync(host.Screen);
+        IPluginManagement management = catalog;
+        const string id = "core.calculator";
+        await host.Screen.InvokeAsync(() =>
+        {
+            host.Manager.Load("recovery.observer");
+            Assert.Single(Observer.Calculator.Search("1+1"));
+        });
+        Assert.True((await management.ListAsync()).Single(p => p.Id == id).Enabled);
+        var path = Path.Combine(temp.Path, "settings-core.plugins.json");
+        using (File.Create(path))
+        {
+            var error = await Assert.ThrowsAsync<IOException>(() => management.SetEnabledAsync(id, false));
+            Assert.Contains("for this session", error.Message);
+            Assert.Equal(PluginState.Disabled, (await management.ListAsync()).Single(p => p.Id == id).State);
+            await host.Screen.InvokeAsync(() => Assert.Empty(Observer.Calculator.Search("2+2")));
+        }
+        await management.SetEnabledAsync(id, false);
+        await using var restored = new Catalog((_, error) => throw error, store);
+        await restored.ReadAsync();
+        Assert.False((await ((IPluginManagement)restored).ListAsync()).Single(p => p.Id == id).Enabled);
+    }
+
     [Theory]
     [InlineData(0u, 8u)]
     [InlineData(1u, 9u)]

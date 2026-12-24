@@ -12,12 +12,14 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     private readonly Action<string, Exception> report;
     private readonly SemaphoreSlim gate = new(1, 1);
     private bool stopped;
+    public event Action? Changed;
 
     internal Catalog(Action<string, Exception> report, LocalSettingsStore? store = null)
     {
         this.store = store ?? LocalSettings.Store;
         this.report = report;
         runtime = new PluginRuntime(Failed);
+        runtime.Changed += () => Changed?.Invoke();
     }
 
     internal async Task<WindowsHost> StartAsync()
@@ -26,15 +28,17 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         try
         {
             await ReadAsync();
-            var host = await WindowsHost.StartAsync(screen =>
-            {
-                screen.PluginManagement = this;
-                return runtime.AttachAsync(screen);
-            });
+            var host = await WindowsHost.StartAsync(AttachAsync);
             await RestoreAsync();
             return host;
         }
         finally { gate.Release(); }
+    }
+
+    internal Task AttachAsync(ScreenThread screen)
+    {
+        screen.PluginManagement = this;
+        return runtime.AttachAsync(screen);
     }
 
     internal async Task SerializeAsync(Func<Task> action)
@@ -71,7 +75,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     private readonly Dictionary<string, Module> modules = new(StringComparer.OrdinalIgnoreCase);
     private Startup startup = new([], []);
 
-    private async Task ReadAsync()
+    internal async Task ReadAsync()
     {
         try
         {
@@ -97,7 +101,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     private bool IsEnabled(PluginRegistration builtin) => !startup.Disabled.Contains(builtin.Id) &&
         (builtin.EnabledByDefault || startup.Enabled?.Contains(builtin.Id) == true);
 
-    private async Task RestoreAsync()
+    internal async Task RestoreAsync()
     {
         foreach (var entry in startup.Plugins)
         {
@@ -245,24 +249,39 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 
     internal async Task DisableAsync(string id)
     {
+        // Stop the plugin even when settings storage is unavailable. Keep the
+        // session decision so a later catalog write can persist it as well.
+        Task stop;
         if (Engine.BuiltInPlugins.Any(p => p.Id == id))
         {
-            await SaveAsync(startup with
+            startup = startup with
             {
                 Disabled = [.. startup.Disabled.Append(id).Distinct()],
                 Enabled = [.. (startup.Enabled ?? []).Where(name => name != id)]
-            });
-            await runtime.DisableAsync(id);
-            return;
+            };
+            stop = runtime.DisableAsync(id);
         }
-        var entry = startup.Plugins.FirstOrDefault(e => e.Id == id) ?? throw new KeyNotFoundException(id);
-        if (entry.Disabled) return;
-        var name = modules.GetValueOrDefault(entry.Path)?.Registration.Metadata.Name ?? entry.Name;
-        await SaveAsync(startup with
+        else
         {
-            Plugins = [.. startup.Plugins.Select(e => e == entry ? entry with { Disabled = true, Name = name } : e)]
-        });
-        await DeactivateAsync(entry.Path);
+            var entry = startup.Plugins.FirstOrDefault(e => e.Id == id) ?? throw new KeyNotFoundException(id);
+            var name = modules.GetValueOrDefault(entry.Path)?.Registration.Metadata.Name ?? entry.Name;
+            startup = startup with
+            {
+                Plugins = [.. startup.Plugins.Select(e => e == entry ? entry with { Disabled = true, Name = name } : e)]
+            };
+            stop = DeactivateAsync(entry.Path);
+        }
+        try { await stop; }
+        finally
+        {
+            // A plugin can throw from Dispose. Still remove it from startup.
+            Changed?.Invoke();
+            try { await SaveAsync(startup); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                throw new IOException($"Disabled {id} for this session, but could not save the change: {e.Message}", e);
+            }
+        }
     }
 
     internal async Task EnableBuiltInAsync(string id)
@@ -292,13 +311,23 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         await SerializeAsync(() =>
         {
             result = [
-                .. Engine.BuiltInPlugins.Select(p => new PluginStatus(p.Id, p.Metadata.Name, IsEnabled(p))),
+                .. Engine.BuiltInPlugins.Select(p => new PluginStatus(p.Id, p.Metadata.Name,
+                    IsEnabled(p) ? runtime.State(p.Id) : PluginState.Disabled)),
                 .. startup.Plugins.Select(e => new PluginStatus(e.Id,
-                    modules.GetValueOrDefault(e.Path)?.Registration.Metadata.Name ?? e.Name ?? e.Id, !e.Disabled))
+                    modules.GetValueOrDefault(e.Path)?.Registration.Metadata.Name ?? e.Name ?? e.Id,
+                    State(e)))
             ];
             return Task.CompletedTask;
         });
         return result;
+    }
+
+    private PluginState State(Entry entry)
+    {
+        if (entry.Disabled) return PluginState.Disabled;
+        if (!modules.TryGetValue(entry.Path, out var module) || module.Expiry != null ||
+            module.Registration.Id != entry.Id) return PluginState.Failed;
+        return runtime.State(entry.Id);
     }
 
     Task IPluginManagement.SetEnabledAsync(string id, bool enabled) => SerializeAsync(async () =>
@@ -308,7 +337,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         else
         {
             var entry = startup.Plugins.First(e => e.Id == id);
-            if (entry.Disabled)
+            if (State(entry) is PluginState.Disabled or PluginState.Failed)
             {
                 await EnableAsync(entry.Path, entry.Debug, entry.Id);
                 try

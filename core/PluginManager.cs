@@ -1,9 +1,14 @@
 namespace WindowsTaskbarFramework;
 
-internal sealed record PluginStatus(string Id, string Name, bool Enabled);
+internal enum PluginState { Disabled, Starting, Enabled, Failed }
+internal sealed record PluginStatus(string Id, string Name, PluginState State)
+{
+    internal bool Enabled => State == PluginState.Enabled;
+}
 
 internal interface IPluginManagement
 {
+    event Action Changed;
     Task<IReadOnlyList<PluginStatus>> ListAsync();
     Task SetEnabledAsync(string id, bool enabled);
 }
@@ -26,8 +31,11 @@ public interface IPluginManager
 }
 
 /// <summary>All lifecycle calls run synchronously on the owning screen.</summary>
-internal sealed class PluginManager(ScreenThread screen, Action<string, Exception> report) : IPluginManager
+internal sealed class PluginManager(ScreenThread screen, Action<string, Exception> report, Action? changed = null) : IPluginManager
 {
+    // The catalog reads these snapshots without waiting for the screen pump.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Task> initialization = new();
+    internal Task? Initialization(string id) => initialization.GetValueOrDefault(id);
     private readonly Desktop desktop = new(report);
     private readonly Dictionary<string, PluginRegistration> registered = [];
     private readonly Dictionary<string, Plugin> instances = [];
@@ -72,6 +80,10 @@ internal sealed class PluginManager(ScreenThread screen, Action<string, Exceptio
                 plugin.Attach(screen, registration, desktop, this);
                 plugin.Initialize();
                 instances.Add(id, plugin);
+                var ready = plugin.Initialization;
+                initialization[id] = ready;
+                if (!ready.IsCompleted) _ = ready.ContinueWith(_ => changed?.Invoke(), TaskScheduler.Default);
+                changed?.Invoke();
                 return true;
             }
             catch
@@ -88,6 +100,8 @@ internal sealed class PluginManager(ScreenThread screen, Action<string, Exceptio
     {
         Verify();
         if (!instances.Remove(id, out var plugin)) return false;
+        initialization.TryRemove(id, out _);
+        changed?.Invoke();
         changing.Add(id);
         try
         {

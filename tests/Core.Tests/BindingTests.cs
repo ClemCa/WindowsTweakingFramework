@@ -85,6 +85,43 @@ public class BindingTests
     }
 
     [BindingFact]
+    public async Task FailedInitializationNeverReportsEnabledAndCrashLimitSurvivesWriteFailure()
+    {
+        using var temp = new TemporaryDirectory();
+        var manifest = Path.Combine(temp.Path, "broken.taskbar.json");
+        File.WriteAllText(manifest, """{"id":"broken","apiVersion":1,"entry":"broken.mjs"}""");
+        File.WriteAllText(Path.Combine(temp.Path, "broken.mjs"), """
+            console.log('{"apiVersion":1}');
+            process.stdin.once('data', () => setTimeout(() => console.log('{"error":"broken init"}'), 100));
+            setInterval(() => {}, 1000);
+            """);
+        var store = new LocalSettingsStore(temp.Path);
+        await using var host = new ScreenFixture();
+        var writeError = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int failures = 0;
+        await using var catalog = new Catalog((id, error) =>
+        {
+            if (id == "broken" && error.Message == "broken init") Interlocked.Increment(ref failures);
+            else writeError.TrySetResult(error);
+        }, store);
+        await catalog.AttachAsync(host.Screen);
+        IPluginManagement management = catalog;
+        await catalog.SerializeAsync(() => catalog.RegisterAsync(manifest));
+        using var locked = File.OpenRead(Path.Combine(temp.Path, "settings-core.plugins.json"));
+        async Task<PluginState> State() => (await management.ListAsync()).Single(p => p.Id == "broken").State;
+        Assert.Equal(PluginState.Starting, await State());
+        using var timeout = new CancellationTokenSource(10000);
+        while (!writeError.Task.IsCompleted)
+        {
+            Assert.NotEqual(PluginState.Enabled, await State());
+            await Task.Delay(20, timeout.Token);
+        }
+        Assert.IsType<IOException>(await writeError.Task);
+        Assert.Equal(CrashWindow.Limit, failures);
+        Assert.Equal(PluginState.Disabled, await State());
+    }
+
+    [BindingFact]
     public async Task StalledCallbackReleasesDisplayAndUnloadsPlugin()
     {
         using var temp = new TemporaryDirectory();
