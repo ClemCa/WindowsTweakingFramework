@@ -1,15 +1,29 @@
 # Testing
 
-Run these commands from the repository root in PowerShell on Windows with the .NET 10 SDK.
+## Automated tests
+
+The [Windows tests workflow](../.github/workflows/ci.yml) runs the Release suite on pushes and pull requests. It builds both counters and the Go and TypeScript probes, and uploads a `windows-test-results` artifact containing TRX results and any test-hang diagnostics.
+
+To run the same suite from the repository root in PowerShell, install the .NET 10 SDK, Go 1.26 and Node.js (CI uses Node.js 26), then run:
 
 ```powershell
+go -C frameworks/go test ./...
+go -C frameworks/go build -o example/counter.exe ./example
+go -C frameworks/go build -o testdata/probe.exe ./testdata
+npm.cmd --prefix frameworks/ts ci
+npm.cmd --prefix frameworks/ts run build
+$env:WTF_BINDINGS = (Resolve-Path frameworks).Path
 dotnet test tests/Core.Tests -c Release
-dotnet run --project tests/LiveDesktop -c Release -- --check-accessibility
+Remove-Item Env:WTF_BINDINGS
 ```
 
-The second command uses hidden windows. It checks keyboard navigation and Windows UI Automation on a taskbar, in the command palette and in Settings. It simulates light and dark contrast themes without changing Windows settings or starting Narrator.
+Without `WTF_BINDINGS`, tests that launch foreign plugins are skipped. With it set, the tests launch real Go and TypeScript plugin processes on a simulated display. They cover failed initialization and the crash limit, malformed replies, unexpected exits, stalled callbacks, unload during a callback, and cancellation of stale query requests.
 
-## Longer runs
+## Performance regression checks
+
+The regular Release suite checks that warmed software rendering of unchanged frames and in-process bus dispatch of prepared requests allocate zero managed bytes. It also checks that a plugin reload averages at most 256 KiB of screen-thread allocations across assembly load, plugin registration, unload, and assembly unload. The tests report elapsed time for comparison across runs; elapsed time does not determine pass or fail on shared runners.
+
+The same workflow runs longer checks nightly and on manual dispatch. The `windows-performance-results` artifact contains both TRX reports.
 
 The reload test normally loads and unloads a plugin 20 times and checks that cached snapshots let go of the assembly. Set `WTF_RELOAD_CYCLES` to run between 20 and 5,000 cycles.
 
@@ -19,7 +33,7 @@ dotnet test tests/Core.Tests -c Release --filter FullyQualifiedName~CachedSnapsh
 Remove-Item Env:WTF_RELOAD_CYCLES
 ```
 
-The software rendering test runs only when `WTF_SOAK_SECONDS` is positive. It draws offscreen at a target of 60 frames per second and updates the text every 60 frames. The detailed output includes CPU time, allocations, private memory and handle counts. Exceeding a resource threshold produces a warning.
+The software rendering test runs only when `WTF_SOAK_SECONDS` is positive. It draws offscreen at a target of 60 frames per second and updates the text every 60 frames. It fails if the loop averages more than 64 managed bytes per frame or finishes with private memory growth above 64 MiB or handle growth above 32. The detailed output also records frame rate, CPU use, and mean and maximum render time.
 
 ```powershell
 $env:WTF_SOAK_SECONDS = '180'
@@ -30,6 +44,12 @@ Remove-Item Env:WTF_SOAK_SECONDS
 ## On the desktop
 
 Stop [TaskbarHost](UsingTaskbarHost.md) first. Use an interactive desktop where the tests can open windows and take keyboard focus. Run one check at a time.
+
+```powershell
+dotnet run --project tests/LiveDesktop -c Release -- --check-accessibility
+```
+
+This check uses hidden windows to test keyboard navigation and Windows UI Automation on a taskbar, in the command palette and in Settings. It simulates light and dark contrast themes without changing Windows settings or starting Narrator.
 
 ```powershell
 dotnet run --project tests/LiveDesktop -c Release -- --check-ui

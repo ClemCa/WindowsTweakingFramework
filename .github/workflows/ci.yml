@@ -1,0 +1,76 @@
+name: Windows tests
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    env:
+      WTF_BINDINGS: ${{ github.workspace }}/frameworks
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: frameworks/go/go.mod
+          cache: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: frameworks/ts/package-lock.json
+      - name: Build Go counter and probe
+        run: |
+          go -C frameworks/go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go -C frameworks/go build -o example/counter.exe ./example
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go -C frameworks/go build -o testdata/probe.exe ./testdata
+      - name: Build TypeScript bindings and counter
+        run: |
+          npm.cmd --prefix frameworks/ts ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm.cmd --prefix frameworks/ts run build
+      - name: Run core and binding tests
+        run: dotnet test tests/Core.Tests -c Release --logger 'trx;LogFileName=windows.trx' --results-directory TestResults --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-results
+          path: TestResults/
+
+  performance:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run 1,000 reload cycles
+        env:
+          WTF_RELOAD_CYCLES: '1000'
+        run: dotnet test tests/Core.Tests -c Release --filter FullyQualifiedName~CachedSnapshots --logger 'trx;LogFileName=reload.trx' --results-directory TestResults
+      - name: Run the software rendering soak
+        if: success() || failure()
+        env:
+          WTF_SOAK_SECONDS: '180'
+        run: dotnet test tests/Core.Tests -c Release --filter FullyQualifiedName~SustainedSoftwareRendering --logger 'trx;LogFileName=render-soak.trx' --results-directory TestResults
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-performance-results
+          path: TestResults/

@@ -1,11 +1,13 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using WindowsTaskbarFramework.Drawing;
 using WindowsTaskbarFramework.Queries;
 using WindowsTaskbarFramework.Rendering;
+using Xunit.Abstractions;
 
 namespace WindowsTaskbarFramework.Tests;
 
-public class ModuleTests
+public class ModuleTests(ITestOutputHelper output)
 {
     [Plugin("isolated")]
     public sealed class Participant : Plugin
@@ -61,14 +63,24 @@ public class ModuleTests
         {
             int cycles = int.TryParse(Environment.GetEnvironmentVariable("WTF_RELOAD_CYCLES"), out var requested)
                 ? Math.Clamp(requested, 20, 5000) : 20;
+            const int warmupCycles = 5;
+            long allocated = 0, elapsedTicks = 0;
             for (int i = 0; i < cycles; i++)
             {
+                bool measure = i >= warmupCycles;
                 await host.Screen.InvokeAsync(() =>
                 {
+                    long start = Stopwatch.GetTimestamp();
+                    long before = GC.GetAllocatedBytesForCurrentThread();
                     loaded = new Catalog.PluginAssembly(path, false);
                     var assembly = loaded.ReadAssembly(path);
                     host.Manager.Register(new(assembly.GetType(typeof(Participant).FullName!, true)!));
                     host.Manager.Load("isolated");
+                    if (measure)
+                    {
+                        allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                        elapsedTicks += Stopwatch.GetTimestamp() - start;
+                    }
                     contexts.Add(new(loaded));
                 });
                 await host.Screen.InvokeAsync(() =>
@@ -77,14 +89,26 @@ public class ModuleTests
                     if (window != null) Assert.NotNull(Assert.Single(host.Screen.Settings.Snapshot()).Content);
                     cached.Add((Assert.Single(host.Screen.GetStartMenuEntries()), Assert.Single(observer.Sources.Get()),
                         Assert.Single(observer.Session.Search("test"))));
+                    long start = Stopwatch.GetTimestamp();
+                    long before = GC.GetAllocatedBytesForCurrentThread();
                     host.Manager.Unregister("isolated");
                     loaded!.Unload();
                     loaded = null;
+                    if (measure)
+                    {
+                        allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+                        elapsedTicks += Stopwatch.GetTimestamp() - start;
+                    }
                     Assert.Empty(host.Screen.Settings.Snapshot());
                     Assert.Empty(host.Screen.BusEntries);
                     Assert.Empty(observer.Session.Results);
                 });
             }
+            int measured = cycles - warmupCycles;
+            double bytesPerReload = allocated / (double)measured;
+            double msPerReload = elapsedTicks * 1000d / Stopwatch.Frequency / measured;
+            output.WriteLine($"Plugin reload ({measured} measured): {bytesPerReload:F1} B/cycle, {msPerReload:F3} ms/cycle");
+            Assert.True(bytesPerReload <= 256 * 1024, $"Allocated {bytesPerReload:F1} B/reload (budget: 256 KiB).");
             await host.Screen.InvokeAsync(() =>
             {
                 foreach (var (entry, source, preview) in cached)

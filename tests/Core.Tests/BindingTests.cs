@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Text.Json;
 using WindowsTaskbarFramework.Hosting;
 using WindowsTaskbarFramework.Drawing;
 using WindowsTaskbarFramework.Queries;
@@ -84,24 +86,52 @@ public class BindingTests
         }
     }
 
-    [BindingFact]
-    public async Task FailedInitializationNeverReportsEnabledAndCrashLimitSurvivesWriteFailure()
+    private sealed class BindingTheoryAttribute : TheoryAttribute
+    {
+        public BindingTheoryAttribute()
+        {
+            if (Environment.GetEnvironmentVariable("WTF_BINDINGS") == null)
+                Skip = "Build the probes and set WTF_BINDINGS to the frameworks directory.";
+        }
+    }
+
+    private const string GoProbe = "go/testdata/probe.exe";
+    private const string TypeScriptProbe = "ts/test.mjs";
+
+    private static string StageProbe(string directory, string entry, string id)
+    {
+        var source = Path.Combine(Environment.GetEnvironmentVariable("WTF_BINDINGS")!, entry);
+        var file = Path.GetFileName(source);
+        File.Copy(source, Path.Combine(directory, file));
+        if (entry == TypeScriptProbe)
+        {
+            var package = Path.GetDirectoryName(source)!;
+            File.Copy(Path.Combine(package, "package.json"), Path.Combine(directory, "package.json"));
+            var dist = Directory.CreateDirectory(Path.Combine(directory, "dist"));
+            foreach (var script in Directory.EnumerateFiles(Path.Combine(package, "dist"), "*.js"))
+                File.Copy(script, Path.Combine(dist.FullName, Path.GetFileName(script)));
+        }
+        var manifest = Path.Combine(directory, $"{id}.taskbar.json");
+        File.WriteAllText(manifest, $$"""{"id":"{{id}}","apiVersion":1,"entry":"{{file}}"}""");
+        return manifest;
+    }
+
+    [BindingTheory]
+    [InlineData(GoProbe)]
+    [InlineData(TypeScriptProbe)]
+    public async Task FailedInitializationNeverReportsEnabledAndCrashLimitSurvivesWriteFailure(string entry)
     {
         using var temp = new TemporaryDirectory();
-        var manifest = Path.Combine(temp.Path, "broken.taskbar.json");
-        File.WriteAllText(manifest, """{"id":"broken","apiVersion":1,"entry":"broken.mjs"}""");
-        File.WriteAllText(Path.Combine(temp.Path, "broken.mjs"), """
-            console.log('{"apiVersion":1}');
-            process.stdin.once('data', () => setTimeout(() => console.log('{"error":"broken init"}'), 100));
-            setInterval(() => {}, 1000);
-            """);
+        var manifest = StageProbe(temp.Path, entry, "broken");
+        File.WriteAllText(Path.Combine(temp.Path, "fail-initialization"), "");
         var store = new LocalSettingsStore(temp.Path);
         await using var host = new ScreenFixture();
         var writeError = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         int failures = 0;
         await using var catalog = new Catalog((id, error) =>
         {
-            if (id == "broken" && error.Message == "broken init") Interlocked.Increment(ref failures);
+            if (id == "broken" && error.Message.EndsWith("broken init", StringComparison.Ordinal))
+                Interlocked.Increment(ref failures);
             else writeError.TrySetResult(error);
         }, store);
         await catalog.AttachAsync(host.Screen);
@@ -110,7 +140,8 @@ public class BindingTests
         using var locked = File.OpenRead(Path.Combine(temp.Path, "settings-core.plugins.json"));
         async Task<PluginState> State() => (await management.ListAsync()).Single(p => p.Id == "broken").State;
         Assert.Equal(PluginState.Starting, await State());
-        using var timeout = new CancellationTokenSource(10000);
+        File.WriteAllText(Path.Combine(temp.Path, "allow-init-failure"), "");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         while (!writeError.Task.IsCompleted)
         {
             Assert.NotEqual(PluginState.Enabled, await State());
@@ -121,47 +152,81 @@ public class BindingTests
         Assert.Equal(PluginState.Disabled, await State());
     }
 
-    [BindingFact]
-    public async Task StalledCallbackReleasesDisplayAndUnloadsPlugin()
+    [BindingTheory]
+    [InlineData(GoProbe, "exit")]
+    [InlineData(TypeScriptProbe, "exit")]
+    [InlineData(GoProbe, "malformed")]
+    [InlineData(TypeScriptProbe, "malformed")]
+    [InlineData(GoProbe, "stall")]
+    [InlineData(TypeScriptProbe, "stall")]
+    [InlineData(GoProbe, "unload")]
+    [InlineData(TypeScriptProbe, "unload")]
+    public async Task ForeignCallbackFailureIsIsolated(string entry, string mode)
     {
         using var temp = new TemporaryDirectory();
-        var manifest = Path.Combine(temp.Path, "stall.taskbar.json");
-        File.WriteAllText(manifest, """{"id":"stall","apiVersion":1,"entry":"stall.mjs"}""");
-        File.WriteAllText(Path.Combine(temp.Path, "stall.mjs"), """
-            console.log('{"apiVersion":1}');
-            process.stdin.once('data', () => {
-              console.log('{"post":1}');
-              console.log('{"value":null}');
-              process.stdin.once('data', () => console.log('{"computed":42,"value":true}'));
-              // Never answer the posted callback.
-              setInterval(() => {}, 1000);
-            });
-            """);
+        var manifest = StageProbe(temp.Path, entry, "probe");
+        File.WriteAllText(Path.Combine(temp.Path, "failure-probe"), "");
         var registration = ExternalPlugin.Read(manifest);
-        var instance = (ExternalPlugin)registration.Create();
-        registration = new(registration.Metadata, () => instance) { Directory = temp.Path };
-        using var timeout = new CancellationTokenSource(9000);
-        var started = instance.Computation(42)(timeout.Token);
-        await using var host = new ScreenFixture();
+        registration.Directory = temp.Path;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await using var host = new ScreenFixture(typeof(Observer));
+        BusContract ready = new("ready", BusShape.Integer);
+        BusContract entered = new("entered-fault", BusShape.Integer);
+        BusContract fault = new("fault", BusShape.String);
+        BusContract reply = new("reply", BusShape.Any);
         await host.Screen.InvokeAsync(() =>
         {
+            host.Manager.Load("watch");
             host.Manager.Register(registration);
-            Assert.True(host.Manager.Load("stall"));
+            Assert.True(host.Manager.Load("probe"));
         });
-        Assert.True((await started).GetBoolean());
+        await UntilAsync(host, () => Observer.Messages.Get(ready)?.GetInt32() == 7, timeout.Token);
+        var ack = await host.Screen.InvokeAsync(() => Observer.Messages.SendAsync(fault, reply,
+            fault.MessageFrom(mode == "unload" ? "stall" : mode)));
+        Assert.True((await ack.AsTask().WaitAsync(timeout.Token))!.Value.GetBoolean());
+
+        if (mode is "stall" or "unload")
+        {
+            await UntilAsync(host, () => Observer.Messages.Get(entered) != null, timeout.Token);
+            // The screen must still process work while the child is in its stalled callback.
+            int processId = await host.Screen.InvokeAsync(() =>
+            {
+                Assert.True(host.Manager.IsLoaded("probe"));
+                return Observer.Messages.Get(entered)!.Value.GetInt32();
+            }).WaitAsync(TimeSpan.FromSeconds(2));
+            if (mode == "unload")
+            {
+                using var process = Process.GetProcessById(processId);
+                await host.Screen.InvokeAsync(() => host.Manager.Unload("probe")).WaitAsync(timeout.Token);
+                await process.WaitForExitAsync(timeout.Token);
+            }
+        }
+
+        await UntilAsync(host, () => !host.Manager.IsLoaded("probe"), timeout.Token);
         await host.Screen.InvokeAsync(() =>
         {
-            Assert.True(host.Manager.IsLoaded("stall"));
-            Assert.False(instance.ConfidenceReady.IsCompleted);
-        }).WaitAsync(TimeSpan.FromMilliseconds(500));
-        await UntilAsync(host, () => !host.Manager.IsLoaded("stall"), timeout.Token);
-        await host.Screen.InvokeAsync(() =>
-        {
-            var failure = Assert.Single(host.Errors);
+            var failures = host.Errors.ToArray();
             host.Errors.Clear();
-            Assert.Equal("stall", failure.Id);
-            Assert.IsType<TimeoutException>(failure.Error);
+            if (mode == "unload")
+                Assert.Empty(failures);
+            else
+            {
+                var failure = Assert.Single(failures);
+                Assert.Equal("probe", failure.Id);
+                switch (mode)
+                {
+                    case "exit": Assert.IsAssignableFrom<IOException>(failure.Error.GetBaseException()); break;
+                    case "malformed": Assert.IsAssignableFrom<JsonException>(failure.Error.GetBaseException()); break;
+                    case "stall": Assert.IsType<TimeoutException>(failure.Error); break;
+                }
+            }
+            Assert.True(host.Manager.IsLoaded("watch"));
+            Assert.Equal(0, Observer.Bar.Order);
+            Assert.Null(Observer.Messages.Get(ready));
+            Assert.Null(Observer.Messages.Get(entered));
+            Assert.True(host.Manager.Load("probe"));
         });
+        await UntilAsync(host, () => Observer.Messages.Get(ready)?.GetInt32() == 7, timeout.Token);
     }
 
     private static async Task UntilAsync(ScreenFixture host, Func<bool> ready, CancellationToken token)
@@ -200,79 +265,71 @@ public class BindingTests
         }
     }
 
-    [BindingFact]
-    public async Task ForeignCallbacks()
+    [BindingTheory]
+    [InlineData(GoProbe)]
+    [InlineData(TypeScriptProbe)]
+    public async Task ForeignCallbacks(string entry)
     {
-        var root = Environment.GetEnvironmentVariable("WTF_BINDINGS")!;
-        foreach (var entry in new[] { "go/testdata/probe.exe", "ts/test.mjs" })
+        using var temp = new TemporaryDirectory();
+        var manifest = StageProbe(temp.Path, entry, "probe");
+        var registration = ExternalPlugin.Read(manifest);
+        registration.Directory = temp.Path;
+        await using var host = new ScreenFixture(typeof(Observer));
+        await host.Screen.InvokeAsync(() =>
         {
-            using var temp = new TemporaryDirectory();
-            var manifest = Path.Combine(temp.Path, "probe.taskbar.json");
-            string path = Path.GetRelativePath(temp.Path, Path.Combine(root, entry)).Replace('\\', '/');
-            File.WriteAllText(manifest, $$"""{"id":"probe","apiVersion":1,"entry":"{{path}}"}""");
-            var registration = ExternalPlugin.Read(manifest);
-            registration.Directory = temp.Path;
-            await using var host = new ScreenFixture(typeof(Observer));
-            await host.Screen.InvokeAsync(() =>
+            host.Manager.Register(registration);
+            host.Manager.Load("probe");
+            host.Manager.Load("watch");
+        });
+        using var timeout = new CancellationTokenSource(8000);
+        await UntilAsync(host, () => Observer.Messages.Get(new("reply", BusShape.Any)) != null, timeout.Token);
+        var response = await host.Screen.InvokeAsync(() => Observer.Messages.SendAsync(
+            new("request", BusShape.Any), new("reply", BusShape.Any),
+            JsonSerializer.SerializeToElement("from C#")));
+        var answer = await response.AsTask().WaitAsync(timeout.Token);
+        Assert.Equal("from C#", answer!.Value.GetProperty("payload").GetString());
+        await host.Screen.InvokeAsync(() =>
+        {
+            Assert.Equal(42, Observer.Bar.Order);
+            var reply = Observer.Messages.Get(new("reply", BusShape.Any))!.Value;
+            Assert.Equal("probe", reply.GetProperty("owner").GetString());
+            Assert.Equal("nested", reply.GetProperty("payload")[0].GetString());
+            Assert.Empty(Observer.Session.Search("preview"));
+        });
+        await UntilAsync(host, () => Observer.Session.Results.Count != 0, timeout.Token);
+        await UntilAsync(host, () =>
+        {
+            var preview = Assert.Single(Observer.Session.Results);
+            Assert.Equal("preview", preview.Title);
+            var area = new DrawContext(Engine.Instance.GetScreen(host.Screen.Monitor.Id));
+            preview.Render(area);
+            if (area.Finish().Commands.Count == 0) return false;
+            var pixels = Assert.IsType<DrawPixels>(Assert.Single(area.Finish().Commands));
+            Assert.Equal(new Color(1, 2, 3), pixels.Pixels.Span[0]);
+            return true;
+        }, timeout.Token);
+        await host.Screen.InvokeAsync(() => Assert.Empty(Observer.AsyncSession.Search("old")));
+        await UntilAsync(host, () =>
+            Observer.Messages.Get(new("ready", BusShape.Integer))?.GetInt32() == 7 &&
+            Observer.Messages.Get(new("computed", BusShape.Integer))?.GetInt32() == 9 &&
+            Observer.Messages.Get(new("failure", BusShape.String))?.GetString()?.Contains("lookup failed") == true &&
+            Observer.Messages.Get(new("started", BusShape.Boolean))?.GetBoolean() == true, timeout.Token);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await host.Screen.InvokeAsync(() =>
+        {
+            Observer.AsyncSession.Changed += () =>
             {
-                host.Manager.Register(registration);
-                host.Manager.Load("probe");
-                host.Manager.Load("watch");
-            });
-            using var timeout = new CancellationTokenSource(8000);
-            await UntilAsync(host, () => Observer.Messages.Get(new("reply", BusShape.Any)) != null, timeout.Token);
-            var response = await host.Screen.InvokeAsync(() => Observer.Messages.SendAsync(
-                new("request", BusShape.Any), new("reply", BusShape.Any),
-                System.Text.Json.JsonSerializer.SerializeToElement("from C#")));
-            var answer = await response.AsTask().WaitAsync(timeout.Token);
-            Assert.Equal("from C#", answer!.Value.GetProperty("payload").GetString());
-            await host.Screen.InvokeAsync(() =>
-            {
-                Assert.Equal(42, Observer.Bar.Order);
-                var reply = Observer.Messages.Get(new("reply", BusShape.Any))!.Value;
-                Assert.Equal("probe", reply.GetProperty("owner").GetString());
-                Assert.Equal("nested", reply.GetProperty("payload")[0].GetString());
-                Assert.Empty(Observer.Session.Search("preview"));
-            });
-            await UntilAsync(host, () => Observer.Session.Results.Count != 0, timeout.Token);
-            await UntilAsync(host, () =>
-            {
-                var preview = Assert.Single(Observer.Session.Results);
-                Assert.Equal("preview", preview.Title);
-                var area = new DrawContext(Engine.Instance.GetScreen(host.Screen.Monitor.Id));
-                preview.Render(area);
-                if (area.Finish().Commands.Count == 0) return false;
-                var pixels = Assert.IsType<DrawPixels>(Assert.Single(area.Finish().Commands));
-                Assert.Equal(new Color(1, 2, 3), pixels.Pixels.Span[0]);
-                return true;
-            }, timeout.Token);
-            await host.Screen.InvokeAsync(() =>
-            {
-                Assert.Empty(Observer.AsyncSession.Search("old"));
-            });
-            while (!await host.Screen.InvokeAsync(() =>
-                Observer.Messages.Get(new("ready", BusShape.Integer))?.GetInt32() == 7 &&
-                Observer.Messages.Get(new("computed", BusShape.Integer))?.GetInt32() == 9 &&
-                Observer.Messages.Get(new("failure", BusShape.String))?.GetString()?.Contains("lookup failed") == true &&
-                Observer.Messages.Get(new("started", BusShape.Boolean))?.GetBoolean() == true))
-                await Task.Delay(20, timeout.Token);
-            var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            await host.Screen.InvokeAsync(() =>
-            {
-                Observer.AsyncSession.Changed += () =>
-                {
-                    if (Observer.AsyncSession.Results.Count != 0) changed.TrySetResult();
-                };
-                Assert.Empty(Observer.AsyncSession.Search("new"));
-            });
-            await changed.Task.WaitAsync(timeout.Token);
-            await host.Screen.InvokeAsync(() =>
-            {
-                Assert.Equal("probe:new", Assert.Single(Observer.AsyncSession.Results).Title);
-                host.Manager.Unload("probe");
-                Assert.Equal(0, Observer.Bar.Order);
-                Assert.Null(Observer.Messages.Get(new("reply", BusShape.Any)));
-            });
-        }
+                if (Observer.AsyncSession.Results.Count != 0) changed.TrySetResult();
+            };
+            Assert.Empty(Observer.AsyncSession.Search("new"));
+        });
+        await changed.Task.WaitAsync(timeout.Token);
+        await host.Screen.InvokeAsync(() =>
+        {
+            Assert.Equal("probe:new", Assert.Single(Observer.AsyncSession.Results).Title);
+            host.Manager.Unload("probe");
+            Assert.Equal(0, Observer.Bar.Order);
+            Assert.Null(Observer.Messages.Get(new("reply", BusShape.Any)));
+        });
     }
 }

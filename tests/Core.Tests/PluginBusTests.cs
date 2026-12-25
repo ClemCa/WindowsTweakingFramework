@@ -1,10 +1,12 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Xunit.Abstractions;
 
 namespace WindowsTaskbarFramework.Tests;
 
-public class PluginBusTests
+public class PluginBusTests(ITestOutputHelper output)
 {
     [Plugin("bus-reader")]
     public sealed class Reader : Plugin
@@ -134,6 +136,41 @@ public class PluginBusTests
             Assert.Equal("bus-reader", failure.Id);
             Assert.IsType<ArgumentException>(failure.Error);
             host.Errors.Clear();
+        });
+    }
+
+    [Fact]
+    public async Task DispatchingPreparedRequestsStaysWithinAllocationBudget()
+    {
+        await using var host = new ScreenFixture(typeof(Reader));
+        await host.Screen.InvokeAsync(() =>
+        {
+            host.Manager.Load("bus-reader");
+            var bus = Reader.Messages;
+            BusContract request = new("request", BusShape.Integer);
+            BusContract reply = new("reply", BusShape.Integer);
+            var message = request.MessageFrom(42);
+            int calls = 0;
+            bus.Handle(request, reply, data =>
+            {
+                calls++;
+                return data;
+            });
+            for (int i = 0; i < 100; i++) bus.Send(request, reply, message);
+
+            const int requests = 1000;
+            calls = 0;
+            JsonElement? answer = null;
+            long time = Stopwatch.GetTimestamp();
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < requests; i++) answer = bus.Send(request, reply, message);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
+            double ms = Stopwatch.GetElapsedTime(time).TotalMilliseconds / requests;
+            double bytesPerRequest = bytes / (double)requests;
+            output.WriteLine($"Bus dispatch: {bytesPerRequest:F1} B/request, {ms:F3} ms/request");
+            Assert.Equal(requests, calls);
+            Assert.Equal(42, answer!.Value.GetInt32());
+            Assert.Equal(0, bytes);
         });
     }
 

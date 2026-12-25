@@ -1,6 +1,16 @@
+import { existsSync, writeSync } from 'node:fs';
 import { run, post, postAsync, BusContract, BusShape, QueryMatch, QueryResult, Color } from './dist/index.js';
 
-run(async plugin => {
+const wait = new Int32Array(new SharedArrayBuffer(4));
+run(plugin => {
+  if (existsSync('fail-initialization')) {
+    while (!existsSync('allow-init-failure')) Atomics.wait(wait, 0, 0, 10);
+    throw new Error('broken init');
+  }
+  if (existsSync('failure-probe')) {
+    registerFailureProbe(plugin);
+    return;
+  }
   plugin.queryProcessorWithCancellation('probe.query', () => 1, text =>
     QueryResult.createDynamic(text, area => {
       area.pixels(canvas => canvas.setPixel(0, 0, Color.create(1, 2, 3)));
@@ -35,6 +45,31 @@ run(async plugin => {
     bar.setOrder(42);
     bus.set(reply, bus.send(request, reply, ['nested', 1]));
   });
-  const value = await plugin.config().readAsync('test', 7);
-  post(() => bus.set(BusContract.create('ready', BusShape.integer()), value));
+  void plugin.config().readAsync('test', 7)
+    .then(value => post(() => bus.set(BusContract.create('ready', BusShape.integer()), value)))
+    .catch(error => post(() => { throw error; }));
 });
+
+function registerFailureProbe(plugin) {
+  const bus = plugin.bus();
+  const fault = BusContract.create('fault', BusShape.string());
+  const reply = BusContract.create('reply', BusShape.any());
+  const entered = BusContract.create('entered-fault', BusShape.integer());
+  const ready = BusContract.create('ready', BusShape.integer());
+  bus.handle(fault, reply, mode => {
+    post(() => {
+      bus.set(entered, process.pid);
+      switch (mode) {
+        case 'exit': process.exit(42); break;
+        case 'malformed': writeSync(1, 'not JSON\n'); break;
+        case 'stall': Atomics.wait(wait, 0, 0, 30_000); break;
+        default: throw new Error('unexpected fault');
+      }
+    });
+    return true;
+  });
+  plugin.desktop().whenAvailable('bar', bar => {
+    bar.setOrder(42);
+    bus.set(ready, 7);
+  });
+}

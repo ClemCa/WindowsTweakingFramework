@@ -104,12 +104,4 @@ npm.cmd --prefix frameworks/ts run build
 
 The [generator](../frameworks/generate/Program.cs) and host share the same [member list and type mappings](../TaskbarHost/Bindings/BindingApi.cs). Review the generated diff for changes to existing names and signatures. Keep both generated files in source control.
 
-To exercise both languages, build both counters above, then run:
-
-```powershell
-go -C frameworks/go build -o testdata/probe.exe ./testdata
-$env:WTF_BINDINGS = (Resolve-Path frameworks).Path
-dotnet test tests/Core.Tests -c Release --filter FullyQualifiedName~BindingTests
-```
-
-These tests run actual plugin processes against a simulated display. They do not register plugins on your desktop.
+Follow the [automated test instructions](Testing.md#automated-tests) to build and exercise both languages against a simulated display. Add `--filter FullyQualifiedName~BindingTests` to the `dotnet test` command to run only the binding tests.

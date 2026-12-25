@@ -138,13 +138,19 @@ public class RenderingTests(ITestOutputHelper output)
             long memory = process.PrivateMemorySize64;
             int handles = process.HandleCount;
             var cpu = process.TotalProcessorTime;
-            long allocated = GC.GetAllocatedBytesForCurrentThread();
             var timer = Stopwatch.StartNew();
             int frames = 0, sample = 10;
+            long allocated = 0, renderTicks = 0, maxRenderTicks = 0;
             while (timer.Elapsed.TotalSeconds < seconds)
             {
+                long before = GC.GetAllocatedBytesForCurrentThread();
                 if (frames % 60 == 0) Update(frames);
+                long start = Stopwatch.GetTimestamp();
                 renderer.Render(bar, batches);
+                long ticks = Stopwatch.GetTimestamp() - start;
+                renderTicks += ticks;
+                maxRenderTicks = Math.Max(maxRenderTicks, ticks);
+                allocated += GC.GetAllocatedBytesForCurrentThread() - before;
                 frames++;
                 if (timer.Elapsed.TotalSeconds >= sample)
                 {
@@ -154,18 +160,25 @@ public class RenderingTests(ITestOutputHelper output)
                 double delay = frames * 1000d / 60 - timer.Elapsed.TotalMilliseconds;
                 if (delay >= 1) Thread.Sleep((int)delay);
             }
-            Report();
-            void Report()
+            var (growth, handleDelta) = Report();
+            Assert.True(growth <= 64, $"Private memory grew by {growth:F2} MiB (budget: 64 MiB).");
+            Assert.True(handleDelta <= 32, $"Handle count grew by {handleDelta} (budget: 32 handles).");
+            Assert.True(allocated <= 64L * frames, $"Allocated {allocated / (double)frames:F1} B/frame (budget: 64).");
+
+            (double Growth, int Handles) Report()
             {
                 process.Refresh();
                 double elapsed = timer.Elapsed.TotalSeconds;
                 double growth = (process.PrivateMemorySize64 - memory) / 1048576d;
                 int delta = process.HandleCount - handles;
+                double meanMs = TimeSpan.FromSeconds(renderTicks / (double)Stopwatch.Frequency / frames).TotalMilliseconds;
+                double maxMs = TimeSpan.FromSeconds(maxRenderTicks / (double)Stopwatch.Frequency).TotalMilliseconds;
                 output.WriteLine($"{elapsed:F1}s: {frames / elapsed:F1} fps, " +
                     $"{(process.TotalProcessorTime - cpu).TotalSeconds / elapsed:P1} of one CPU, " +
                     $"{growth:F2} MiB private delta, {delta} handle delta, " +
-                    $"{(GC.GetAllocatedBytesForCurrentThread() - allocated) / (double)frames:F1} B/frame");
-                if (growth > 32 || delta > 32) output.WriteLine("WARNING: check sustained resource growth.");
+                    $"{allocated / (double)frames:F1} B/frame, " +
+                    $"{meanMs:F3} ms mean render, {maxMs:F3} ms max render");
+                return (growth, delta);
             }
         });
     }
@@ -184,14 +197,14 @@ public class RenderingTests(ITestOutputHelper output)
             context.Fill(Colors.Black);
             context.Text("Taskbar", 16, Colors.White);
             DrawBatch[] batches = [context.Finish()];
-            for (int i = 0; i < 10; i++) renderer.Render(bar, batches);
-            long start = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 60; i++) renderer.Render(bar, batches);
             long time = Stopwatch.GetTimestamp();
+            long start = GC.GetAllocatedBytesForCurrentThread();
             for (int i = 0; i < 100; i++) renderer.Render(bar, batches);
+            long bytes = GC.GetAllocatedBytesForCurrentThread() - start;
             double ms = Stopwatch.GetElapsedTime(time).TotalMilliseconds / 100;
-            double bytes = (GC.GetAllocatedBytesForCurrentThread() - start) / 100d;
-            output.WriteLine($"Software render: {bytes:F1} B/frame, {ms:F3} ms/frame");
-            if (bytes > 0) output.WriteLine("WARNING: repeated frames exceeded the zero-allocation baseline.");
+            output.WriteLine($"Software render: {bytes / 100d:F1} B/frame, {ms:F3} ms/frame");
+            Assert.Equal(0, bytes);
         });
     }
 }

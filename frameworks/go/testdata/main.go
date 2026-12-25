@@ -3,11 +3,31 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"time"
 	tb "windows-taskbar-framework/frameworks/go"
 )
 
 func main() {
 	tb.Run(func(p *tb.Plugin) {
+		if _, err := os.Stat("fail-initialization"); err == nil {
+			for {
+				if _, err := os.Stat("allow-init-failure"); !os.IsNotExist(err) {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+			panic("broken init")
+		} else if !os.IsNotExist(err) {
+			panic(err)
+		}
+		if _, err := os.Stat("failure-probe"); err == nil {
+			registerFailureProbe(p)
+			return
+		} else if !os.IsNotExist(err) {
+			panic(err)
+		}
 		p.QueryProcessorWithCancellation("probe.query", func(string) float64 { return 1 }, func(text string, cancelled bool) *tb.QueryResult {
 			return tb.NewQueryResultDynamic(text, func(area *tb.DrawContext) {
 				area.Pixels(func(canvas *tb.PixelCanvas) {
@@ -66,5 +86,33 @@ func main() {
 			}
 			tb.Post(func() { bus.Set(tb.NewBusContract("ready", tb.BusShapeInteger()), value) })
 		})
+	})
+}
+
+func registerFailureProbe(p *tb.Plugin) {
+	bus := p.Bus()
+	fault := tb.NewBusContract("fault", tb.BusShapeString())
+	reply := tb.NewBusContract("reply", tb.BusShapeAny())
+	entered := tb.NewBusContract("entered-fault", tb.BusShapeInteger())
+	ready := tb.NewBusContract("ready", tb.BusShapeInteger())
+	bus.Handle(fault, reply, func(data any) any {
+		tb.Post(func() {
+			bus.Set(entered, os.Getpid())
+			switch data {
+			case "exit":
+				os.Exit(42)
+			case "malformed":
+				fmt.Println("not JSON")
+			case "stall":
+				time.Sleep(30 * time.Second)
+			default:
+				panic("unexpected fault")
+			}
+		})
+		return true
+	})
+	p.Desktop().WhenAvailable("bar", func(bar *tb.IBar) {
+		bar.SetOrder(42)
+		bus.Set(ready, 7)
 	})
 }
