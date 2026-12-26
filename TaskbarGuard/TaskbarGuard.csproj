@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../core/Windows/WindowMessage.cs" Link="WindowMessage.cs" />
     <InternalsVisibleTo Include="Core.Tests" />
   </ItemGroup>
 </Project>

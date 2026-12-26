@@ -11,8 +11,10 @@ public class StartAppsTests
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) return;
         const string path = @"C:\Windows\explorer.exe";
-        await Assert.ThrowsAsync<InvalidDataException>(() => StartAppBroker.HandleAsync("edit\n" + path, default, true));
-        await Assert.ThrowsAsync<InvalidDataException>(() => StartAppBroker.HandleAsync("properties\n" + path, default, false));
+        var edit = StartAppBroker.HandleAsync("edit\n" + path, default, true);
+        await Assert.ThrowsAsync<InvalidDataException>(() => edit);
+        var properties = StartAppBroker.HandleAsync("properties\n" + path, default, false);
+        await Assert.ThrowsAsync<InvalidDataException>(() => properties);
         Assert.Empty(await StartAppBroker.HandleAsync("location\n" + path, default, true));
         Assert.Empty(await StartAppBroker.HandleAsync("properties\napp.lnk\nextra.lnk", default, true));
     }

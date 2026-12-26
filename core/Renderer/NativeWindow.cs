@@ -1,22 +1,11 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using WindowsTaskbarFramework.Windows;
 
 namespace WindowsTaskbarFramework.Rendering;
 
 internal static class NativeWindow
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Message
-    {
-        public nint Window;
-        public uint Id;
-        public nuint WParam;
-        public nint LParam;
-        public uint Time;
-        public int X, Y;
-        public uint Private;
-    }
-
     [StructLayout(LayoutKind.Sequential)]
     internal struct MonitorInfo
     {
@@ -38,14 +27,7 @@ internal static class NativeWindow
             throw new Win32Exception();
     }
 
-    internal static void Pump()
-    {
-        for (int i = 0; i < 64 && PeekMessageW(out var message, 0, 0, 0, 1); i++)
-        {
-            TranslateMessage(ref message);
-            DispatchMessageW(ref message);
-        }
-    }
+    internal static void Pump() => WindowMessage.Pump();
 
     internal static nint Create(int x, int y, Procedure callback)
     {
@@ -99,7 +81,17 @@ internal static class NativeWindow
     internal static nint UnderPointer() => GetCursorPos(out var point) ? WindowFromPoint(point) : 0;
     internal static void CancelMenu(nint hwnd) => PostMessageW(hwnd, 0x001F, 0, 0); // WM_CANCELMODE
 
-    [DllImport("user32")] private static extern bool PostMessageW(nint hwnd, uint message, nuint w, nint l);
+    [StructLayout(LayoutKind.Sequential)]
+    internal record struct WindowRect(int Left, int Top, int Right, int Bottom);
+
+    [DllImport("user32", SetLastError = true)] internal static extern bool GetWindowRect(nint hwnd, out WindowRect rect);
+    [DllImport("user32")] internal static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32")] internal static extern nint GetForegroundWindow();
+    [DllImport("user32")] internal static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32")] internal static extern nint SetFocus(nint hwnd);
+    [DllImport("user32")] internal static extern nint GetFocus();
+    [DllImport("user32")] internal static extern short GetKeyState(int key);
+    [DllImport("user32")] internal static extern bool PostMessageW(nint hwnd, uint message, nuint w, nint l);
     [DllImport("user32")] internal static extern nint SetCapture(nint hwnd);
     [DllImport("user32")] internal static extern nint GetCapture();
     [DllImport("user32")] internal static extern bool ReleaseCapture();
@@ -111,9 +103,6 @@ internal static class NativeWindow
     [DllImport("user32")] internal static extern nint DefWindowProcW(nint hwnd, uint message, nuint w, nint l);
     [DllImport("user32", SetLastError = true)] private static extern nint SetThreadDpiAwarenessContext(nint context);
     [DllImport("user32", SetLastError = true)] private static extern uint MsgWaitForMultipleObjectsEx(uint count, ref nint handles, uint timeout, uint mask, uint flags);
-    [DllImport("user32")] private static extern bool PeekMessageW(out Message message, nint hwnd, uint min, uint max, uint remove);
-    [DllImport("user32")] private static extern bool TranslateMessage(ref Message message);
-    [DllImport("user32")] private static extern nint DispatchMessageW(ref Message message);
     [DllImport("user32", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
     internal static extern nint CreateWindowExW(uint ex, string name, string title, uint style, int x, int y,
         int width, int height, nint parent, nint menu, nint instance, nint param);

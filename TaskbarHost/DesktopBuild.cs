@@ -47,7 +47,7 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
         {
             File.Copy(source, target);
             var plugin = executable ? await ExecutableProbe.ReadAsync(target) : PluginDeclaration.Read(target);
-            if (plugin == null)
+            if (plugin == null || plugin.Permissions == PluginPermissions.None)
             {
                 Directory.Delete(folder, true);
                 return source;

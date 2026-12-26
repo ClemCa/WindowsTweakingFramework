@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
 
 namespace WindowsTaskbarFramework.Rendering;
 
@@ -33,9 +33,6 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
     private PixelRect CloseBounds => Layout.Close;
     private float Sidebar => Math.Min(210, canvas.Bounds.Width * .34f);
     private int Capacity => Math.Max(1, (int)((canvas.Bounds.Height - Header) / Tab));
-
-    [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
-    [DllImport("user32")] private static extern short GetKeyState(int key);
 
     internal void Open(bool show = true)
     {

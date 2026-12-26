@@ -14,11 +14,11 @@ In C#, declare the lowest API your plugin needs:
 [Plugin("sample.clock", Version = "2.3.0", ApiVersion = 1)]
 ```
 
-`Version` belongs to the clock plugin. You can release a new clock without changing `ApiVersion`. Omitting `ApiVersion` selects API 1, including for compiled plugins that never set it.
+`Version` identifies the plugin release. `ApiVersion` defaults to 1.
 
-In [Go and TypeScript](Bindings.md), set `apiVersion` in the manifest to the API of the SDK you built with. The host checks the manifest before starting the process. It also checks the SDK’s version when the process connects, before calling your initializer.
+The [Go and TypeScript SDKs](Bindings.md) supply their API version during registration and again when each display’s process connects. The versions must match.
 
-The host rejects a plugin outside its supported range. A newer framework can load an API 1 plugin as long as it still lists API 1. To check a running host:
+The host rejects unsupported API versions before initialization. To check a running host:
 
 | Question | C# | Go | TypeScript |
 | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ The host rejects a plugin outside its supported range. A newer framework can loa
 
 ## Releasing the framework
 
-Set the release number in [Directory.Build.props](../Directory.Build.props) and the TypeScript package and lockfile. Regenerate the [bindings](Bindings.md#regenerating-the-bindings) and add a row to the table. Keep the CLR assembly version stable so compiled plugins can resolve the core.
+Set the release number in [Directory.Build.props](../Directory.Build.props) and the TypeScript package and lockfile. Regenerate the [bindings](Bindings.md#regenerating-the-bindings) and update the compatibility table. Keep the CLR assembly version stable so compiled plugins can resolve the core.
 
 For fixes that preserve the contract, keep the same API. When plugins need to distinguish a new capability, raise `Framework.ApiVersion`. Keep existing signatures, callback behavior and wire operation names available to older plugins. Adding an overload is safer than appending an optional parameter: compiled callers still look for the original signature. Check generated names too, since an overload can change which method gets the shorter name.
 

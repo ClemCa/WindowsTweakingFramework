@@ -7,7 +7,7 @@ public sealed class StorageTests : IDisposable
     private string Low => Path.Combine(root, "low");
 
     [Fact]
-    public async Task LowReadsLegacyUntilItWritesItsOwnCopy()
+    public async Task LowReadsNormalSettingsUntilItWritesItsOwnCopy()
     {
         var normal = new LocalSettingsStore(Normal);
         var low = new LocalSettingsStore(Low, Normal);
@@ -31,7 +31,7 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
-    public async Task InvalidOrCorruptLowSettingsDoNotReadLegacy()
+    public async Task InvalidOrCorruptLowSettingsDoNotFallBackToNormal()
     {
         var normal = new LocalSettingsStore(Normal);
         var low = new LocalSettingsStore(Low, Normal);

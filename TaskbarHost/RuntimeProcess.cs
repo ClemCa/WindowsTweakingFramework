@@ -114,13 +114,15 @@ internal sealed class RuntimeProcess : IDisposable
     // Each plugin gets a job owned only by the runtime. Attach it at creation so even
     // a runtime crash during launch cannot leave an unowned plugin running.
     internal static RuntimeProcess StartPlugin(string entry, bool node, string directory,
-        AnonymousPipeServerStream input, AnonymousPipeServerStream output)
+        AnonymousPipeServerStream input, AnonymousPipeServerStream output, bool describe = false)
     {
         try
         {
-            return Launch(node ? "node.exe" : entry, node ? $"\"{entry}\"" : "", null, directory,
+            string arguments = node ? $"\"{entry}\"" : "";
+            if (describe) arguments = (arguments + " " + PluginExecutable.DescribeArgument).TrimStart();
+            return Launch(node ? "node.exe" : entry, arguments, null, directory,
                 new StandardHandles(input.ClientSafePipeHandle.DangerousGetHandle(),
-                    output.ClientSafePipeHandle.DangerousGetHandle()));
+                    output.ClientSafePipeHandle.DangerousGetHandle()), allowBreakaway: !describe);
         }
         finally
         {

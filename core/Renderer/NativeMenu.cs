@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
 
 namespace WindowsTaskbarFramework.Rendering;
 
@@ -44,7 +45,6 @@ internal static class NativeMenu
                 if (!AppendMenuW(menu, 0, (nuint)(i + 1), entries[i].Label.Replace("&", "&&")))
                     throw new Win32Exception();
             SetForegroundWindow(hwnd);
-            // Return the chosen command directly; Windows handles keyboard navigation and dismissal.
             selected = TrackPopupMenuEx(menu, alignment | 0x180, x, y, hwnd, ref parameters);
         }
         finally
@@ -57,16 +57,11 @@ internal static class NativeMenu
     }
 
     [StructLayout(LayoutKind.Sequential)]
-    private struct Rect { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Popup { public int Size; public Rect Exclude; }
+    private struct Popup { public int Size; public WindowRect Exclude; }
 
-    [DllImport("user32", SetLastError = true)] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32", SetLastError = true)] private static extern nint CreatePopupMenu();
     [DllImport("user32", SetLastError = true, CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern bool AppendMenuW(nint menu, uint flags, nuint id, string label);
-    [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
-    [DllImport("user32")] private static extern bool PostMessageW(nint hwnd, uint message, nuint w, nint l);
     [DllImport("user32")] private static extern uint TrackPopupMenuEx(nint menu, uint flags, int x, int y, nint hwnd, ref Popup parameters);
     [DllImport("user32")] private static extern bool DestroyMenu(nint menu);
 }

@@ -4,6 +4,7 @@ public sealed record PaletteEntry(string Label, string Category, Action Run, str
 {
     public double Confidence { get; init; }
     public string? Icon { get; init; }
+    public string? Id { get; init; }
 }
 
 public sealed record AppMenu(string Name, string Icon, string? Description, string LastLaunch,
@@ -30,10 +31,12 @@ public interface IPaletteAction
     string? Feedback { get; set; }
 }
 
-public sealed record PaletteTheme(Color Background, Color Input, Color Accent, Color Muted, Paint Selection)
+public sealed partial record PaletteTheme(Color Background, Color Input, Color Accent, Color Muted, Paint Selection)
 {
     public string? Title { get; init; }
     public string? SearchHint { get; init; }
+    public bool TabToConfirm { get; init; }
+    public bool HighlightMatches { get; init; }
     public static PaletteTheme Default { get; } = new(new(24, 27, 28), new(32, 35, 38),
         new(125, 186, 218), new(173, 184, 195), new Color(41, 52, 59));
 }

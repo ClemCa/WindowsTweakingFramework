@@ -20,7 +20,7 @@ internal static class Clipboard
             try
             {
                 if (!EmptyClipboard() || SetClipboardData(format, memory) == 0) return false;
-                memory = 0; // Windows owns the handle now.
+                memory = 0; // SetClipboardData transfers ownership to Windows.
                 return true;
             }
             finally { CloseClipboard(); }
@@ -40,7 +40,6 @@ internal static class Clipboard
 
 internal sealed partial class BarRenderer
 {
-    // Replay the result alone on the existing device, only when the user requests a copy.
     internal byte[] ImageData(DrawChain canvas, DrawBatch batch, Color background)
     {
         VerifyAccess();

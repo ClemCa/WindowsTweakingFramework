@@ -59,7 +59,7 @@ region.Widget("change", Button(Text("Greet me"),
 ```
 
 Run `dotnet build examples/PluginServices/Greeting -c Release` again.
-Click **Greet me** on one display. The greeting on that display now includes
+Click **Greet me** on one display. The greeting on that display includes
 its Windows display ID. If you have a second display, its text stays the same.
 
 To disable the plugin:

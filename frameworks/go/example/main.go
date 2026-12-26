@@ -6,7 +6,7 @@ import (
 )
 
 func main() {
-	tb.Run(func(p *tb.Plugin) {
+	tb.Run(tb.Metadata{ID: "sample.go", Name: "Go counter"}, func(p *tb.Plugin) {
 		count := tb.NewSignal(0)
 		p.Desktop().WhenAvailableWithRegionId("taskbar", "tray", func(region *tb.IRegion) {
 			label := tb.TextDynamic(func() string { return fmt.Sprintf("Go: %v", count.Value()) })

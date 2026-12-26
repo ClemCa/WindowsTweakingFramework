@@ -34,6 +34,10 @@ internal static class Program
             using var tray = new PluginTrayIcon(assembly);
             using var plugin = (DesktopPlugin)Activator.CreateInstance(type)!;
             plugin.Attach(metadata.Id, tray.Set);
+            using var keyboard = new PluginKeyboard(plugin.Input);
+            using var surfaces = plugin.Surfaces;
+            using var context = new WindowsFormsSynchronizationContext();
+            SynchronizationContext.SetSynchronizationContext(context);
             plugin.Initialize();
             ready.WriteLine("READY");
             ready.Flush();

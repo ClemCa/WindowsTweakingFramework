@@ -93,8 +93,24 @@ func PostAsync(fn func()) <-chan error {
 	return done
 }
 
-// Run serves one plugin instance until the host closes the pipe.
-func Run(initialize func(*Plugin)) {
+type Metadata struct {
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
+	Author      string `json:"author,omitempty"`
+	Description string `json:"description,omitempty"`
+	Version     string `json:"version,omitempty"`
+	Website     string `json:"website,omitempty"`
+}
+
+// Run answers registration requests or serves one display until the host closes the pipe.
+func Run(metadata Metadata, initialize func(*Plugin)) {
+	if len(os.Args) == 2 && os.Args[1] == "--taskbar-describe" {
+		send(struct {
+			Metadata
+			API int `json:"apiVersion"`
+		}{metadata, ApiVersion})
+		return
+	}
 	callbacks[0] = reflect.ValueOf(initialize)
 	send(map[string]int{"apiVersion": ApiVersion})
 	for {

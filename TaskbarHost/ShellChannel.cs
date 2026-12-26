@@ -40,6 +40,10 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
     }
 
     private const int TrayRequest = int.MinValue;
+    private const int ActionsRequest = int.MinValue + 1;
+    internal bool ActionsKey(nint window, int id, bool enable) =>
+        Send(window, (Edge)(enable ? id : -id), ActionsRequest, null).Flags != 0;
+
     internal void Tray(nint window, nint icon, string tooltip)
     {
         byte[] payload = new byte[8 + 254];
@@ -85,6 +89,7 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
         Dictionary<nint, (Edge Edge, AppBar Bar)> bars = [];
         Dictionary<nint, IDisposable> holds = [];
         HashSet<nint> icons = [];
+        using var actions = new ActionsShortcut(pid);
         byte[] request = new byte[16];
         try
         {
@@ -124,6 +129,8 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
 
         MonitorInfo Apply(nint window, Edge edge, int pixels)
         {
+            if (pixels == ActionsRequest)
+                return new() { Flags = actions.Change(window, (int)edge) ? 1 : 0 };
             if (pixels == TrayRequest)
             {
                 var payload = new byte[8 + 254];
@@ -180,4 +187,77 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
     }
 
     public void Dispose() => pipe.Dispose();
+
+    // Windows can suppress low-integrity hotkeys while a normal desktop app has focus.
+    // Expose only the actions key, and independently verify hover even if the runtime stalls.
+    private sealed class ActionsShortcut : IDisposable
+    {
+        private readonly int pid;
+        private readonly NativeWindow.Procedure callback;
+        private readonly nint receiver;
+        private nint bar;
+        private int id;
+
+        internal ActionsShortcut(int pid)
+        {
+            this.pid = pid;
+            callback = Message;
+            receiver = NativeWindow.Create(0, 0, callback);
+        }
+
+        private bool Active(nint window) =>
+            GetWindowThreadProcessId(window, out uint owner) != 0 && owner == pid && IsActiveBar(window);
+
+        internal bool Change(nint window, int request)
+        {
+            if (request < 0)
+            {
+                if (window == bar && request == -id) Release();
+                return false;
+            }
+            if (request is < 1 or > 0xbfff || !Active(window)) return false;
+            if (bar != 0 && Active(bar)) return false;
+            Release();
+            if (!RegisterHotKey(receiver, 1, 0x4000, (uint)Key.A)) return false;
+            bar = window;
+            id = request;
+            if (SetTimer(receiver, 1, 100, 0) == 0) Release();
+            return bar != 0;
+        }
+
+        private nint Message(nint hwnd, uint message, nuint w, nint l, nuint subclass, nuint data)
+        {
+            if (message is 0x113 or 0x312 && bar != 0)
+            {
+                if (!Active(bar)) Release();
+                else if (message == 0x312)
+                {
+                    AllowSetForegroundWindow((uint)pid);
+                    PostMessageW(bar, message, (nuint)id, l);
+                }
+                return 0;
+            }
+            return NativeWindow.DefSubclassProc(hwnd, message, w, l);
+        }
+
+        private void Release()
+        {
+            if (bar == 0) return;
+            KillTimer(receiver, 1);
+            UnregisterHotKey(receiver, 1);
+            bar = 0;
+        }
+
+        public void Dispose()
+        {
+            Release();
+            NativeWindow.DestroyWindow(receiver);
+        }
+
+        [DllImport("user32")] private static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
+        [DllImport("user32")] private static extern bool UnregisterHotKey(nint hwnd, int id);
+        [DllImport("user32")] private static extern bool AllowSetForegroundWindow(uint pid);
+        [DllImport("user32")] private static extern nuint SetTimer(nint hwnd, nuint id, uint ms, nint callback);
+        [DllImport("user32")] private static extern bool KillTimer(nint hwnd, nuint id);
+    }
 }

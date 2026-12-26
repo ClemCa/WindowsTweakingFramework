@@ -145,6 +145,7 @@ internal sealed class TaskbarPlugin : Plugin
         }
         void CreateLauncher() => start.Widget("launcher", widget =>
         {
+            bar.Hotkey(Key.A, () => widget.ShowMenu("actions"));
             widget.Width(() => replacement.Value ? 184 : 120);
             var motion = new Motion(whileHover: 1, whilePressed: .5f, durationMs: 110);
             var actions = Button(Row(Glyph("\uE945", 16).Color(Accent), Text("Actions").Font(Semibold).FontSize(13))

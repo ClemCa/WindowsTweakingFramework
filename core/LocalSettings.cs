@@ -9,7 +9,7 @@ internal static class LocalSettings
     internal static string DirectoryPath => Store.DirectoryPath;
 }
 
-internal sealed class LocalSettingsStore(string directoryPath, string? legacyDirectoryPath = null)
+internal sealed class LocalSettingsStore(string directoryPath, string? fallbackDirectoryPath = null)
 {
     internal string DirectoryPath { get; } = directoryPath;
 
@@ -39,8 +39,8 @@ internal sealed class LocalSettingsStore(string directoryPath, string? legacyDir
             return await ReadFileAsync(path, fallback, token).ConfigureAwait(false);
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { }
-        if (legacyDirectoryPath == null) return fallback;
-        try { return await ReadFileAsync(PathFor(legacyDirectoryPath, id), fallback, token).ConfigureAwait(false); }
+        if (fallbackDirectoryPath == null) return fallback;
+        try { return await ReadFileAsync(PathFor(fallbackDirectoryPath, id), fallback, token).ConfigureAwait(false); }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException or UnauthorizedAccessException)
         { return fallback; }
     }

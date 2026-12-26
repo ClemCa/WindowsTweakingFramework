@@ -1,3 +1,5 @@
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
+
 namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>
@@ -13,7 +15,11 @@ internal sealed partial class BarWindow : IDisposable
     private Widget? hovered, pressed;
     private PaletteWindow? palette;
     private AppMenuWindow? appMenu;
-    private bool PopupOpen => palette != null || appMenu != null;
+    private bool nativeMenuOpen;
+    private bool PopupOpen => palette != null || appMenu != null || nativeMenuOpen;
+    internal KeyboardBindings? Input { get; init; }
+    private void UpdateHotkeys() => Input?.Activate(visible && shown && !Collapsed && !PopupOpen &&
+        (keyboard && GetFocus() == Handle || tracking && NativeWindow.UnderPointer() == Handle) ? Handle : 0);
     private IStartMenu? presenter;
     private (int X, int Y)? pointer;
     private (int X, int Y)? contextPoint;
@@ -121,6 +127,7 @@ internal sealed partial class BarWindow : IDisposable
         {
             appMenu?.Dispose();
             tracking = false;
+            UpdateHotkeys();
             SetExplorerHold(false);
         }
         (this.edge, this.thickness) = (edge, thickness);
@@ -235,13 +242,14 @@ internal sealed partial class BarWindow : IDisposable
         {
             NativeWindow.Place(Handle, nextPlacement.X, nextPlacement.Y, nextPlacement.Width, nextPlacement.Height, nextPlacement.Behind, underTray);
             placement = nextPlacement;
+            UpdateHotkeys();
         }
         UpdateExplorerHold();
     }
 
     private void UpdateExplorerHold() => SetExplorerHold(visible && shown && !offscreen && autoHide &&
         edge == Edge.Bottom && explorerRevealed && !ExplorerTaskbar.IsReplaced && !screen.IsFullscreen &&
-        (tracking || keyboard || appMenu != null));
+        (tracking || keyboard || PopupOpen));
 
     private void SetExplorerHold(bool hold)
     {
@@ -359,6 +367,8 @@ internal sealed partial class BarWindow : IDisposable
         {
             untrack?.Invoke(popup!.Dispose);
             palette = null;
+            UpdateHotkeys();
+            UpdateExplorerHold();
             presenter = null;
             if (visible) Leave();
         }, error =>
@@ -369,10 +379,12 @@ internal sealed partial class BarWindow : IDisposable
         });
         presenter = menu;
         palette = popup;
+        UpdateHotkeys();
         track?.Invoke(popup.Dispose);
         try
         {
             Reveal(true);
+            UpdateExplorerHold();
             popup.Open(Handle);
         }
         catch { popup.Dispose(); throw; }
@@ -387,7 +399,24 @@ internal sealed partial class BarWindow : IDisposable
         if (index < 0 || !shown) return;
         appMenu?.Dispose();
         var (x, y) = MenuPoint(button, index);
-        screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, x, y, entries));
+        screen.OpenMenu(Handle, () =>
+        {
+            nativeMenuOpen = true;
+            try
+            {
+                UpdateHotkeys();
+                Reveal(true);
+                UpdateExplorerHold();
+                NativeMenu.Open(Handle, edge, x, y, entries);
+            }
+            finally
+            {
+                nativeMenuOpen = false;
+                UpdateHotkeys();
+                UpdateExplorerHold();
+                if (visible) Leave();
+            }
+        });
     }
 
     internal void ShowMenu(Widget button, AppMenu menu, Plugin caller, Action<Action> track, Action<Action> untrack)
@@ -404,6 +433,7 @@ internal sealed partial class BarWindow : IDisposable
             else ItemFailed?.Invoke(button, error);
         });
         appMenu = popup;
+        UpdateHotkeys();
         track(popup.Dispose);
         try
         {
@@ -417,6 +447,7 @@ internal sealed partial class BarWindow : IDisposable
         {
             untrack(closed.Dispose);
             appMenu = null;
+            UpdateHotkeys();
             if (keyboard && GetFocus() != Handle) EndKeyboard(false);
             else
             {
@@ -466,6 +497,7 @@ internal sealed partial class BarWindow : IDisposable
 
     private void ReleaseSurface()
     {
+        Input?.Activate(0);
         palette?.Dispose();
         appMenu?.Dispose();
         settle?.Dispose();
@@ -618,8 +650,17 @@ internal sealed partial class BarWindow : IDisposable
 
     private nint OnMessage(nint hwnd, uint message, nuint w, nint l, nuint id, nuint data)
     {
+        if (message is 0x100 or 0x101 or 0x104 or 0x105 && GetFocus() == hwnd)
+            Input?.Observe(message, (int)w, l);
         switch (message)
         {
+            case 0x312: // WM_HOTKEY
+                screen.PostWindowAction(() =>
+                {
+                    UpdateHotkeys();
+                    Input?.Press((int)w);
+                });
+                return 0;
             case 0x3D when (int)l == -25 && visible && painted != null:
                 if (automation == null)
                 {
@@ -683,6 +724,7 @@ internal sealed partial class BarWindow : IDisposable
                 return 0;
             case 0x02A3: // WM_MOUSELEAVE
                 tracking = false;
+                UpdateHotkeys();
                 screen.PostWindowAction(PointerLeft);
                 return 0;
             case 0x0201 when visible: // WM_LBUTTONDOWN
@@ -746,6 +788,7 @@ internal sealed partial class BarWindow : IDisposable
     {
         if (Handle == 0 || !visible || Collapsed) return;
         pointer = (x, y);
+        UpdateHotkeys();
         var origin = (painted ?? bar).Bounds;
         var point = new PixelPoint(origin.X + x / bar.Scale, origin.Y + y / bar.Scale);
         Widget? next = null;

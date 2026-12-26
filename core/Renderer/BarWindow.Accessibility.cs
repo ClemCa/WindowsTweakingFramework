@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
 
 namespace WindowsTaskbarFramework.Rendering;
 
@@ -33,6 +33,7 @@ internal sealed partial class BarWindow
         if (offscreen) return;
         SetForegroundWindow(Handle);
         SetFocus(Handle);
+        UpdateHotkeys();
         if (GetFocus() != Handle) EndKeyboard(false);
         else UpdateExplorerHold();
     }
@@ -40,6 +41,7 @@ internal sealed partial class BarWindow
     private void EndKeyboard(bool restore)
     {
         keyboard = false;
+        UpdateHotkeys();
         focusedButton = null;
         UpdateExplorerHold();
         if (!visible) return;
@@ -137,13 +139,4 @@ internal sealed partial class BarWindow
             return;
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowRect { internal int Left, Top, Right, Bottom; }
-    [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out WindowRect rect);
-    [DllImport("user32")] private static extern nint GetForegroundWindow();
-    [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
-    [DllImport("user32")] private static extern nint SetFocus(nint hwnd);
-    [DllImport("user32")] private static extern nint GetFocus();
-    [DllImport("user32")] private static extern short GetKeyState(int key);
 }

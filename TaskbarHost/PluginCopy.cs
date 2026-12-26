@@ -1,14 +1,16 @@
 internal static class PluginCopy
 {
-    // Runs only in the restricted runtime. Each registration gets an independent
-    // directory so replacing a plugin never mutates a live dependency graph.
-    internal static string Create(string folder, string path)
+    internal static void ValidateEntry(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") ||
-            !(path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ||
-              path.EndsWith(".taskbar.json", StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("Expected an absolute local DLL or .taskbar.json path.");
+            Path.GetExtension(path).ToLowerInvariant() is not (".dll" or ".exe" or ".js" or ".mjs" or ".cjs"))
+            throw new ArgumentException("Expected an absolute local DLL, EXE or JavaScript path.");
         if (!File.Exists(path)) throw new FileNotFoundException("Plugin not found.", path);
+    }
+
+    internal static string Create(string folder, string path)
+    {
+        ValidateEntry(path);
         string source = Path.GetDirectoryName(path)!;
         if (Path.GetPathRoot(source) == source ||
             folder.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))

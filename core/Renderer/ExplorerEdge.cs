@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using WindowsTaskbarFramework.Windows;
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
 
 namespace WindowsTaskbarFramework.Rendering;
 
@@ -85,12 +86,9 @@ internal sealed class ExplorerEdge : IDisposable
         return Measure(monitor, r) is { } position && position.Side == edge ? position.Pixels : 0;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    internal record struct Bounds(int Left, int Top, int Right, int Bottom);
-
     // Hidden secondary trays can sit entirely outside the monitor, so MonitorFromWindow
     // may identify an adjacent display. Match the long axis and the moving outer edge.
-    internal static (Edge Side, int Pixels)? Measure(NativeWindow.MonitorInfo m, Bounds r)
+    internal static (Edge Side, int Pixels)? Measure(NativeWindow.MonitorInfo m, WindowRect r)
     {
         int width = r.Right - r.Left, height = r.Bottom - r.Top;
         if (width <= 0 || height <= 0) return null;
@@ -120,6 +118,4 @@ internal sealed class ExplorerEdge : IDisposable
     [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetClassNameW(nint hwnd, System.Text.StringBuilder name, int count);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
-    [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Bounds bounds);
-    [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
 }

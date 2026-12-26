@@ -1,6 +1,0 @@
-{
-  "id": "sample.ts",
-  "name": "TypeScript counter",
-  "apiVersion": 1,
-  "entry": "dist/example.js"
-}

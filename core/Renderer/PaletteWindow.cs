@@ -1,16 +1,27 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
 
 namespace WindowsTaskbarFramework.Rendering;
 
 // Modeless: the regular screen pump continues to service the bar and plugin lifetime.
-internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteTheme theme,
+internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action> post, Widget? owner, PaletteTheme theme,
     Func<string, IReadOnlyList<PaletteEntry>> search, PalettePreview? preview, QuerySession? queries,
     Action closed, Action<Exception> failed, string title = "Quick actions", string? searchHint = null,
     bool keepOpen = false) : IDisposable
 {
-    private const int Width = 680, Header = 88, Row = 44, Footer = 46;
+    internal PaletteWindow(ScreenThread screen, Widget? owner, PaletteTheme theme,
+        Func<string, IReadOnlyList<PaletteEntry>> search, PalettePreview? preview, QuerySession? queries,
+        Action closed, Action<Exception> failed, string title = "Quick actions", string? searchHint = null,
+        bool keepOpen = false) : this(screen.Monitor, screen.PostWindowAction, owner, theme, search, preview,
+            queries, closed, failed, title, searchHint, keepOpen) { }
+
+    private const int Width = 680, Footer = 46;
+    private int Header = 88, Row = 44;
+    private float inset = 12, boxTop, boxHeight, inputLeft;
+    private string queryText = "";
+    private PaletteTheme.Layout? layout;
     private static readonly Typeface Icons = new("Segoe Fluent Icons"), Bold = new(Weight: 600);
     internal Func<SettingsContrast?> ReadContrast { get; init; } = SettingsContrast.Read;
     private SettingsContrast? contrast;
@@ -24,7 +35,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         ? "Search actions, apps and windows" : "Search actions, calculate or plot a function");
     private static uint ColorRef(Color c) => (uint)(c.R | c.G << 8 | c.B << 16);
     private NativeWindow.Procedure callback = null!;
-    private nint window, edit, resultsWindow, font, brush;
+    private nint window, edit, resultsWindow, font, brush, returnFocus;
     private SettingsAutomation? automation;
     private int generation;
     private string? announcement;
@@ -43,7 +54,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     private bool Expanded => Count == 1 && At(0) != null;
     private string? feedback;
     private DrawContext PreviewArea(int lines) =>
-        new(canvas.Child(new Rect(12, Header, canvas.GetSize().Width - 24, Row * lines)));
+        new(canvas.Child(new Rect(inset, Header, canvas.GetSize().Width - 2 * inset, Row * lines)));
     private int rows, selected, first, down = -1;
     private bool disposed;
     private int dragIndex = -1;
@@ -56,49 +67,78 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     internal nint ResultsHandle => resultsWindow;
     private int Px(float value) => (int)MathF.Round(value * scale);
 
-    internal void Open(nint bar, bool show = true)
+    internal void Open(nint bar, bool show = true, nint display = 0, float displayScale = 1)
     {
-        var (monitor, dpi) = NativeWindow.Monitor(bar);
+        var (monitor, dpi) = display == 0 ? NativeWindow.Monitor(bar)
+            : NativeWindow.TryGetMonitorInfo(display, out var info) ? (info, displayScale) : throw new Win32Exception();
         scale = dpi;
+        contrast = ReadContrast();
+        layout = contrast == null ? theme.Custom : null;
         int left = monitor.WorkLeft + Px(8), top = monitor.WorkTop + Px(8);
         int right = monitor.WorkRight - Px(8), bottom = monitor.WorkBottom - Px(8);
         rows = Math.Clamp((int)(((bottom - top) / scale - Header - Footer) / Row), 1, 8);
         int width = Math.Min(Px(Width), right - left), height = Px(Header + rows * Row + Footer);
         if (width < Px(240) || height > bottom - top) throw new InvalidOperationException("Insufficient popup space.");
-        canvas = new(screen.Monitor, width / scale, height / scale, scale);
+        int x = Math.Clamp((monitor.Left + monitor.Right - width) / 2, left, right - width);
+        int y = Math.Clamp((monitor.Top + monitor.Bottom - height) / 2, top, bottom - height);
+        if (layout is { } style)
+        {
+            x = monitor.Left;
+            y = monitor.Top;
+            width = monitor.Right - x;
+            height = monitor.Bottom - y;
+            inset = width / scale * (1 - style.Width) / 2;
+            boxHeight = height / scale * style.Height;
+            boxTop = (height / scale - boxHeight) / 2;
+            inputLeft = inset + 10 + (style.Logo == null ? 0 : boxHeight * style.LogoSize + 6);
+            Header = (int)Math.Round(boxTop + boxHeight * (1 + style.Gap)) + 5;
+            Row = style.RowHeight;
+            rows = (int)((height / scale - Header - 5) / Row);
+            if (rows < 1 || width / scale - inset - inputLeft < 20)
+                throw new InvalidOperationException("Insufficient space for palette layout.");
+        }
+        canvas = new(monitorContext, width / scale, height / scale, scale);
         callback = Message;
         // The native EDIT child needs a redirected backing surface for GDI text.
-        window = NativeWindow.CreateWindowExW(0x88, "STATIC", theme.Title ?? title, 0x82000000,
-            Math.Clamp((monitor.Left + monitor.Right - width) / 2, left, right - width),
-            Math.Clamp((monitor.Top + monitor.Bottom - height) / 2, top, bottom - height),
-            width, height, bar, 0, 0, 0);
+        window = NativeWindow.CreateWindowExW(layout == null ? 0x88u : 0x200088u, "STATIC", theme.Title ?? title,
+            0x82000000, x, y, width, height, bar, 0, 0, 0);
         if (window == 0 || !NativeWindow.SetWindowSubclass(window, callback, 1, 0)) throw new Win32Exception();
+        float size = layout?.QuerySize ?? 16;
         edit = NativeWindow.CreateWindowExW(0, "EDIT", "", 0x50000080,
-            Px(49), Px(23), width - Px(80), Px(24), window, 0, 0, 0);
+            Px(layout == null ? 49 : inputLeft), Px(layout == null ? 23 : boxTop + boxHeight / 2 - size * .65f),
+            width - Px(layout == null ? 80 : inputLeft + inset + 10), Px(size * 1.5f), window, 0, 0, 0);
         if (edit == 0 || !NativeWindow.SetWindowSubclass(edit, callback, 2, 0)) throw new Win32Exception();
-        font = CreateFontW(-Px(16), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI");
-        contrast = ReadContrast();
+        font = CreateFontW(-Px(size), 0, 0, 0, layout?.QueryFont.Weight ?? 400, 0, 0, 0, 1, 0, 0, 5, 0,
+            layout?.QueryFont.Family ?? "Segoe UI");
         brush = CreateSolidBrush(ColorRef(Input));
         SendMessageW(edit, 0x30, font, 1);
         SendMessageW(edit, 0xC5, 256, 0);
         cueEnabled = SendMessageTextW(edit, 0x1501, 1, Hint) != 0;
-        renderer = new(window, canvas, software: false, aboveChildren: false);
+        // Take input before device creation, the initial search and any secondary
+        // display backdrops. A visible topmost popup alone doesn't own the keyboard.
+        if (show)
+        {
+            returnFocus = GetForegroundWindow();
+            NativeWindow.ShowWindow(window, 5);
+            if (GetForegroundWindow() != window) SetForegroundWindow(window);
+            if (GetForegroundWindow() == window) SetFocus(edit);
+            if (GetForegroundWindow() != window || GetFocus() != edit)
+            {
+                Dispose();
+                return;
+            }
+        }
+        renderer = new(window, canvas, software: false, aboveChildren: layout != null);
         // A separate HWND hosts only the virtual results. The window's native UIA
         // tree therefore continues to expose the real EDIT, including its value
         // and actual keyboard focus.
         resultsWindow = NativeWindow.CreateWindowExW(0x20, "STATIC", "Results", 0x50000000,
-            Px(12), Px(Header), width - Px(24), Px(rows * Row), window, 0, 0, 0);
+            Px(inset), Px(Header), width - Px(2 * inset), Px(rows * Row), window, 0, 0, 0);
         if (resultsWindow == 0 || !NativeWindow.SetWindowSubclass(resultsWindow, callback, 3, 0))
             throw new Win32Exception();
         automation = new SettingsAutomation(resultsWindow, default, Automate, "Results");
         if (queries != null) queries.Changed += Refresh;
         Filter();
-        if (show)
-        {
-            NativeWindow.ShowWindow(window, 5);
-            SetForegroundWindow(window);
-            SetFocus(edit);
-        }
     }
 
     private void Refresh() => Queue(Filter);
@@ -123,7 +163,9 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         EndDrag();
         var text = new StringBuilder(257);
         GetWindowTextW(edit, text, text.Capacity);
-        var query = text.ToString();
+        var query = queryText = text.ToString();
+        var previous = explicitSelection && selected < Count ? items[selected].Entry?.Id : null;
+        highlight = theme.HighlightMatches ? query.Split(' ', StringSplitOptions.RemoveEmptyEntries) : [];
         items.Clear();
         generation++;
         feedback = message;
@@ -143,6 +185,12 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         }
         while (next < entries.Count) items.Add((entries[next++], null));
         selected = keepPreview && At(selected) != null ? selected : 0;
+        if (theme.TabToConfirm)
+        {
+            int restored = previous == null ? -1 : items.FindIndex(item => item.Entry?.Id == previous);
+            explicitSelection = restored >= 0;
+            selected = Math.Max(0, restored);
+        }
         first = Math.Clamp(keepPreview ? first : 0, selected - rows + 1, selected);
         down = -1;
         Draw();
@@ -179,9 +227,65 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         return icon;
     }
 
+    private bool explicitSelection;
+    private string[] highlight = [];
+
+    private void Label(DrawContext c, string label, int y, Color foreground)
+    {
+        float x = layout == null ? 58 : inset + 10, end = c.Width - (layout == null ? 102 : inset + 10);
+        float size = layout?.RowSize ?? 15;
+        var face = layout?.RowFont;
+        int start = 0;
+        while (start < label.Length && x < end)
+        {
+            int next = label.Length, length = 0;
+            foreach (var term in highlight)
+            {
+                int match = label.IndexOf(term, start, StringComparison.OrdinalIgnoreCase);
+                if (match >= 0 && match < next) (next, length) = (match, term.Length);
+            }
+            bool matched = next == start;
+            int stop = matched ? start + length : next;
+            var part = label[start..stop];
+            c.Text(part, new(x, y, end - x, Row), size,
+                matched && contrast == null ? Accent : foreground, face, Alignment.Left);
+            if (stop == label.Length) break;
+            x += renderer!.MeasureText(part, size, face).Width.Value;
+            start = stop;
+        }
+    }
+
+    private void DrawCustom(DrawContext c, PaletteTheme.Layout style)
+    {
+        float width = c.Width - 2 * inset, radius = style.Radius * boxHeight;
+        c.Fill(style.Backdrop);
+        c.Rectangle(inset, boxTop, width, boxHeight, style.Box, cornerRadius: radius);
+        if (radius > 0) c.Rectangle(inset, boxTop + boxHeight - radius, width, radius, style.Box);
+        if (style.Logo is { } logo)
+        {
+            float side = boxHeight * style.LogoSize;
+            c.Icon(logo, new(inset + 10, boxTop + (boxHeight - side) / 2, side, side));
+        }
+        if (style.Foreground.A != 0)
+            c.Text(queryText.Length == 0 ? theme.SearchHint ?? "" : queryText,
+                new(inputLeft, boxTop, c.Width - inset - inputLeft - 10, boxHeight),
+                style.QuerySize, style.Foreground, style.QueryFont, Alignment.Left);
+        c.Rectangle(inset, Header - 5, width, (Expanded ? rows : Math.Min(rows, Count)) * Row + 10, style.Results);
+        for (int i = first; i < Math.Min(first + rows, Count); i++)
+        {
+            int y = Header + (i - first) * Row;
+            if (selected == i && (!theme.TabToConfirm || explicitSelection))
+                c.Rectangle(inset + 2, y - 2, width - 4, Row + 4, Selection);
+            if (style.Foreground.A != 0 && items[i].Entry is { } entry)
+                Label(c, entry.Label, y, style.Foreground);
+        }
+        Render(c);
+    }
+
     private void Draw()
     {
         var c = new DrawContext(canvas);
+        if (layout != null) { DrawCustom(c, layout); return; }
         float w = c.Width, h = c.Height;
         c.Rectangle(.5f, .5f, w - 1, h - 1, Background, contrast?.Text ?? Quiet with { A = 60 }, cornerRadius: 10);
         c.Rectangle(12, 12, w - 24, 44, Input, Accent, cornerRadius: 6);
@@ -195,7 +299,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         for (int i = first; i < Math.Min(first + rows, Count); i++)
         {
             int y = Header + Row * (i - first);
-            if (i == selected && !Expanded)
+            if (i == selected && !Expanded && (!theme.TabToConfirm || explicitSelection))
             {
                 c.Rectangle(11, y + 1, w - 24, Row - 2, Selection, cornerRadius: 6);
             }
@@ -203,7 +307,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
             var foreground = i == selected ? contrast?.HighlightText ?? Text : Text;
             if (entry.Icon == null)
                 c.Text(entry.Glyph, new(26, y, 24, Row), 17, i == selected ? contrast?.HighlightText ?? Accent : Quiet, Icons, Alignment.Left);
-            c.Text(entry.Label, new(58, y, w - 160, Row), 15, foreground, alignment: Alignment.Left);
+            Label(c, entry.Label, y, foreground);
             c.Text(entry.Category, new(w - 98, y, 70, Row), 13, i == selected ? contrast?.HighlightText ?? Quiet : Quiet, alignment: Alignment.Right);
         }
         if (Count > rows)
@@ -217,14 +321,21 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
                 (w >= 580 && result.InputHint != null ? $"     ·     {result.InputHint}" : ""), new(22, h - 39, w - 135, 39),
                 13, Accent, Bold, Alignment.Left);
         else
-            c.Text(feedback ?? (w < 440 ? "↑ ↓   Enter   Esc" : "↑ ↓  Navigate      ·      Enter to run      ·      Esc to close"),
+            c.Text(feedback ?? (w < 440 ? "↑ ↓   Enter   Esc" : theme.TabToConfirm
+                ? "↑ ↓  Navigate     ·     Tab  Select / confirm     ·     Enter  Switch     ·     Esc  Close"
+                : "↑ ↓  Navigate      ·      Enter to run      ·      Esc to close"),
                 new(22, h - 39, w - 115, 39), 13, Quiet, alignment: Alignment.Left);
         c.Text(Expanded ? "Esc to close" : $"{(Count == 0 ? 0 : selected + 1)} / {Count}",
             new(w - 110, h - 37, 90, 37), 12, Quiet, alignment: Alignment.Right);
+        Render(c);
+    }
+
+    private void Render(DrawContext c)
+    {
         List<DrawBatch> batches = [c.Finish()];
         for (int i = first; i < Math.Min(first + rows, Count); i++)
         {
-            if (items[i].Entry is { Icon: { } source } entry)
+            if (layout == null && items[i].Entry is { Icon: { } source } entry)
             {
                 var slot = canvas.Child(new Rect(24, Header + Row * (i - first) + 10, 24, 24));
                 batches.AddRange(Icon(source, entry.Glyph).Render(slot));
@@ -242,6 +353,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     private void Move(int index)
     {
         if (Count == 0) return;
+        explicitSelection = true;
         feedback = null;
         selected = Math.Clamp(index, 0, Count - 1);
         first = Math.Clamp(first, selected - rows + 1, selected);
@@ -337,7 +449,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     }
 
     // Keep callbacks and rendering out of the native window procedure.
-    private void Queue(Action action) => screen.PostWindowAction(() =>
+    private void Queue(Action action) => post(() =>
     {
         if (disposed) return;
         try { action(); }
@@ -347,7 +459,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     private int Hit(float x, float y)
     {
         int row = (int)MathF.Floor((y - Header) / Row);
-        if (row < 0 || row >= rows || x < 12 || x >= canvas.GetSize().Width - 12) return -1;
+        if (row < 0 || row >= rows || x < inset || x >= canvas.GetSize().Width - inset) return -1;
         return Expanded ? 0 : first + row < Count ? first + row : -1;
     }
 
@@ -388,6 +500,8 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     {
         if (!disposed && id == 2)
         {
+            if (message == 0x87 && theme.TabToConfirm) // WM_GETDLGCODE: handle Tab and Enter in the edit
+                return NativeWindow.DefSubclassProc(hwnd, message, w, l) | 6;
             // EM_SETCUEBANNER requires a version 6 common-controls manifest in the embedding host.
             if (message == 0xF && !cueEnabled && SendMessageW(edit, 0xE, 0, 0) == 0)
             {
@@ -408,10 +522,20 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
             {
                 switch (w)
                 {
-                    case 27: Queue(Dispose); return 0;
+                    case 27:
+                        Queue(() =>
+                        {
+                            if (returnFocus != 0 && GetForegroundWindow() == window)
+                                SetForegroundWindow(returnFocus);
+                            Dispose();
+                        });
+                        return 0;
                     case 13: Queue(Run); return 0;
-                    case 38: Queue(() => Move(selected - 1)); return 0;
-                    case 40: Queue(() => Move(selected + 1)); return 0;
+                    case 9 when theme.TabToConfirm:
+                        if ((l & (1 << 30)) == 0) Queue(() => { if (explicitSelection) Run(); else Move(0); });
+                        return 0;
+                    case 38: Queue(() => Move(theme.TabToConfirm && !explicitSelection ? Count - 1 : selected - 1)); return 0;
+                    case 40: Queue(() => Move(theme.TabToConfirm && !explicitSelection ? 0 : selected + 1)); return 0;
                     case 33: Queue(() => Move(selected - rows)); return 0;
                     case 34: Queue(() => Move(selected + rows)); return 0;
                     case 36 when (GetKeyState(0x11) & 0x8000) != 0: Queue(() => Move(0)); return 0;
@@ -421,13 +545,16 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
             if (message == 0x102)
             {
                 if (w == 1) { SendMessageW(edit, 0xB1, 0, -1); return 0; }
-                if (w is 13 or 27) return 0;
+                if (w is 13 or 27 || w == 9 && theme.TabToConfirm) return 0;
             }
         }
         if (!disposed && id == 1)
         {
             switch (message)
             {
+                case 7 when edit != 0: // WM_SETFOCUS, including reactivation by keyboard
+                    SetFocus(edit);
+                    return 0;
                 case 0x84: return 1;
                 case 0xF: NativeWindow.ValidateRect(hwnd, 0); return 0;
                 case 0x14: return 1;
@@ -482,6 +609,8 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
                         if (message == 0x202)
                         {
                             if (index != -1 && down == index) Run();
+                            else if (layout != null && index < 0 && (x < inset || x >= canvas.GetSize().Width - inset ||
+                                y < boxTop || y > boxTop + boxHeight)) Dispose();
                             down = -1;
                         }
                     });
@@ -535,27 +664,20 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         closed();
     }
 
-    [DllImport("user32")] private static extern nint SetFocus(nint hwnd);
-    [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
-    [DllImport("user32")] private static extern short GetKeyState(int key);
-    [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Bounds bounds);
     [DllImport("user32")] private static extern bool InvalidateRect(nint hwnd, nint rect, bool erase);
     [DllImport("UIAutomationCore", CharSet = CharSet.Unicode)]
     private static extern int UiaRaiseNotificationEvent(IRawProvider provider, int kind, int processing,
         [MarshalAs(UnmanagedType.BStr)] string displayString, [MarshalAs(UnmanagedType.BStr)] string activityId);
-    [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] private static extern nint SendMessageW(nint hwnd, uint message, nint w, nint l);
     [DllImport("user32", EntryPoint = "SendMessageW", CharSet = CharSet.Unicode)]
     private static extern nint SendMessageTextW(nint hwnd, uint message, nint w, string text);
-    [StructLayout(LayoutKind.Sequential)]
-    private struct Bounds { public int Left, Top, Right, Bottom; }
-    [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out Bounds r);
+    [DllImport("user32")] private static extern bool GetClientRect(nint hwnd, out WindowRect r);
     [DllImport("user32")] private static extern nint GetDC(nint hwnd);
     [DllImport("user32")] private static extern int ReleaseDC(nint hwnd, nint dc);
     [DllImport("gdi32")] private static extern int SetBkMode(nint dc, int mode);
     [DllImport("gdi32")] private static extern nint SelectObject(nint dc, nint obj);
     [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern int DrawTextW(nint dc, string text, int length, ref Bounds rect, uint flags);
+    private static extern int DrawTextW(nint dc, string text, int length, ref WindowRect rect, uint flags);
     [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int GetWindowTextW(nint hwnd, StringBuilder text, int length);
     [DllImport("gdi32")] private static extern uint SetTextColor(nint dc, uint color);

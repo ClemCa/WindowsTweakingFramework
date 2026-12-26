@@ -48,6 +48,19 @@ internal sealed partial class BarRenderer
         bool shell = source.StartsWith("shell-icon:", StringComparison.Ordinal);
         using var decoder = shell ? null : factory.CreateDecoderFromFileName(source);
         using IWICBitmapSource? frame = shell ? ShellBitmap(factory, source[11..]) : decoder!.GetFrame(0);
+        return Decode(factory, frame);
+    }
+
+    internal static DrawPixels? DecodeImage(Stream image)
+    {
+        using var factory = new IWICImagingFactory();
+        using var decoder = factory.CreateDecoderFromStream(image);
+        using var frame = decoder.GetFrame(0);
+        return Decode(factory, frame);
+    }
+
+    private static DrawPixels? Decode(IWICImagingFactory factory, IWICBitmapSource? frame)
+    {
         if (frame == null || frame.Size.Width is <= 0 or > 512 || frame.Size.Height is <= 0 or > 512) return null;
         using var converter = factory.CreateFormatConverter();
         converter.Initialize(frame, PixelFormat.Format32bppRGBA).CheckError();

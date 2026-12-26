@@ -15,6 +15,10 @@ public interface IBar : IRegistration
     /// <summary>Null follows the Windows taskbar preference.</summary>
     bool? AutoHide { get; set; }
     Orientation Orientation { get; }
+    /// <summary>Reserve the shortcut only while this bar is hovered or focused and has no popup.</summary>
+    IDisposable Hotkey(Key key, Action press, Modifiers modifiers = Modifiers.None);
+    /// <summary>Observe key up/down while the bar itself has keyboard focus.</summary>
+    IDisposable Listen(Action<KeyEvent> listener);
     /// <summary>Opt in after this bar is visible. One guard covers the entire session.</summary>
     Task<Rendering.ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default);
 

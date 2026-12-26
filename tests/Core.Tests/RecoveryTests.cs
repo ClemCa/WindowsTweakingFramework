@@ -12,14 +12,13 @@ public class RecoveryTests
         using var temp = new TemporaryDirectory();
         var store = new LocalSettingsStore(Path.Combine(temp.Path, "profile"));
         var source = Directory.CreateDirectory(Path.Combine(temp.Path, "source")).FullName;
-        var manifest = Path.Combine(source, "sample.taskbar.json");
-        File.WriteAllText(manifest, """{"id":"sample","apiVersion":1,"entry":"plugin.js"}""");
-        File.WriteAllText(Path.Combine(source, "plugin.js"), "sample");
+        var path = Path.Combine(source, "sample.dll");
+        File.Copy(typeof(HelloWorld).Assembly.Location, path);
         bool enabled = enabledAtRegistration;
         await using (var catalog = new Catalog((_, e) => throw e, store,
             value => { enabled = value; return Task.CompletedTask; }, () => enabled))
         {
-            await catalog.RegisterAsync(manifest);
+            await catalog.RegisterAsync(path);
             if (!enabled) await catalog.SetStartWithWindowsAsync(true);
         }
         Directory.Delete(source, true);
@@ -27,10 +26,10 @@ public class RecoveryTests
         await restored.ReadAsync();
         await restored.RestoreAsync();
         IPluginManagement management = restored;
-        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample").Enabled);
-        await management.SetEnabledAsync("sample", false);
-        await management.SetEnabledAsync("sample", true);
-        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample").Enabled);
+        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample.hello").Enabled);
+        await management.SetEnabledAsync("sample.hello", false);
+        await management.SetEnabledAsync("sample.hello", true);
+        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample.hello").Enabled);
     }
 
     [Plugin("test.desktop", Name = "Example", Version = "1.0", Permissions = PluginPermissions.Desktop)]
@@ -72,10 +71,10 @@ public class RecoveryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new LocalSettingsStore(temp.Path);
-        var path = Path.Combine(temp.Path, "missing.taskbar.json");
+        var path = Path.Combine(temp.Path, "missing.dll");
         await store.WriteAsync("core.plugins", new
         {
-            Plugins = new[] { new { Id = "missing", Path = path } }, Disabled = Array.Empty<string>()
+            Plugins = new[] { new { Id = "sample.hello", Path = path } }, Disabled = Array.Empty<string>()
         });
         List<Exception> errors = [];
         await using var catalog = new Catalog((_, e) => errors.Add(e), store);
@@ -83,14 +82,13 @@ public class RecoveryTests
         await catalog.ReadAsync();
         await catalog.RestoreAsync();
         Assert.IsType<FileNotFoundException>(Assert.Single(errors));
-        var failed = (await management.ListAsync()).Single(p => p.Id == "missing");
+        var failed = (await management.ListAsync()).Single(p => p.Id == "sample.hello");
         Assert.False(failed.Enabled);
         Assert.Equal(PluginState.Failed, failed.State);
-        await Assert.ThrowsAsync<FileNotFoundException>(() => management.SetEnabledAsync("missing", true));
-        File.WriteAllText(path, """{"id":"missing","apiVersion":1,"entry":"plugin.js"}""");
-        File.WriteAllText(Path.Combine(temp.Path, "plugin.js"), "");
-        await management.SetEnabledAsync("missing", true);
-        Assert.True((await management.ListAsync()).Single(p => p.Id == "missing").Enabled);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => management.SetEnabledAsync("sample.hello", true));
+        File.Copy(typeof(HelloWorld).Assembly.Location, path);
+        await management.SetEnabledAsync("sample.hello", true);
+        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample.hello").Enabled);
     }
 
     [Fact]

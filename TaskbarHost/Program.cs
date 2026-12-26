@@ -23,6 +23,7 @@ internal static class Program
                     {
                         WindowsTaskbarFramework.Rendering.AppBar.Broker = shell.Request;
                         WindowsTaskbarFramework.Rendering.TrayMenu.Broker = shell.Tray;
+                        KeyboardBindings.ActionsBroker = shell.ActionsKey;
                         WindowsTaskbarFramework.Rendering.ExplorerTaskbar.StartGuard = broker.StartAsync;
                         using var startup = await GuardChannel.AcceptAsync("startup." + channel);
                         using var startUsage = await GuardChannel.AcceptAsync(StartAppBroker.UsageChannel(channel));

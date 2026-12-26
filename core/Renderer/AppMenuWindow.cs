@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.InteropServices;
+using static WindowsTaskbarFramework.Rendering.NativeWindow;
 
 namespace WindowsTaskbarFramework.Rendering;
 
@@ -281,12 +281,4 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu m
         if (restore) SetForegroundWindow(previousWindow);
         closed(this);
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowRect { internal int Left, Top, Right, Bottom; }
-    [DllImport("user32", SetLastError = true)] private static extern bool GetWindowRect(nint hwnd, out WindowRect rect);
-    [DllImport("user32")] private static extern nint GetForegroundWindow();
-    [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
-    [DllImport("user32")] private static extern nint SetFocus(nint hwnd);
-    [DllImport("user32")] private static extern short GetKeyState(int key);
 }

@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	tb.Run(func(p *tb.Plugin) {
+	tb.Run(tb.Metadata{ID: "probe"}, func(p *tb.Plugin) {
 		if _, err := os.Stat("fail-initialization"); err == nil {
 			for {
 				if _, err := os.Stat("allow-init-failure"); !os.IsNotExist(err) {

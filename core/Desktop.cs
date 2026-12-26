@@ -147,6 +147,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
     {
         private readonly Desktop desktop;
         internal BarWindow? Native;
+        internal readonly KeyboardBindings Keyboard = new();
         internal BarWindow Window => Native ?? throw new InvalidOperationException("Bar is not displayed.");
         internal bool? AutoHide;
         internal Color Background;
@@ -180,7 +181,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
         private void CreateWindow()
         {
             Native = new(Owner.Screen, Edge, Thickness, Order.Value, AutoHide)
-                { ArrangeItems = Arrange, Background = Background };
+                { ArrangeItems = Arrange, Background = Background, Input = Keyboard };
             Window.Failed += e => Fail(this, e);
             Window.ItemFailed = (widget, e) =>
             {
@@ -297,6 +298,41 @@ internal sealed partial class Desktop(Action<string, Exception> report)
 
     private sealed class BarHandle(Bar bar, Scope caller) : Handle(bar, caller), IBar
     {
+        public IDisposable Hotkey(Key key, Action press, Modifiers modifiers = Modifiers.None)
+        {
+            Verify();
+            ArgumentNullException.ThrowIfNull(press);
+            return Track(bar.Keyboard.Hotkey(key, () => Invoke(press), modifiers));
+        }
+
+        public IDisposable Listen(Action<KeyEvent> listener)
+        {
+            Verify();
+            ArgumentNullException.ThrowIfNull(listener);
+            return Track(bar.Keyboard.Listen(input => Invoke(() => listener(input))));
+        }
+
+        private void Invoke(Action action)
+        {
+            try { action(); }
+            catch (Exception e) { bar.Desktop.Report(Caller.Id, e); }
+        }
+
+        private IDisposable Track(IDisposable registration)
+        {
+            var scope = Context;
+            scope.Cleanup.Add(Remove);
+            bar.Removing += Remove;
+            return new KeyboardBindings.Subscription(Remove);
+
+            void Remove()
+            {
+                scope.Cleanup.Remove(Remove);
+                bar.Removing -= Remove;
+                registration.Dispose();
+            }
+        }
+
         public async Task<ExplorerTaskbar> ReplaceExplorerAsync(CancellationToken token = default)
         {
             Verify();

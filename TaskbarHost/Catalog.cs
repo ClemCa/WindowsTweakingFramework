@@ -152,7 +152,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
                     continue;
                 }
                 if (modules.ContainsKey(entry.Path)) throw new InvalidDataException("Duplicate startup path.");
-                var module = Prepare(entry.Path, entry.Debug, entry.Id, entry.Copy);
+                var module = await PrepareAsync(entry.Path, entry.Debug, entry.Id, entry.Copy);
                 modules.Add(entry.Path, module);
                 try { await runtime.EnableAsync(module.Registration); }
                 catch (Exception e) { Failed(entry.Id, e); }
@@ -169,18 +169,14 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         return new(entries[0]);
     }
 
-    private Module Prepare(string key, bool debug, string? expected, string? copy = null)
+    private async Task<Module> PrepareAsync(string key, bool debug, string? expected, string? copy = null)
     {
         string path = debug ? key : copy ?? key;
-        bool manifest = path.EndsWith(".taskbar.json", StringComparison.OrdinalIgnoreCase);
-        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
-            !(manifest || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("Expected an absolute local DLL or .taskbar.json path.");
-        if (!File.Exists(path)) throw new FileNotFoundException("Plugin not found.", path);
-        var context = manifest ? null : new PluginAssembly(path, debug);
+        PluginCopy.ValidateEntry(path);
+        var context = path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? new PluginAssembly(path, debug) : null;
         try
         {
-            var registration = context == null ? ExternalPlugin.Read(path) : Discover(context.ReadAssembly(path));
+            var registration = context == null ? await ExternalPlugin.ReadAsync(path) : Discover(context.ReadAssembly(path));
             registration.Directory = Path.GetDirectoryName(path);
             registration.Debug = debug;
             if (expected != null && registration.Id != expected)
@@ -211,8 +207,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             return old.Registration.Id;
         }
 
-        // Validate the new build before touching the running one.
-        var next = Prepare(path, debug, old?.Registration.Id ?? expected, copy);
+        var next = await PrepareAsync(path, debug, old?.Registration.Id ?? expected, copy);
         bool running = old != null && old.Expiry == null;
         bool activating = false;
         try
@@ -315,7 +310,6 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         try { await SaveAsync(next); }
         catch { await DeactivateAsync(path); throw; }
 
-        // A moved plugin can no longer be re-enabled from its cached location.
         foreach (var (previous, module) in modules.Where(p => p.Value.Expiry != null &&
                      p.Value.Registration.Id == id).ToArray())
         {

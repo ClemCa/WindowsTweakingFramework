@@ -7,6 +7,8 @@ namespace WindowsTaskbarFramework.Windows;
 /// <summary>Physical desktop coordinates. Id is the Windows display device name for this session.</summary>
 internal sealed record DisplayInfo(string Id, int X, int Y, int Width, int Height, float Scale, bool Primary);
 
+public sealed record DesktopDisplay(string Id, int X, int Y, int Width, int Height, float Scale, bool Primary);
+
 public sealed record ApplicationWindow(nint Handle, uint ProcessId, string Title, string? MonitorId, bool Minimized)
 {
     /// <summary>Windows may deny foreground activation. Stale handles are ignored.</summary>

@@ -14,22 +14,21 @@ public class BindingTests
     {
         using var temp = new TemporaryDirectory();
         await using var catalog = new Catalog((_, error) => throw error, new LocalSettingsStore(temp.Path));
-        var first = Path.Combine(temp.Path, "first.taskbar.json");
-        var second = Path.Combine(temp.Path, "second.taskbar.json");
-        File.WriteAllText(Path.Combine(temp.Path, "plugin.js"), "");
-        File.WriteAllText(first, """{"id":"moving","apiVersion":1,"entry":"plugin.js"}""");
+        var first = Path.Combine(temp.Path, "first.dll");
+        var second = Path.Combine(temp.Path, "second.dll");
+        File.Copy(typeof(HelloWorld).Assembly.Location, first);
         File.Copy(first, second);
 
         await catalog.RegisterAsync(first);
         await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.RegisterAsync(second));
-        await catalog.DisableAsync("moving");
+        await catalog.DisableAsync("sample.hello");
         await catalog.RegisterAsync(second);
         await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.RegisterAsync(first));
-        File.WriteAllText(first, """{"id":"replacement","apiVersion":1,"entry":"plugin.js"}""");
+        File.Copy(typeof(Counter).Assembly.Location, first, overwrite: true);
         await catalog.RegisterAsync(first);
-        await catalog.DisableAsync("moving");
+        await catalog.DisableAsync("sample.hello");
         File.Delete(first);
-        await ((IPluginManagement)catalog).SetEnabledAsync("moving", true);
+        await ((IPluginManagement)catalog).SetEnabledAsync("sample.hello", true);
     }
 
     [Plugin("future", ApiVersion = int.MaxValue)]
@@ -48,13 +47,28 @@ public class BindingTests
         Assert.False(Framework.Supports(Framework.ApiVersion + 1));
         Assert.Equal(1, new PluginRegistration(typeof(Observer)).Metadata.ApiVersion);
         Assert.Throws<InvalidOperationException>(() => new PluginRegistration(typeof(Future)));
-        using var temp = new TemporaryDirectory();
-        var path = Path.Combine(temp.Path, "test.taskbar.json");
-        File.WriteAllText(path, """{"id":"future","apiVersion":0,"entry":"missing.exe"}""");
-        Assert.Throws<InvalidOperationException>(() => ExternalPlugin.Read(path));
-        File.WriteAllText(path, """{"id":"future","apiVersion":2147483647,"entry":"missing.exe"}""");
-        Assert.Throws<InvalidOperationException>(() => ExternalPlugin.Read(path));
+        foreach (int version in new[] { 0, int.MaxValue })
+        {
+            var plugin = ExecutableProbe.Parse(JsonSerializer.SerializeToUtf8Bytes(new { id = "future", apiVersion = version }));
+            Assert.Throws<InvalidOperationException>(() => new PluginRegistration(plugin, () => new Future()));
+        }
     }
+
+    [Fact]
+    public void DesktopDescriptionsCannotRegisterAsDisplayPlugins()
+    {
+        var plugin = ExecutableProbe.Parse("""{"id":"clock","name":"Clock","version":"1.0","permissions":"desktop"}"""u8.ToArray());
+        Assert.Equal(PluginPermissions.Desktop, plugin.Permissions);
+        Assert.Throws<InvalidOperationException>(() => new PluginRegistration(plugin, () => new Observer()));
+    }
+
+    [Theory]
+    [InlineData("""{"id":"clock"}""")]
+    [InlineData("""{"id":"clock","apiVersion":1,"apiVersion":2}""")]
+    [InlineData("""{"id":"clock","apiVersion":1,"permissions":"desktop"}""")]
+    [InlineData("""{"id":"clock","apiVersion":1,"name":42}""")]
+    public void RejectsInvalidDescriptions(string json) =>
+        Assert.Throws<InvalidDataException>(() => ExecutableProbe.Parse(System.Text.Encoding.UTF8.GetBytes(json)));
 
     [Plugin("watch")]
     public sealed class Observer : Plugin
@@ -98,11 +112,11 @@ public class BindingTests
     private const string GoProbe = "go/testdata/probe.exe";
     private const string TypeScriptProbe = "ts/test.mjs";
 
-    private static string StageProbe(string directory, string entry, string id)
+    private static string StageProbe(string directory, string entry)
     {
         var source = Path.Combine(Environment.GetEnvironmentVariable("WTF_BINDINGS")!, entry);
-        var file = Path.GetFileName(source);
-        File.Copy(source, Path.Combine(directory, file));
+        var path = Path.Combine(directory, Path.GetFileName(source));
+        File.Copy(source, path);
         if (entry == TypeScriptProbe)
         {
             var package = Path.GetDirectoryName(source)!;
@@ -111,9 +125,7 @@ public class BindingTests
             foreach (var script in Directory.EnumerateFiles(Path.Combine(package, "dist"), "*.js"))
                 File.Copy(script, Path.Combine(dist.FullName, Path.GetFileName(script)));
         }
-        var manifest = Path.Combine(directory, $"{id}.taskbar.json");
-        File.WriteAllText(manifest, $$"""{"id":"{{id}}","apiVersion":1,"entry":"{{file}}"}""");
-        return manifest;
+        return path;
     }
 
     [BindingTheory]
@@ -122,7 +134,7 @@ public class BindingTests
     public async Task FailedInitializationNeverReportsEnabledAndCrashLimitSurvivesWriteFailure(string entry)
     {
         using var temp = new TemporaryDirectory();
-        var manifest = StageProbe(temp.Path, entry, "broken");
+        var path = StageProbe(temp.Path, entry);
         File.WriteAllText(Path.Combine(temp.Path, "fail-initialization"), "");
         var store = new LocalSettingsStore(temp.Path);
         await using var host = new ScreenFixture();
@@ -130,15 +142,15 @@ public class BindingTests
         int failures = 0;
         await using var catalog = new Catalog((id, error) =>
         {
-            if (id == "broken" && error.Message.EndsWith("broken init", StringComparison.Ordinal))
+            if (id == "probe" && error.Message.EndsWith("broken init", StringComparison.Ordinal))
                 Interlocked.Increment(ref failures);
             else writeError.TrySetResult(error);
         }, store);
         await catalog.AttachAsync(host.Screen);
         IPluginManagement management = catalog;
-        await catalog.SerializeAsync(() => catalog.RegisterAsync(manifest));
+        await catalog.SerializeAsync(() => catalog.RegisterAsync(path));
         using var locked = File.OpenRead(Path.Combine(temp.Path, "settings-core.plugins.json"));
-        async Task<PluginState> State() => (await management.ListAsync()).Single(p => p.Id == "broken").State;
+        async Task<PluginState> State() => (await management.ListAsync()).Single(p => p.Id == "probe").State;
         Assert.Equal(PluginState.Starting, await State());
         File.WriteAllText(Path.Combine(temp.Path, "allow-init-failure"), "");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -164,9 +176,9 @@ public class BindingTests
     public async Task ForeignCallbackFailureIsIsolated(string entry, string mode)
     {
         using var temp = new TemporaryDirectory();
-        var manifest = StageProbe(temp.Path, entry, "probe");
+        var path = StageProbe(temp.Path, entry);
         File.WriteAllText(Path.Combine(temp.Path, "failure-probe"), "");
-        var registration = ExternalPlugin.Read(manifest);
+        var registration = await ExternalPlugin.ReadAsync(path);
         registration.Directory = temp.Path;
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
         await using var host = new ScreenFixture(typeof(Observer));
@@ -239,10 +251,11 @@ public class BindingTests
     public async Task CounterExamples()
     {
         var root = Environment.GetEnvironmentVariable("WTF_BINDINGS")!;
-        foreach (var file in new[] { "go/example/counter.taskbar.json", "ts/counter.taskbar.json" })
+        foreach (var (file, id) in new[] { ("go/example/counter.exe", "sample.go"), ("ts/dist/example.js", "sample.ts") })
         {
             var path = Path.Combine(root, file);
-            var registration = ExternalPlugin.Read(path);
+            var registration = await ExternalPlugin.ReadAsync(path);
+            Assert.Equal(id, registration.Id);
             registration.Directory = Path.GetDirectoryName(path);
             await using var host = new ScreenFixture(typeof(Observer));
             await host.Screen.InvokeAsync(() =>
@@ -271,8 +284,7 @@ public class BindingTests
     public async Task ForeignCallbacks(string entry)
     {
         using var temp = new TemporaryDirectory();
-        var manifest = StageProbe(temp.Path, entry, "probe");
-        var registration = ExternalPlugin.Read(manifest);
+        var registration = await ExternalPlugin.ReadAsync(StageProbe(temp.Path, entry));
         registration.Directory = temp.Path;
         await using var host = new ScreenFixture(typeof(Observer));
         await host.Screen.InvokeAsync(() =>

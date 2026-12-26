@@ -45,7 +45,7 @@ Run `& $hostExe` followed by the arguments below. Starting the host restores ena
 | --- | --- |
 | *none* | Start the host or connect to the running instance. |
 | `startup on` / `startup off` | Install this host for sign-in or remove the sign-in entry. Existing plugins are copied on the next host start when enabled. |
-| `register <path>` | Load a local C# DLL, [Go or TypeScript manifest](Bindings.md) or [desktop plugin](PrivilegeSeparation.md#desktop-plugins). |
+| `register <path>` | Load a local C# DLL, [Go executable or JavaScript entry file](Bindings.md), or [desktop plugin](PrivilegeSeparation.md#desktop-plugins). |
 | `debug <path>` | Register the plugin and watch the specified file for changes. The watch setting persists across launches. |
 | `disable <id>` | Unload a plugin’s UI and keep the plugin disabled on subsequent launches. |
 | `enable <built-in>` | Enable a built-in plugin by ID. |

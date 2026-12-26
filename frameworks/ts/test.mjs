@@ -2,7 +2,7 @@ import { existsSync, writeSync } from 'node:fs';
 import { run, post, postAsync, BusContract, BusShape, QueryMatch, QueryResult, Color } from './dist/index.js';
 
 const wait = new Int32Array(new SharedArrayBuffer(4));
-run(plugin => {
+run({ id: 'probe' }, plugin => {
   if (existsSync('fail-initialization')) {
     while (!existsSync('allow-init-failure')) Atomics.wait(wait, 0, 0, 10);
     throw new Error('broken init');

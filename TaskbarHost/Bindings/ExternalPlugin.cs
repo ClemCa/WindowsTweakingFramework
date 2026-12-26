@@ -39,26 +39,12 @@ internal sealed class ExternalPlugin(string entry, bool node) : Plugin
         };
     }
 
-    internal static PluginRegistration Read(string path)
+    internal static async Task<PluginRegistration> ReadAsync(string path)
     {
-        using var manifest = JsonDocument.Parse(File.ReadAllBytes(path));
-        var root = manifest.RootElement;
-        string? Get(string name) => root.TryGetProperty(name, out var value) ? value.GetString() : null;
-        string id = Get("id") ?? throw new InvalidDataException("Missing plugin id.");
-        var metadata = new PluginMetadata(id, Get("name") ?? id, Get("author"), Get("description"), Get("version"), Get("website"))
-            { ApiVersion = root.GetProperty("apiVersion").GetInt32() };
-        Framework.Require(id, metadata.ApiVersion);
-        var relative = Get("entry") ?? throw new InvalidDataException("Missing plugin entry.");
-        if (Path.IsPathRooted(relative)) throw new InvalidDataException("Expected a relative plugin entry.");
-        var file = Path.GetFullPath(relative, Path.GetDirectoryName(path)!);
-        bool node = Path.GetExtension(file).ToLowerInvariant() switch
-        {
-            ".js" or ".mjs" or ".cjs" => true,
-            ".exe" => false,
-            _ => throw new InvalidDataException("Expected an executable or compiled JavaScript entry.")
-        };
-        if (!File.Exists(file)) throw new FileNotFoundException("Missing plugin entry.", file);
-        return new(metadata, () => new ExternalPlugin(file, node));
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) throw new PlatformNotSupportedException();
+        bool node = !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        var declaration = await ExecutableProbe.ReadBindingAsync(path, node);
+        return new(declaration, () => new ExternalPlugin(path, node));
     }
 
     public override void Initialize()
@@ -136,7 +122,7 @@ internal sealed class ExternalPlugin(string entry, bool node) : Plugin
                 {
                     var hello = await messages.Reader.ReadAsync(timeout.Token);
                     if (hello.GetProperty("apiVersion").GetInt32() != Metadata.ApiVersion)
-                        throw new InvalidDataException($"{Id}: SDK API version differs from the manifest.");
+                        throw new InvalidDataException($"{Id}: SDK API version differs from registration.");
                 }
                 return await NestedAsync(id, args, reads);
             }

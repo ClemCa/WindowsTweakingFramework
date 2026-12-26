@@ -47,18 +47,6 @@ internal static class Native
         SHAppBarMessage(10, ref data);
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    internal struct Message
-    {
-        public nint Window;
-        public uint Id;
-        public nuint WParam;
-        public nint LParam;
-        public uint Time;
-        public int X, Y;
-        public uint Private;
-    }
-
     internal delegate void WinEvent(nint hook, uint kind, nint hwnd, int obj, int child, uint thread, uint time);
     [DllImport("shell32")] private static extern nuint SHAppBarMessage(uint message, ref AppBar data);
     [DllImport("user32")] private static extern nint GetShellWindow();
@@ -73,6 +61,4 @@ internal static class Native
     [DllImport("user32")] internal static extern nint SetWinEventHook(uint min, uint max, nint module, WinEvent callback, uint process, uint thread, uint flags);
     [DllImport("user32")] internal static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32")] internal static extern uint MsgWaitForMultipleObjectsEx(uint count, nint[] handles, uint timeout, uint mask, uint flags);
-    [DllImport("user32")] internal static extern bool PeekMessageW(out Message message, nint hwnd, uint min, uint max, uint remove);
-    [DllImport("user32")] internal static extern nint DispatchMessageW(ref Message message);
 }

@@ -42,6 +42,23 @@ The supervisor checks the private copy against the approved SHA-256 before launc
 
 `TaskbarDesktop.exe` supplies an STA thread and a Windows Forms message loop. `DesktopPlugin.TrayIcon` takes a tooltip, embedded PNG resource name or null, a menu callback evaluated on each opening, and an optional left-click callback. Ordinary display plugins can also use `Plugin.TrayIcon` with an icon path at low integrity.
 
+`Keyboard.Hotkey(Key.K, ToggleSearch, Modifiers.Win | Modifiers.Ctrl)` registers a desktop shortcut. Check the returned handle's `IsRegistered` for conflicts and dispose it to release the shortcut early. `Keyboard.Listen` observes key transitions only in the plugin's focused windows. Both registrations belong to the plugin's UI thread.
+
+On a bar, `bar.Hotkey(Key.A, () => widget.ShowMenu("actions"))` is active during hover or keyboard focus and pauses during a popup. The supervisor handles plain **A** because Windows can suppress low-integrity shortcuts while a desktop app has focus. It checks the runtime's window ownership and hover or focus before registration and delivery, and releases the key independently if the pointer leaves. Other bar shortcuts register directly in the runtime and can be subject to Windows integrity restrictions. `bar.Listen` only observes focused input.
+
+### Styling a desktop palette
+
+```csharp
+var theme = PaletteTheme.Default.Unstyled()
+    .Backdrop(new Color(0, 0, 0, 128))
+    .SearchBox(.4f, .2f, Colors.Black, new("Arial"), 48, radius: .3f)
+    .Results(Colors.Black, new("Arial", 700), 21, 30, gap: .1f)
+    .TextColors(Colors.White, new(255, 221, 87), new Color(255, 255, 255, 70));
+TogglePalette(search, theme);
+```
+
+Import `WindowsTaskbarFramework.Drawing` for the drawing types. `Unstyled()` removes the window chrome, background, logo and selection decoration. It keeps plain black text, keyboard navigation, search and accessibility. Windows high contrast takes precedence. Box dimensions are fractions of the display; radius, logo size and gap are fractions of the box height. Fonts and row heights use logical pixels. `Logo(stream, size)` reads and closes the stream. `ShowOverlay(draw, duration)` draws a temporary click-through layer per display; call `HideOverlay()` to remove it early.
+
 ## Explorer compatibility
 
 At startup and on `TaskbarCreated`, the [supervisor](../TaskbarHost/ExplorerIntegration.cs) verifies the shell process and checks the CodeView identifiers in `Taskbar.dll` and `Taskbar.View.dll`. Both identifiers must match a supported pair before the supervisor can hold a tray open. If Explorer is still starting or its process changes, a later hover or focus request can trigger another check. Bar placement follows Explorer’s window bounds on all builds.

@@ -15,7 +15,7 @@ For Go, use Go 1.26 or later:
 
 ```powershell
 go -C frameworks/go build -o example/counter.exe ./example
-& $hostExe register (Resolve-Path frameworks/go/example/counter.taskbar.json).Path
+& $hostExe register (Resolve-Path frameworks/go/example/counter.exe).Path
 ```
 
 For TypeScript, put Node.js on the host’s `PATH` before starting it. The example uses npm and runs the compiled JavaScript:
@@ -23,33 +23,32 @@ For TypeScript, put Node.js on the host’s `PATH` before starting it. The examp
 ```powershell
 npm.cmd --prefix frameworks/ts ci
 npm.cmd --prefix frameworks/ts run build
-& $hostExe register (Resolve-Path frameworks/ts/counter.taskbar.json).Path
+& $hostExe register (Resolve-Path frameworks/ts/dist/example.js).Path
 ```
 
 In **Manage Plugins**, enable **Taskbar** if it’s off. Both counters use `WhenAvailable` so they can load before the taskbar exists.
 
-Windows locks a running executable. Run `& $hostExe disable sample.go | Out-Null` before rebuilding the Go example. For TypeScript, use `sample.ts` to disable the example. Register the manifest again after rebuilding. In `debug` mode the host watches the manifest, so save it after changing the entry file.
+Run `& $hostExe disable sample.go` before rebuilding a running Go executable. The TypeScript counter’s ID is `sample.ts`. Register the rebuilt file again, or use `debug <path>` to reload when the entry file changes.
 
 ## Write a plugin
 
-Start with either counter. Give the plugin a unique ID and put a file ending in `.taskbar.json` beside your project:
+Pass a unique ID and your initialization function to the SDK:
 
-```json
-{
-  "id": "sample.clock",
-  "name": "Clock",
-  "apiVersion": 1,
-  "entry": "clock.exe"
-}
+```go
+tb.Run(tb.Metadata{ID: "sample.clock", Name: "Clock"}, initialize)
 ```
 
-`entry` is relative to the manifest. Use an `.exe` for Go or a `.js`, `.mjs` or `.cjs` file for Node. Match `apiVersion` to the [SDK](Compatibility.md). You can also set `author`, `description`, `version` and `website`.
+```ts
+run({ id: 'sample.clock', name: 'Clock' }, initialize);
+```
+
+Register the Go `.exe` or the Node `.js`, `.mjs` or `.cjs` entry file. The host runs it with `--taskbar-describe` to read the metadata and [SDK API version](Compatibility.md). The SDK exits before calling `initialize`, so keep startup work inside that callback. Optional fields include name, author, description, version and website.
 
 The Go example imports the local module. For a separate module, point a `replace` directive for `windows-taskbar-framework/frameworks/go` at your checkout’s `frameworks/go` directory and run `go mod tidy`. For a separate TypeScript project, build the SDK first, install the local `frameworks/ts` directory with npm and import from `windows-taskbar-framework`.
 
 ## Calling the core
 
-`tb.Run` and `run` receive a plugin instance for one display. The host starts a separate process for each instance. Keep standard output and standard input free for the host. Write diagnostics to standard error.
+The host starts one process per display. The initializer receives that display’s plugin instance. Reserve standard input and output for the host. Write diagnostics to standard error.
 
 The C# core owns the widgets, layout, drawing, settings, bus and plugin lifecycle. The generated [Go](../frameworks/go/api.go) and [TypeScript](../frameworks/ts/src/api.ts) methods refer to those objects by handle. Keep handles within their originating instance. A pixel canvas is valid only during its paint callback.
 

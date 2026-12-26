@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using WindowsTaskbarFramework.Windows;
 using static Native;
 
 // Keep the restoration owner independent of the renderer and its process lifetime.
@@ -81,11 +82,7 @@ try
         uint result = MsgWaitForMultipleObjectsEx(2, handles, ready ? uint.MaxValue : 30, 0x04FF, 4);
         if (result < 2) break;
         if (result == uint.MaxValue) return 8;
-        for (int i = 0; i < 64 && PeekMessageW(out var msg, 0, 0, 0, 1); i++)
-        {
-            if (msg.Id is 0x312 or 0x12) return 0;
-            DispatchMessageW(ref msg);
-        }
+        if (!WindowMessage.Pump(guard: true)) return 0;
     }
     return failed ? 9 : 0;
 }

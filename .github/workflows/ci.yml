@@ -43,8 +43,13 @@ jobs:
           npm.cmd --prefix frameworks/ts ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd --prefix frameworks/ts run build
+      - name: Build tests
+        run: dotnet build tests/Core.Tests -c Release
+      - name: Run process security tests as a standard user
+        run: ./.github/scripts/test-process.ps1
       - name: Run core and binding tests
-        run: dotnet test tests/Core.Tests -c Release --logger 'trx;LogFileName=windows.trx' --results-directory TestResults --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none
+        if: success() || failure()
+        run: dotnet test tests/Core.Tests -c Release --no-build --filter 'FullyQualifiedName!~RuntimeProcessTests' --logger 'trx;LogFileName=windows.trx' --results-directory TestResults --blame-hang --blame-hang-timeout 2m --blame-hang-dump-type none
       - uses: actions/upload-artifact@v4
         if: always()
         with:
