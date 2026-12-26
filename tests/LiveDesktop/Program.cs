@@ -8,6 +8,17 @@ using WindowsTaskbarFramework.Rendering;
 using WindowsTaskbarFramework.Windows;
 using Automation = System.Windows.Automation;
 
+if (args is ["--caption-window"])
+{
+    CaptionCheck.RunWindow();
+    return;
+}
+if (args is ["--check-captions"])
+{
+    await CaptionCheck.Run();
+    return;
+}
+
 if (args is ["--verify-live"])
 {
     var before = Native.Bars().ToArray();
@@ -42,6 +53,7 @@ bool uiOnly = args is ["--check-ui"];
 if (!isolated && !uiOnly && !focusOnly && !watchShell && args is not ["--child", "normal" or "abrupt"])
 {
     Console.WriteLine("--check-ui checks taskbars and Settings on the current displays without hiding Explorer.");
+    Console.WriteLine("--check-captions verifies window tracking and counts desktop scans during title changes.");
     Console.WriteLine("--check-accessibility checks UI Automation on hidden windows.");
     Console.WriteLine("--check-focus temporarily gives keyboard focus to a test taskbar.");
     Console.WriteLine("--check-narrator pauses on focused controls for a running screen reader.");
@@ -355,6 +367,25 @@ static async Task CheckBar(ScreenThread screen, bool show = false, bool speech =
         await screen.InvokeAsync(() => { });
         if (show && previous != 0 && DesktopNative.GetForegroundWindow() != previous)
             throw new Exception("Previous foreground window was not restored.");
+        if (show) mouse_event(1, 0, 0, 0, 0);
+        const int blank = (10 << 16) | 500;
+        await screen.InvokeAsync(() =>
+        {
+            SendMessageW(bar.Handle, 0x200, 0, blank);
+            SendMessageW(bar.Handle, 0x201, 1, blank);
+            SendMessageW(bar.Handle, 0x202, 0, blank);
+            SendMessageW(bar.Handle, 0x2A3, 0, 0);
+        });
+        await screen.InvokeAsync(() => { });
+        if (!await screen.InvokeAsync(() => screen.PinnedDepth.ContainsKey(Edge.Top)) ||
+            show && DesktopNative.GetForegroundWindow() != bar.Handle ||
+            Find("First").Current.HasKeyboardFocus || clicks != 21)
+            throw new Exception("Background click did not select the row independently of its buttons.");
+        SendMessageW(bar.Handle, 0x100, 27, 0);
+        await screen.InvokeAsync(() => { });
+        if (await screen.InvokeAsync(() => screen.PinnedDepth.ContainsKey(Edge.Top)) ||
+            show && previous != 0 && DesktopNative.GetForegroundWindow() != previous)
+            throw new Exception("Escape did not release background selection.");
         Console.WriteLine($"Taskbar (visible={show}): keyboard, context menu, focus, bounds and UIA invocation passed.");
         if (show)
         {

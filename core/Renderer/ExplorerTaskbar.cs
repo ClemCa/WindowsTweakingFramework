@@ -5,6 +5,7 @@ namespace WindowsTaskbarFramework.Rendering;
 /// <summary>One session covers all monitors. Dispose before closing the replacement window.</summary>
 public sealed class ExplorerTaskbar : IAsyncDisposable
 {
+    internal const int HoldVisible = -2, ReleaseVisible = -3; // Shell channel commands
     private readonly EventWaitHandle stop;
     internal static Func<nint, string, Task<Task>>? StartGuard;
     private int disposed;
@@ -12,6 +13,12 @@ public sealed class ExplorerTaskbar : IAsyncDisposable
     private static int replaced;
     public static bool IsReplaced => Volatile.Read(ref replaced) != 0;
     internal static event Action? Changed;
+
+    internal static void RequestVisibilityHold(nint window, bool hold)
+    {
+        try { AppBar.Broker?.Invoke(window, Edge.Bottom, hold ? HoldVisible : ReleaseVisible); }
+        catch (Exception e) when (e is IOException or ObjectDisposedException) { }
+    }
 
     // The guard temporarily forces auto-hide for Explorer, including on other monitors.
     internal static bool AutoHide => Volatile.Read(ref originalAutoHide) switch

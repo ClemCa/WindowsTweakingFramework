@@ -10,4 +10,21 @@
     <InternalsVisibleTo Include="Core.Tests" />
     <ProjectReference Include="../core/WindowsTaskbarFramework.Core.csproj" />
   </ItemGroup>
+  <Target Name="BuildExplorerTrayHook"
+          Inputs="Native/ExplorerTrayHook.c;Native/build.cmd;$(MSBuildProjectFullPath)"
+          Outputs="$(IntermediateOutputPath)ExplorerTrayHook.dll"
+          Condition="'$(NoBuild)' != 'true'">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="&quot;$(MSBuildProjectDirectory)\Native\build.cmd&quot;"
+          WorkingDirectory="$(IntermediateOutputPath)" />
+  </Target>
+  <Target Name="IncludeExplorerTrayHook" BeforeTargets="AssignTargetPaths"
+          DependsOnTargets="BuildExplorerTrayHook"
+          Condition="'$(OS)' == 'Windows_NT' and ('$(PlatformTarget)' == '' or '$(PlatformTarget)' == 'AnyCPU' or '$(PlatformTarget)' == 'x64')
+            and ('$(RuntimeIdentifier)' == 'win-x64' or ('$(RuntimeIdentifier)' == '' and '$(NETCoreSdkRuntimeIdentifier)' == 'win-x64'))">
+    <ItemGroup Condition="Exists('$(IntermediateOutputPath)ExplorerTrayHook.dll')">
+      <None Include="$(IntermediateOutputPath)ExplorerTrayHook.dll" Link="ExplorerTrayHook.dll"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
 </Project>

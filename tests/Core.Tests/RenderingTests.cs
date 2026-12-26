@@ -8,6 +8,16 @@ namespace WindowsTaskbarFramework.Tests;
 
 public class RenderingTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData(60, 55, 1.25f, 5)]
+    [InlineData(55, 60, 1.25f, 0)]
+    [InlineData(60, 60, 1.25f, 0)]
+    [InlineData(8, 4, 1.25f, 1)]
+    [InlineData(4, 2, 1.25f, 0)]
+    [InlineData(90, 80, 2f, 8)]
+    public void RetractingRowOverlapsTrayButLeavesActivationStrip(int previous, int current, float scale, int expected)
+        => Assert.Equal(expected, ExplorerEdge.HideOverlap(previous, current, scale));
+
     [Fact]
     public async Task SettingsContrastRepaintsRetainedControlsAndRestoresPluginColors()
     {

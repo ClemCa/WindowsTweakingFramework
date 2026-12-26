@@ -12,10 +12,18 @@ The [supervisor](../TaskbarHost/RuntimeProcess.cs) creates a restricted token wi
 
 Windows normally prevents the runtime from writing to higher-integrity objects. It can also block attempts to control another application’s windows. Two operations that need the supervisor go through dedicated named pipes:
 
-- [Work area requests](../TaskbarHost/ShellChannel.cs) reserve space for fixed bars so maximized windows fit beside them.
+- [Shell requests](../TaskbarHost/ShellChannel.cs) read the auto-hide preference, reserve space for fixed bars and can keep a revealed Explorer taskbar open while the pointer or keyboard focus is on a bottom bar.
 - [Guard requests](../TaskbarHost/GuardChannel.cs) start `TaskbarGuard.exe` when a plugin asks to replace Explorer’s taskbars.
 
 Each launch uses new pipe names. The channels check process identity and accept a fixed set of requests. A plugin cannot use these channels to run an arbitrary command or write a file as the supervisor.
+
+## Explorer compatibility
+
+At startup and on `TaskbarCreated`, the [supervisor](../TaskbarHost/ExplorerIntegration.cs) verifies the shell process and checks the CodeView identifiers in `Taskbar.dll` and `Taskbar.View.dll`. Both identifiers must match a supported pair before the supervisor can hold a tray open. If Explorer is still starting or its process changes, a later hover or focus request can trigger another check. Bar placement follows Explorer’s window bounds on all builds.
+
+On a verified build, the supervisor can attach the [tray hook](../TaskbarHost/Native/ExplorerTrayHook.c) to the Windows taskbar’s message queue for the duration of a hold. The request names only a visible, hovered or focused window owned by the runtime. The supervisor derives the monitor from that window and identifies Explorer’s tray on the same display. The hook skips that tray’s auto-hide timer while the supervisor owns a live hold. The auto-hide preference stays unchanged.
+
+The supervisor shares holds per monitor and releases them on display changes, Explorer restart or shell channel shutdown. If the supervisor exits unexpectedly, the hook stops holding the tray when Windows destroys the supervisor’s hold window. Unrecognized builds use normal Explorer auto-hide.
 
 ## What happens after a failure
 

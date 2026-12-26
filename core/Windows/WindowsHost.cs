@@ -17,12 +17,15 @@ internal sealed class WindowsHost : IAsyncDisposable
     private readonly List<nint> hooks = [];
     private Dictionary<nint, DisplayInfo> displays = [];
     private IReadOnlyList<ApplicationWindow> applications = [];
+    private Dictionary<nint, int> applicationIndices = [];
+    private int applicationScans;
+    private readonly HashSet<nint> changedTitles = [];
     private volatile IReadOnlyList<ScreenThread> screens = [];
     private nint foreground, pointer;
     private volatile bool stopping;
     private bool closed;
     private bool topology = true, desktop = true, cursor = true, geometry, resumed;
-    private bool Pending => topology || desktop || cursor || geometry;
+    private bool Pending => topology || desktop || cursor || geometry || changedTitles.Count != 0;
 
     private WindowsHost(Func<ScreenThread, Task> initialize)
     {
@@ -32,6 +35,7 @@ internal sealed class WindowsHost : IAsyncDisposable
     }
 
     public IReadOnlyList<ScreenThread> Screens => screens;
+    internal int ApplicationScans => Volatile.Read(ref applicationScans);
     public Task Completion => finished.Task;
 
     /// <summary>Called once per attached display. Use screen.InvokeAsync or PluginRuntime.AttachAsync for screen-owned work.</summary>
@@ -168,13 +172,21 @@ internal sealed class WindowsHost : IAsyncDisposable
         var roles = engine.MonitorRoles;
         if (roles.Main != main?.Id || roles.Active != focused?.Id || roles.Perceived != perceived?.Id)
             engine.SetMonitorRoles(new(main?.Id, focused?.Id, perceived?.Id));
-        if (!scan && !moved && active == foreground) return;
-        bool appsChanged = false;
+        if (!scan && !moved && active == foreground && changedTitles.Count == 0) return;
+        var previousApplications = applications;
+        if (!scan && active == foreground) scan = !UpdateTitles();
+        changedTitles.Clear();
+        if (!scan && !moved && active == foreground && previousApplications == applications) return;
         if (scan || active != foreground)
         {
             var next = DesktopNative.Applications(displays);
-            appsChanged = !applications.SequenceEqual(next);
-            if (appsChanged) applications = next;
+            Interlocked.Increment(ref applicationScans);
+            if (!applications.SequenceEqual(next))
+            {
+                applications = next;
+                applicationIndices = new(next.Count);
+                for (int i = 0; i < next.Count; i++) applicationIndices.Add(next[i].Handle, i);
+            }
         }
         foreground = active;
         if (!changed)
@@ -207,6 +219,22 @@ internal sealed class WindowsHost : IAsyncDisposable
         screens = Array.AsReadOnly(workers.Values.ToArray());
     }
 
+    private bool UpdateTitles()
+    {
+        ApplicationWindow[]? updated = null;
+        foreach (var hwnd in changedTitles)
+        {
+            int index = applicationIndices[hwnd];
+            var application = applications[index];
+            if (DesktopNative.ApplicationTitle(hwnd) is not { } title) return false;
+            if (title == application.Title) continue;
+            updated ??= applications.ToArray();
+            updated[index] = application with { Title = title };
+        }
+        if (updated != null) applications = Array.AsReadOnly(updated);
+        return true;
+    }
+
     internal static string[] DetachedScreens(IEnumerable<string> active, IEnumerable<DisplayInfo> attached) =>
         active.Except(attached.Select(d => d.Id), StringComparer.Ordinal).ToArray();
 
@@ -227,20 +255,27 @@ internal sealed class WindowsHost : IAsyncDisposable
             return;
         }
         if (type >= 0x8000 && (obj != 0 || child != 0 || hwnd == 0)) return;
-        if (type == 0x800B)
+        if (type == 3)
         {
-            if (hwnd == foreground) geometry = true;
-            if (desktop) return;
-            for (int i = 0; i < applications.Count; i++)
-            {
-                if (applications[i].Handle != hwnd) continue;
-                var monitor = DesktopNative.MonitorFromWindow(hwnd, 2);
-                if (applications[i].MonitorId != displays.GetValueOrDefault(monitor)?.Id) desktop = true;
-                break;
-            }
+            geometry = true;
             return;
         }
-        desktop = true;
+        if (type == 0x800B && hwnd == foreground) geometry = true;
+        if (desktop) return;
+        if (!applicationIndices.TryGetValue(hwnd, out int index))
+        {
+            // Destroy/hide/cloak cannot remove a window we weren't tracking.
+            if (type is not (0x8001 or 0x8003 or 0x800B or 0x8017) && DesktopNative.MayAddApplication(hwnd)) desktop = true;
+            return;
+        }
+        if (type == 0x800B)
+        {
+            var monitor = DesktopNative.MonitorFromWindow(hwnd, 2);
+            if (applications[index].MonitorId != displays.GetValueOrDefault(monitor)?.Id) desktop = true;
+            return;
+        }
+        if (type == 0x800C) changedTitles.Add(hwnd);
+        else desktop = true;
     }
 
     private nint Message(nint hwnd, uint message, nuint w, nint l, nuint id, nuint data)

@@ -22,7 +22,7 @@ The list excludes hidden, cloaked and untitled windows, the host’s own windows
 
 Windows reports display bounds in physical pixels. The framework divides the width and height by the display scale before laying out a bar. A bar 40 logical pixels thick occupies 50 physical pixels at 125% scale.
 
-The host checks the foreground window’s client area for fullscreen use on each display. On that display, it places bars behind the fullscreen window. On resume, it checks the connected displays again and refreshes the shell state on surviving screens.
+The host places bars behind a fullscreen foreground window on its display. A maximized window with a resizable frame still counts as a desktop window even if its client area fills the display. On resume, the host checks the connected displays again and refreshes the shell state on surviving screens.
 
 Display IDs come from Windows and can change after reconnection. A preference keyed by `Monitor.Id` may therefore fall back to its default after a display moves to another port.
 

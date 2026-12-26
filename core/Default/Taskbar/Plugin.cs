@@ -34,12 +34,12 @@ internal sealed class TaskbarPlugin : Plugin
         var replacement = Signal(TaskbarReplaced);
         var compact = Signal(false);
         var pins = Signal<IReadOnlyList<ShellLink>>([]);
-        IReadOnlyList<ShellLink> recent = [];
+        TaskbarShellState.Snapshot? shell = null;
         var windows = Signal<IReadOnlyList<ApplicationWindow>>([]);
         var focused = Signal(ForegroundWindow);
         var clock = Signal(DateTime.Now);
         var status = Signal("");
-        var changes = new SemaphoreSlim(0, 1);
+        var clockModeChanged = new SemaphoreSlim(0, 1);
         Style();
         Refresh();
         DesktopChanged += OnDesktopChanged;
@@ -57,8 +57,8 @@ internal sealed class TaskbarPlugin : Plugin
             if (replacement.Value != full)
             {
                 replacement.Value = full;
-                pins.Value = [];
-                if (changes.CurrentCount == 0) changes.Release();
+                ApplyPins();
+                if (clockModeChanged.CurrentCount == 0) clockModeChanged.Release();
             }
             if (!full) return;
             focused.Value = ForegroundWindow;
@@ -139,7 +139,7 @@ internal sealed class TaskbarPlugin : Plugin
             {
                 var input = replacement.Value ? new Color(40, 42, 48) : new Color(24, 34, 51);
                 var theme = new PaletteTheme(bar.Background with { A = 255 }, input, Accent, Muted, Highlight(1));
-                QuickActions.Open(host, Applications, pins.Value, recent, theme, processors);
+                QuickActions.Open(host, Applications, pins.Value, shell?.Recent ?? [], theme, processors);
             }, int.MaxValue);
         }
         void CreateLauncher() => start.Widget("launcher", widget =>
@@ -173,37 +173,26 @@ internal sealed class TaskbarPlugin : Plugin
             trayControls.VisibleWhen = monitor => replacement.Value || monitor.IsPerceived;
         }
 
+        void ApplyPins()
+        {
+            var next = replacement.Value ? shell?.Pinned : shell?.Frequent;
+            if (next != null && !pins.Value.SequenceEqual(next)) pins.Value = next;
+        }
+
         async Task WatchPins()
         {
             var token = Stopping;
             try
             {
-                while (!token.IsCancellationRequested)
+                await foreach (var snapshot in TaskbarShellState.WatchAsync(token))
                 {
-                    bool full = TaskbarReplaced;
-                    using var cycle = CancellationTokenSource.CreateLinkedTokenSource(token);
-                    var edited = ShellLinks.WaitForChangeAsync(cycle.Token);
-                    var switched = changes.WaitAsync(cycle.Token);
-                    await RunAsync(async ct =>
-                    {
-                        var usage = await ShellLinks.StartUsageAsync(ct).ConfigureAwait(false);
-                        var latest = usage.OrderByDescending(p => p.LastLaunchFileTime).ToArray();
-                        var top = full ? ShellLinks.TaskbarPins() :
-                            latest.OrderByDescending(p => p.Launches).Take(5).Select(p => p.Link).ToArray();
-                        return (top, latest: latest.Where(p => p.LastLaunchFileTime > 0).Take(3).Select(p => p.Link).ToArray());
-                    }, result =>
-                    {
-                        recent = result.latest;
-                        if (full == replacement.Value && !pins.Value.SequenceEqual(result.top)) pins.Value = result.top;
-                    }).ConfigureAwait(false);
-                    var first = await Task.WhenAny(edited, switched).ConfigureAwait(false);
-                    cycle.Cancel();
-                    await first.ConfigureAwait(false);
-                    await Task.Delay(350, token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested) break;
+                    shell = snapshot;
+                    ApplyPins();
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-            catch (ObjectDisposedException) { }
+            catch (Exception error) when (!token.IsCancellationRequested) { Screen.ReportFailure?.Invoke(Id, error); }
         }
 
         async Task UpdateClock()
@@ -212,10 +201,14 @@ internal sealed class TaskbarPlugin : Plugin
             {
                 while (!Stopping.IsCancellationRequested)
                 {
-                    var now = DateTime.Now;
-                    await Task.Delay(TimeSpan.FromTicks(TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute),
-                        Stopping);
-                    clock.Value = DateTime.Now;
+                    if (!replacement.Value)
+                    {
+                        await clockModeChanged.WaitAsync(Stopping);
+                        continue;
+                    }
+                    var now = clock.Value = DateTime.Now;
+                    await clockModeChanged.WaitAsync(
+                        TimeSpan.FromTicks(TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute), Stopping);
                 }
             }
             catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }

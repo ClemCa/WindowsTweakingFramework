@@ -60,20 +60,26 @@ internal static class NativeWindow
 
     internal static (MonitorInfo Info, float Scale) Monitor(nint hwnd)
     {
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfoW(MonitorFromWindow(hwnd, 2), ref info)) throw new Win32Exception();
+        if (!TryGetMonitorInfo(MonitorFromWindow(hwnd, 2), out var info)) throw new Win32Exception();
         return (info, GetDpiForWindow(hwnd) / 96f);
     }
 
-    internal static void Place(nint hwnd, int x, int y, int width, int height, bool behind = false)
+    internal static bool TryGetMonitorInfo(nint monitor, out MonitorInfo info)
     {
-        const int exStyle = -20; // GWL_EXSTYLE
-        const int topmost = 0x00000008; // WS_EX_TOPMOST
+        info = new() { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfoW(monitor, ref info);
+    }
+
+    internal static bool IsTopmost(nint hwnd) => (GetWindowLongW(hwnd, -20) & 0x00000008) != 0;
+
+    internal static void Place(nint hwnd, int x, int y, int width, int height, bool behind = false, bool underTray = false)
+    {
         const uint noActivate = 0x0010, noZOrder = 0x0004;
         // Moving an already-topmost bar must not raise it over an open popup.
         uint flags = noActivate;
-        if (!behind && (GetWindowLongW(hwnd, exStyle) & topmost) != 0) flags |= noZOrder;
-        if (!SetWindowPos(hwnd, behind ? 1 : -1, x, y, width, height, flags)) throw new Win32Exception();
+        // During retraction, HWND_NOTOPMOST keeps Explorer above the overlap.
+        if (!behind && IsTopmost(hwnd) == !underTray) flags |= noZOrder;
+        if (!SetWindowPos(hwnd, behind ? 1 : underTray ? -2 : -1, x, y, width, height, flags)) throw new Win32Exception();
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -113,9 +119,9 @@ internal static class NativeWindow
         int width, int height, nint parent, nint menu, nint instance, nint param);
     [DllImport("comctl32")] internal static extern bool SetWindowSubclass(nint hwnd, Procedure callback, nuint id, nuint data);
     [DllImport("comctl32")] internal static extern nint DefSubclassProc(nint hwnd, uint message, nuint w, nint l);
-    [DllImport("user32")] private static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32")] internal static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32", SetLastError = true)] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
-    [DllImport("user32")] private static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32")] internal static extern uint GetDpiForWindow(nint hwnd);
     [DllImport("user32")] private static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport("user32", SetLastError = true)] private static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int width, int height, uint flags);
     [DllImport("user32")] internal static extern bool ShowWindow(nint hwnd, int command);

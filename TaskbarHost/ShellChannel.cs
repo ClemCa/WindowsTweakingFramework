@@ -1,6 +1,7 @@
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
+using System.Text;
 using Microsoft.Win32.SafeHandles;
 using WindowsTaskbarFramework;
 using WindowsTaskbarFramework.Rendering;
@@ -16,6 +17,14 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
     private static extern uint GetWindowThreadProcessId(nint window, out uint pid);
     [DllImport("user32")]
     private static extern bool PostMessageW(nint window, uint message, nuint w, nint l);
+    [DllImport("user32")]
+    private static extern nint GetForegroundWindow();
+    [DllImport("user32")]
+    private static extern bool IsWindowVisible(nint window);
+    [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetWindowTextW(nint window, StringBuilder text, int size);
+    [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern int GetClassNameW(nint window, StringBuilder name, int size);
 
     internal static async Task<ShellChannel> AcceptAsync(string channel)
     {
@@ -41,7 +50,7 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
             pipe.Write(request);
             MonitorInfo info = default;
             pipe.ReadExactly(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref info, 1)));
-            if (info.Size == -1) throw new IOException("Appbar request failed. See supervisor log.");
+            if (info.Size == -1) throw new IOException("Shell request failed. See supervisor log.");
             return info;
         }
     }
@@ -59,8 +68,11 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
     private static void Pump(Stream stream, int pid, CancellationToken token)
     {
         NativeWindow.EnablePerMonitorDpi();
+        using var trayHook = new ExplorerTrayHook();
+        using var explorer = ExplorerIntegration.Start(trayHook);
         using var wake = new AutoResetEvent(false);
         Dictionary<nint, (Edge Edge, AppBar Bar)> bars = [];
+        Dictionary<nint, IDisposable> holds = [];
         byte[] request = new byte[16];
         try
         {
@@ -84,18 +96,31 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
                 }
                 catch (Exception e)
                 {
-                    Program.Log("appbar", e.Message);
+                    Program.Log("shell", e.Message);
                     result = new() { Size = -1 };
                 }
                 stream.WriteAsync(MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref result, 1)).ToArray(), token)
                     .AsTask().GetAwaiter().GetResult();
             }
         }
-        finally { foreach (var item in bars.Values) item.Bar.Dispose(); }
+        finally
+        {
+            foreach (var hold in holds.Values) hold.Dispose();
+            foreach (var item in bars.Values) item.Bar.Dispose();
+        }
 
         MonitorInfo Apply(nint window, Edge edge, int pixels)
         {
             if (pixels == -1 && window == 0) return new() { Flags = AppBar.ReadAutoHide() ? 1 : 0 };
+            if (pixels is ExplorerTaskbar.HoldVisible or ExplorerTaskbar.ReleaseVisible)
+            {
+                if (holds.Remove(window, out var previous)) previous.Dispose();
+                if (pixels == ExplorerTaskbar.HoldVisible && edge == Edge.Bottom && explorer != null &&
+                    Owned() && IsActiveBar(window) &&
+                    explorer.TryKeepVisible(NativeWindow.MonitorFromWindow(window, 0)) is { } hold)
+                    holds.Add(window, hold);
+                return default;
+            }
             if (!Enum.IsDefined(edge) || pixels < 0 || !Owned()) throw new InvalidDataException("Invalid appbar request.");
             if (pixels == 0)
             {
@@ -117,6 +142,16 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
             return entry.Bar.Arrange(monitor, pixels);
             bool Owned() => GetWindowThreadProcessId(window, out uint owner) != 0 && owner == pid;
         }
+    }
+
+    private static bool IsActiveBar(nint window)
+    {
+        if (!IsWindowVisible(window) || (NativeWindow.UnderPointer() != window && GetForegroundWindow() != window))
+            return false;
+        var text = new StringBuilder(32);
+        return GetClassNameW(window, text, text.Capacity) != 0 &&
+            text.ToString().Equals("Static", StringComparison.OrdinalIgnoreCase) &&
+            GetWindowTextW(window, text, text.Capacity) != 0 && text.ToString() == "WindowsTaskbarFramework";
     }
 
     public void Dispose() => pipe.Dispose();

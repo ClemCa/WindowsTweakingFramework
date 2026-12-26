@@ -51,7 +51,10 @@ internal static class DesktopNative
         var type = new StringBuilder(64);
         GetClassNameW(hwnd, type, type.Capacity);
         if (type.ToString() is "WorkerW" or "Progman" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
-        // Client bounds exclude the invisible resize border on maximized windows.
+        // With auto-hide, a maximized app with a custom title bar can have a
+        // monitor-sized client area while retaining its normal resize frame.
+        const int WS_THICKFRAME = 0x00040000;
+        if (IsZoomed(hwnd) && (GetWindowLongW(hwnd, -16) & WS_THICKFRAME) != 0) return false;
         long origin = 0;
         return GetClientRect(hwnd, out var rect) && ClientToScreen(hwnd, ref origin) &&
             (int)origin <= display.X && (int)(origin >> 32) <= display.Y &&
@@ -64,20 +67,33 @@ internal static class DesktopNative
         List<ApplicationWindow> windows = [];
         if (!EnumWindows((hwnd, _) =>
         {
-            if (!IsWindowVisible(hwnd) || hwnd == GetShellWindow()) return true;
-            int style = GetWindowLongW(hwnd, -20);
-            // Exclude tool windows, owned popups and windows cloaked on other virtual desktops.
-            if ((style & 0x40000) == 0 && ((style & 0x08000080) != 0 || GetWindow(hwnd, 4) != 0)) return true;
-            if (DwmGetWindowAttribute(hwnd, 14, out var cloaked, 4) == 0 && cloaked != 0) return true;
-            GetWindowThreadProcessId(hwnd, out var pid);
-            if (pid == Environment.ProcessId || pid == 0) return true;
-            var text = new StringBuilder(512);
-            if (GetWindowTextW(hwnd, text, text.Capacity) == 0) return true;
-            windows.Add(new(hwnd, pid, text.ToString(), displays.GetValueOrDefault(MonitorFromWindow(hwnd, 2))?.Id,
+            if (!IsApplication(hwnd, out var pid) || ApplicationTitle(hwnd) is not { } title) return true;
+            windows.Add(new(hwnd, pid, title, displays.GetValueOrDefault(MonitorFromWindow(hwnd, 2))?.Id,
                 IsIconic(hwnd)));
             return true;
         }, 0)) throw new Win32Exception();
         return windows.AsReadOnly();
+    }
+
+    internal static bool MayAddApplication(nint hwnd) =>
+        // Exclude our own windows before querying captions: GetWindowTextLength
+        // can send a synchronous message to another thread in this process.
+        GetAncestor(hwnd, 2) == hwnd && IsApplication(hwnd, out _) && GetWindowTextLengthW(hwnd) > 0;
+
+    internal static string? ApplicationTitle(nint hwnd)
+    {
+        var text = new StringBuilder(512);
+        return GetWindowTextW(hwnd, text, text.Capacity) == 0 ? null : text.ToString();
+    }
+
+    private static bool IsApplication(nint hwnd, out uint pid)
+    {
+        GetWindowThreadProcessId(hwnd, out pid);
+        if (pid == 0 || pid == Environment.ProcessId || !IsWindowVisible(hwnd) || hwnd == GetShellWindow()) return false;
+        int style = GetWindowLongW(hwnd, -20);
+        // Exclude tool windows, owned popups and windows cloaked on other virtual desktops.
+        if ((style & 0x40000) == 0 && ((style & 0x08000080) != 0 || GetWindow(hwnd, 4) != 0)) return false;
+        return DwmGetWindowAttribute(hwnd, 14, out var cloaked, 4) != 0 || cloaked == 0;
     }
 
     internal static string? Executable(uint pid)
@@ -119,11 +135,14 @@ internal static class DesktopNative
     [DllImport("user32")] private static extern bool ClientToScreen(nint hwnd, ref long point);
     [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)] private static extern int GetClassNameW(nint hwnd, StringBuilder name, int count);
     [DllImport("user32", SetLastError = true)] private static extern bool EnumWindows(WindowCallback callback, nint data);
+    [DllImport("user32")] private static extern bool IsZoomed(nint hwnd);
     [DllImport("user32")] private static extern int GetWindowLongW(nint hwnd, int index);
     [DllImport("user32")] private static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32")] private static extern nint GetAncestor(nint hwnd, uint flags);
     [DllImport("dwmapi")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint hwnd, out uint pid);
     [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)] private static extern int GetWindowTextW(nint hwnd, StringBuilder text, int length);
+    [DllImport("user32")] private static extern int GetWindowTextLengthW(nint hwnd);
     [DllImport("user32")] private static extern bool ShowWindowAsync(nint hwnd, int command);
     [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] internal static extern nint SetWinEventHook(uint first, uint last, nint module, WinEvent callback, uint process, uint thread, uint flags);

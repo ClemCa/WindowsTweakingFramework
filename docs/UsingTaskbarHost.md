@@ -10,11 +10,26 @@ $hostExe = (Resolve-Path TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe
 
 The host runs in the background. On a fresh profile, look for **Windows Taskbar Framework** in the notification area on the primary display. The icon may be in the overflow menu. The built-in taskbar is off by default.
 
+## Optional software rendering
+
+The host normally uses the GPU. On some systems, Windows' software renderer (WARP) uses less private memory. It can cost more CPU during redraws, especially for animated plugins. To try it, stop the host and start it from PowerShell:
+
+```powershell
+$env:WTF_SOFTWARE_RENDERING = '1'
+& $hostExe
+```
+
+The host reads this setting at startup. To return to hardware rendering, stop the host, run `Remove-Item Env:WTF_SOFTWARE_RENDERING` in the same shell and start the host again.
+
 ## Manage plugins
 
 Open the tray menu and choose **Manage Plugins**. Search by name and select an entry to toggle it. Choose **Settings** from the tray menu to open the pages contributed by active plugins on that display.
 
 To try the built-in bar, enable **Taskbar**. It appears at the bottom of each display alongside Explorer. On the **Taskbar** Settings page, select **Standard** or **Compact** to switch heights for that display.
+
+With Windows auto-hide enabled, move the pointer to the bottom edge to reveal both rows. Hover over the built-in bar to keep it open on that display. Click empty space on the bar to keep it open after moving the pointer away. Press **Esc** or focus another window to deselect the bar.
+
+On [supported x64 Explorer builds](PrivilegeSeparation.md#explorer-compatibility), `ExplorerTrayHook.dll` keeps the Windows taskbar open with the built-in bar. Publishing for Windows x64 with the MSVC x64 build tools and a Windows SDK includes this DLL. If it’s missing or the Explorer build is unrecognized, Explorer hides independently.
 
 ### Commands
 

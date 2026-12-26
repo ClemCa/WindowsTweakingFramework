@@ -1,7 +1,7 @@
 namespace WindowsTaskbarFramework.Rendering;
 
 /// <summary>
-/// One non-activating overlay on a screen thread. Coordinates passed to the constructor
+/// One overlay on a screen thread. Coordinates passed to the constructor
 /// are any physical desktop point inside the desired monitor. Widgets remain caller-owned.
 /// </summary>
 internal sealed partial class BarWindow : IDisposable
@@ -25,6 +25,7 @@ internal sealed partial class BarWindow : IDisposable
     private bool? autoHideOverride;
     private bool moving, dirty;
     private NativeWindow.MonitorInfo? cachedReservation;
+    private (int X, int Y, int Width, int Height, bool Behind, bool UnderTray)? placement;
     private Timer? settle;
     private DrawChain? painted;
     private DrawBatch? backgroundBatch;
@@ -113,7 +114,11 @@ internal sealed partial class BarWindow : IDisposable
         if (!Enum.IsDefined(edge)) throw new ArgumentOutOfRangeException(nameof(edge));
         if (!float.IsFinite(thickness) || thickness <= 0) throw new ArgumentOutOfRangeException(nameof(thickness));
         var previous = this.edge;
-        if (previous != edge) tracking = false;
+        if (previous != edge)
+        {
+            tracking = false;
+            SetExplorerHold(false);
+        }
         (this.edge, this.thickness) = (edge, thickness);
         if (!visible) return;
         if (previous != edge) Reflow(previous);
@@ -145,8 +150,8 @@ internal sealed partial class BarWindow : IDisposable
         return stack.Bounds;
     }
 
-    private bool explorerRevealed;
-    private int placedDepth;
+    private bool explorerRevealed, requestedExplorerHold;
+    private int placedDepth, previousTrayDepth, overlap;
     private bool Collapsed => autoHide && !explorerRevealed && !screen.PinnedDepth.ContainsKey(edge);
 
     private void Position(bool motion = false)
@@ -155,6 +160,8 @@ internal sealed partial class BarWindow : IDisposable
         var (info, scale) = NativeWindow.Monitor(Handle);
         if (screen.Display is { } display && (info.Left != display.X || info.Top != display.Y))
         {
+            SetExplorerHold(false);
+            placement = null;
             NativeWindow.Place(Handle, display.X, display.Y, 1, 1, screen.IsFullscreen);
             (info, scale) = NativeWindow.Monitor(Handle);
         }
@@ -164,12 +171,17 @@ internal sealed partial class BarWindow : IDisposable
         int depth = visible ? (screen.Explorer ??= new(screen)).Depth(info, edge) : 0;
         // Explorer can leave a narrow activation strip visible while hidden.
         explorerRevealed = depth > MathF.Ceiling(2 * scale);
-        // Explorer owns its hover policy. Keep our hit targets in place if it
-        // retreats, but still make room if it opens farther under our stack.
+        if (!autoHide || edge != Edge.Bottom || fixedStack.Total != 0 || !explorerRevealed ||
+            screen.IsFullscreen || screen.PinnedDepth.ContainsKey(edge) || ExplorerTaskbar.IsReplaced)
+            overlap = 0;
+        else if (depth != previousTrayDepth)
+            overlap = ExplorerEdge.HideOverlap(previousTrayDepth, depth, scale);
+        previousTrayDepth = depth;
+        bool underTray = overlap > 0 && screen.Explorer is { } explorer && NativeWindow.IsTopmost(explorer.Tray);
+        if (underTray) depth -= overlap;
+        // Keep hit targets stationary as Explorer retracts below a pinned row.
         if (screen.PinnedDepth.TryGetValue(edge, out int pinned))
             depth = screen.PinnedDepth[edge] = Math.Max(depth, pinned);
-        else if (Collapsed && slideEdge == edge && (concealed == false || slidingOut))
-            depth = Math.Max(depth, placedDepth);
         placedDepth = depth;
         if (visible && fixedStack.Total > 0)
         {
@@ -180,7 +192,7 @@ internal sealed partial class BarWindow : IDisposable
                 reservation = new(side, info, () => owner.PostWindowAction(() =>
                 {
                     foreach (var window in owner.Windows)
-                        if (window.visible && window.edge == side) window.SchedulePosition();
+                        if (window.visible && window.edge == side) window.SchedulePosition(invalidate: false);
                 }));
                 screen.Reservations.Add(side, reservation);
             }
@@ -213,8 +225,25 @@ internal sealed partial class BarWindow : IDisposable
         bar = next;
         if (visible && renderer != null) UpdateSlide();
         var b = Collapsed && !slidingOut ? Engine.CreateBarChain(area, edge, 1 / scale, 0).Bounds : next.Bounds;
-        NativeWindow.Place(Handle, info.Left + (int)MathF.Round(b.X * scale), info.Top + (int)MathF.Round(b.Y * scale),
-            (int)MathF.Round(b.Width * scale), (int)MathF.Round(b.Height * scale), screen.IsFullscreen);
+        var nextPlacement = (X: info.Left + (int)MathF.Round(b.X * scale), Y: info.Top + (int)MathF.Round(b.Y * scale),
+            Width: (int)MathF.Round(b.Width * scale), Height: (int)MathF.Round(b.Height * scale), Behind: screen.IsFullscreen, UnderTray: underTray);
+        if (placement != nextPlacement)
+        {
+            NativeWindow.Place(Handle, nextPlacement.X, nextPlacement.Y, nextPlacement.Width, nextPlacement.Height, nextPlacement.Behind, underTray);
+            placement = nextPlacement;
+        }
+        UpdateExplorerHold();
+    }
+
+    private void UpdateExplorerHold() => SetExplorerHold(visible && shown && !offscreen && autoHide &&
+        edge == Edge.Bottom && explorerRevealed && !ExplorerTaskbar.IsReplaced && !screen.IsFullscreen &&
+        (tracking || keyboard));
+
+    private void SetExplorerHold(bool hold)
+    {
+        if (Handle == 0 || requestedExplorerHold == hold || AppBar.Broker == null) return;
+        requestedExplorerHold = hold;
+        ExplorerTaskbar.RequestVisibilityHold(Handle, hold);
     }
 
     // Move the entire stack inward without changing its shell reservation or counting
@@ -374,6 +403,7 @@ internal sealed partial class BarWindow : IDisposable
     {
         Verify();
         visible = shown = false;
+        SetExplorerHold(false);
         keyboard = false;
         focusedButton = null;
         automation?.Update([]);
@@ -424,10 +454,11 @@ internal sealed partial class BarWindow : IDisposable
             try
             {
                 bool motion = moving && !reposition;
+                bool layout = reposition;
                 moving = false;
                 if (reposition) RefreshAutoHide();
                 if (reposition || motion) Position(motion);
-                if (painted == null || (!Collapsed && dirty)) Present();
+                if (painted == null || (!Collapsed && (dirty || layout && painted.Bounds != bar.Bounds))) Present();
                 else if (motion && !Collapsed && painted.Bounds != bar.Bounds)
                 {
                     // Refresh screen-relative coordinates once Explorer has settled.
@@ -496,7 +527,7 @@ internal sealed partial class BarWindow : IDisposable
             }
             hits.Add((widget, item.Bounds, item.Clip));
         }
-        if (keyboard) DrawFocus();
+        if (keyboard && focusedButton != null) DrawFocus();
         renderer.Render(bar, batches);
         if (palette != null && !hits.Any(hit => hit.Widget == palette.Owner)) palette.Dispose();
         painted = bar;
@@ -504,10 +535,11 @@ internal sealed partial class BarWindow : IDisposable
         if (pointer is { } p) RoutePointer(p.X, p.Y, 0x0200);
     }
 
-    internal void SchedulePosition()
+    internal void SchedulePosition(bool invalidate = true)
     {
         reposition = true;
-        Invalidate();
+        if (invalidate) Invalidate();
+        else QueueDraw();
     }
 
     internal void ScheduleMovement()
@@ -567,21 +599,29 @@ internal sealed partial class BarWindow : IDisposable
                 return 0;
             case 0x001A: // WM_SETTINGCHANGE also affects Explorer beside a fixed bar
                 contrast = SettingsContrast.Read();
-                goto case 0x007E;
+                goto case 0x02E0;
             case 0x218 when w is 7 or 18:
-            case var created when created != 0 && created == AppBar.TaskbarCreated:
-            case 0x007E: // WM_DISPLAYCHANGE
             case 0x02E0: // WM_DPICHANGED
                 screen.Explorer?.Rediscover();
                 SchedulePosition();
                 return 0;
-            // STATIC defaults to HTTRANSPARENT, so real pointer input would pass through
-            // even though directly posted mouse messages worked in tests.
+            case var created when created != 0 && created == AppBar.TaskbarCreated:
+            case 0x007E: // WM_DISPLAYCHANGE
+                screen.Explorer?.Rediscover();
+                screen.PostWindowAction(() =>
+                {
+                    if (Handle == 0) return;
+                    SetExplorerHold(false);
+                    SchedulePosition();
+                });
+                return 0;
+            // Override STATIC's transparent hit test so the row receives pointer input.
             case 0x0084 when visible: return 1; // WM_NCHITTEST: HTCLIENT
             // Keep the palette focused until the bar finishes handling the click.
             case 0x0021 when palette != null && (l >> 16) == 0x0201: return 3; // MA_NOACTIVATE
             case 0x0200 when visible: // WM_MOUSEMOVE
-                if (!tracking) tracking = NativeWindow.TrackLeave(hwnd);
+                if (!tracking && (tracking = NativeWindow.TrackLeave(hwnd)))
+                    screen.PostWindowAction(UpdateExplorerHold);
                 if (tracking) Reveal(true);
                 QueuePointer(l, message);
                 return 0;
@@ -638,6 +678,7 @@ internal sealed partial class BarWindow : IDisposable
 
     private void PointerLeft()
     {
+        UpdateExplorerHold();
         pointer = null;
         var old = hovered;
         hovered = null;
@@ -671,6 +712,17 @@ internal sealed partial class BarWindow : IDisposable
         else if (message == 0x0201)
         {
             CancelPress();
+            // Select the row on empty space, including padding inside a widget.
+            // Buttons keep the previous app active for actions such as Toggle().
+            if (autoHide && palette == null && next?.HasButtonAt(local) != true)
+            {
+                BeginKeyboard(GetForegroundWindow());
+                if (focusedButton != null)
+                {
+                    focusedButton = null;
+                    Invalidate();
+                }
+            }
             pressed = next;
             Dispatch(next, static (w, p) => w.PointerDown(p), local);
         }
@@ -696,6 +748,7 @@ internal sealed partial class BarWindow : IDisposable
         Verify();
         var wasVisible = visible;
         visible = false;
+        SetExplorerHold(false);
         screen.MonitorRolesChanged -= Invalidate;
         foreach (var item in items) item.Widget.Invalidated -= Invalidate;
         items.Clear();

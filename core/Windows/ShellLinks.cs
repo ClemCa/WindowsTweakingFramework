@@ -50,8 +50,9 @@ public static class ShellLinks
     private static readonly string Taskbar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
     private static readonly Lock Gate = new();
-    private static Task<ShellLink[]>? export;
+    private static Task<ShellLink[]?>? export;
     private static DateTime stamp;
+    private static long lastExport;
     private static readonly Dictionary<string, (uint Count, long Time)> Session = new(StringComparer.OrdinalIgnoreCase);
     private static event Action? Launch;
 
@@ -59,8 +60,8 @@ public static class ShellLinks
     {
         lock (Gate)
         {
-            if (export is not { IsCompletedSuccessfully: true } ||
-                !export.Result.Any(p => string.Equals(p.Path, path, StringComparison.OrdinalIgnoreCase))) return;
+            if (export is not { IsCompletedSuccessfully: true } || export.Result is not { } pins ||
+                !pins.Any(p => string.Equals(p.Path, path, StringComparison.OrdinalIgnoreCase))) return;
             Session[path] = (Session.GetValueOrDefault(path).Count + 1, DateTime.UtcNow.ToFileTimeUtc());
         }
         Launch?.Invoke();
@@ -74,18 +75,23 @@ public static class ShellLinks
     public static async Task<IReadOnlyList<StartUsage>> StartUsageAsync(CancellationToken token = default)
     {
         if (!OperatingSystem.IsWindows()) return [];
-        Task<ShellLink[]> pending;
+        Task<ShellLink[]?> pending;
         var modified = File.GetLastWriteTimeUtc(Path.Combine(StartState, "start2.bin"));
         lock (Gate)
         {
-            if (export == null || stamp != modified || export.IsFaulted || export.IsCompletedSuccessfully && export.Result.Length == 0)
+            // An empty layout is valid. Retry a failed export on demand, with a
+            // cooldown so unrelated shell activity can't repeatedly spawn PowerShell.
+            if (export == null || stamp != modified || (export.IsFaulted || export.IsCompletedSuccessfully && export.Result == null) &&
+                Stopwatch.GetElapsedTime(lastExport) >= TimeSpan.FromSeconds(30))
             {
                 stamp = modified;
+                lastExport = Stopwatch.GetTimestamp();
                 export = Task.Run(ExportAsync);
             }
             pending = export;
         }
-        var pins = await pending.WaitAsync(token).ConfigureAwait(false);
+        var pins = await pending.WaitAsync(token).ConfigureAwait(false) ?? [];
+        if (pins.Length == 0) return [];
         var launches = History(pins);
         List<StartUsage> result = [];
         lock (Gate)
@@ -104,7 +110,7 @@ public static class ShellLinks
     }
 
     // Export once per Start layout, shared across screens. No user paths interpolated into script.
-    private static async Task<ShellLink[]> ExportAsync()
+    private static async Task<ShellLink[]?> ExportAsync()
     {
         var file = Path.Combine(LocalSettings.DirectoryPath, $"{Guid.NewGuid():N}.json");
         var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
@@ -135,7 +141,12 @@ public static class ShellLinks
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
             var output = process.StandardOutput.ReadToEndAsync();
             try { await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { process.Kill(); return []; }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited) process.Kill();
+                return null;
+            }
+            if (process.ExitCode != 0) return null;
             List<ShellLink> pins = [];
             foreach (string line in (await output.ConfigureAwait(false)).Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
@@ -150,8 +161,8 @@ public static class ShellLinks
             }
             return [.. pins];
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return []; }
-        finally { try { File.Delete(file); } catch (IOException) { } }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return null; }
+        finally { try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
     }
 
     public static IReadOnlyList<ShellLink> TaskbarPins()

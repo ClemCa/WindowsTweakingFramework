@@ -1,6 +1,4 @@
 using Vortice.Direct2D1;
-using Vortice.Direct3D;
-using Vortice.Direct3D11;
 using Vortice.DirectComposition;
 using Vortice.DirectWrite;
 using Vortice.DXGI;
@@ -19,6 +17,7 @@ internal sealed partial class BarRenderer : IDisposable
 {
     private readonly Thread owner = Thread.CurrentThread;
     private readonly Stack<IDisposable> resources = new();
+    private readonly Devices? devices;
     private readonly ID2D1DeviceContext context;
     private readonly ID2D1SolidColorBrush brush;
     private readonly IDWriteFactory write;
@@ -44,14 +43,9 @@ internal sealed partial class BarRenderer : IDisposable
         if (size.Width <= 0 || size.Height <= 0) throw new ArgumentOutOfRangeException(nameof(bar));
         try
         {
-            const DeviceCreationFlags flags = DeviceCreationFlags.BgraSupport;
-            if (software || D3D11.D3D11CreateDevice(null, DriverType.Hardware, flags, null, out var device).Failure || device == null)
-                device = D3D11.D3D11CreateDevice(DriverType.Warp, flags);
-            Own(device);
-            using var dxgi = device.QueryInterface<IDXGIDevice>();
-            using var d2d = D2D1.D2D1CreateDevice(dxgi, null);
-            context = Own(d2d.CreateDeviceContext());
-            write = Own(DWrite.DWriteCreateFactory<IDWriteFactory>());
+            devices = Devices.Acquire(software);
+            context = Own(devices.Drawing.CreateDeviceContext());
+            write = devices.Write;
             brush = Own(context.CreateSolidColorBrush(new Color4(1, 1, 1, 1)));
             float dpi = 96 * scale;
             var properties = new BitmapProperties1(new PixelFormat(Format.B8G8R8A8_UNorm,
@@ -60,15 +54,17 @@ internal sealed partial class BarRenderer : IDisposable
                 target = Own(context.CreateBitmap(size, properties));
             else
             {
-                using var adapter = dxgi.GetAdapter();
+                using var adapter = devices.Dxgi.GetAdapter();
                 using var factory = adapter.GetParent<IDXGIFactory2>();
                 var description = new SwapChainDescription1((uint)size.Width, (uint)size.Height,
                     Format.B8G8R8A8_UNorm, false, Usage.RenderTargetOutput, 2, Scaling.Stretch,
                     SwapEffect.FlipSequential, Vortice.DXGI.AlphaMode.Premultiplied, SwapChainFlags.None);
-                swapChain = Own(factory.CreateSwapChainForComposition(device, description, null));
+                devices.Multithread.Enter();
+                try { swapChain = Own(factory.CreateSwapChainForComposition(devices.Graphics, description, null)); }
+                finally { devices.Multithread.Leave(); }
                 using var buffer = swapChain.GetBuffer<IDXGISurface>(0);
                 target = Own(context.CreateBitmapFromDxgiSurface(buffer, properties));
-                composition = Own(DComp.DCompositionCreateDevice<IDCompositionDevice>(dxgi));
+                composition = Own(DComp.DCompositionCreateDevice<IDCompositionDevice>(devices.Dxgi));
                 composition.CreateTargetForHwnd(window, aboveChildren, out var root).CheckError();
                 Own(root);
                 visual = Own(composition.CreateVisual());
@@ -154,7 +150,12 @@ internal sealed partial class BarRenderer : IDisposable
             result.CheckError();
         }
         // Flip sequential: allow DWM to take the newest update on the next refresh.
-        swapChain?.Present(0, PresentFlags.None).CheckError();
+        if (swapChain != null)
+        {
+            devices!.Multithread.Enter();
+            try { swapChain.Present(0, PresentFlags.None).CheckError(); }
+            finally { devices.Multithread.Leave(); }
+        }
     }
 
     public void Dispose()
@@ -166,5 +167,6 @@ internal sealed partial class BarRenderer : IDisposable
         gradients.Dispose();
         layouts.Dispose();
         while (resources.TryPop(out var resource)) resource.Dispose();
+        devices?.Release();
     }
 }

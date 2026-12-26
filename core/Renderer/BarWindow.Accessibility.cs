@@ -34,12 +34,14 @@ internal sealed partial class BarWindow
         SetForegroundWindow(Handle);
         SetFocus(Handle);
         if (GetFocus() != Handle) EndKeyboard(false);
+        else UpdateExplorerHold();
     }
 
     private void EndKeyboard(bool restore)
     {
         keyboard = false;
         focusedButton = null;
+        UpdateExplorerHold();
         if (!visible) return;
         Invalidate();
         Leave();

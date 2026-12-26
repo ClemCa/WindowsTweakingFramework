@@ -61,7 +61,8 @@ For the other checks, replace `--check-ui` with one of these flags:
 
 | Flag | What to expect |
 | --- | --- |
-| `--check-focus` | The test focuses a taskbar through UI Automation, selects a menu command, checks that Esc restores focus and opens a command palette. It simulates mouse input without moving the pointer so Windows will allow foreground activation. |
+| `--check-captions` | Opens a separate test window, verifies 100 title changes, then clears and restores its title and closes it. Expect zero full scans during the 100 updates on a quiet desktop. Other windows can cause extra scans. |
+| `--check-focus` | Checks selection by clicking empty space on a bar, keyboard focus through UI Automation, menu commands, focus restoration with Esc and the command palette. It simulates mouse input without moving the pointer so Windows will allow foreground activation. |
 | `--check-narrator` | Start Narrator first. Listen for “First” and “Second” during the pauses in the focus check. |
 | `--verify-live` | The test temporarily hides Explorer’s taskbars and checks that their visibility and appbar state recover after both a normal exit and an abrupt exit. |
 | `--watch-shell` | Open Task Manager first. When the test prints `Guard ready; Explorer hidden.`, restart **Windows Explorer** within 35 seconds. This can close folder windows. The test checks that the replacement stays active. |

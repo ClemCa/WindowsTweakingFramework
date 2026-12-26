@@ -20,6 +20,11 @@ internal sealed class ExplorerEdge : IDisposable
     }
 
     internal void Rediscover() => discover = true;
+    internal nint Tray => tray;
+
+    // Cover one animation step without crossing Explorer's activation strip.
+    internal static int HideOverlap(int previous, int current, float scale) =>
+        current < previous ? Math.Clamp(current - (int)MathF.Ceiling(2 * scale), 0, (int)MathF.Ceiling(4 * scale)) : 0;
 
     private void Observe(nint source, uint type, nint hwnd, int obj, int child, uint thread, uint time)
     {
@@ -54,22 +59,28 @@ internal sealed class ExplorerEdge : IDisposable
             process = pid;
             if (pid != 0) hook = DesktopNative.SetWinEventHook(0x8000, 0x800B, 0, observer, pid, 0, 0);
         }
-        if (pid == 0 || !AppBar.ReadAutoHide()) return;
-        if ((monitor.Flags & 1) != 0) tray = primary;
-        else
+        if (pid != 0 && AppBar.ReadAutoHide()) tray = FindTray(monitor, primary, pid);
+    }
+
+    internal static nint FindTray(NativeWindow.MonitorInfo monitor, nint primary, uint pid)
+    {
+        if ((monitor.Flags & 1) != 0) return primary;
+        for (nint h = 0; (h = FindWindowExW(0, h, "Shell_SecondaryTrayWnd", null)) != 0;)
         {
-            for (nint h = 0; (h = FindWindowExW(0, h, "Shell_SecondaryTrayWnd", null)) != 0;)
-            {
-                if (!GetWindowRect(h, out var r) || !Measure(monitor, r).HasValue) continue;
-                tray = h;
-                break;
-            }
+            if (GetWindowThreadProcessId(h, out uint owner) != 0 && owner == pid &&
+                GetWindowRect(h, out var r) && Measure(monitor, r).HasValue) return h;
         }
+        return 0;
     }
 
     internal int Depth(NativeWindow.MonitorInfo monitor, Edge edge)
     {
         if (discover || display != (monitor.Left, monitor.Top, monitor.Right, monitor.Bottom)) Bind(monitor);
+        return Depth(tray, monitor, edge);
+    }
+
+    internal static int Depth(nint tray, NativeWindow.MonitorInfo monitor, Edge edge)
+    {
         if (tray == 0 || !IsWindowVisible(tray) || !GetWindowRect(tray, out var r)) return 0;
         return Measure(monitor, r) is { } position && position.Side == edge ? position.Pixels : 0;
     }

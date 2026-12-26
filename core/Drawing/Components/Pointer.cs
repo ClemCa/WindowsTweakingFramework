@@ -69,6 +69,8 @@ internal sealed partial class Widget
         return true;
     }
 
+    internal bool HasButtonAt(Point point) => ButtonAt(Hit(point)) != null;
+
     internal void OpenContextMenu(Point point) => ButtonAt(Hit(point))?.Node.Context?.Invoke();
 
     public void PointerMove(Point point)
