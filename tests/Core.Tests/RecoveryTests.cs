@@ -33,21 +33,31 @@ public class RecoveryTests
         Assert.True((await management.ListAsync()).Single(p => p.Id == "sample").Enabled);
     }
 
-    [Theory]
-    [InlineData("desktop", "../app.exe", "search")]
-    [InlineData("admin", "app.exe", "search")]
-    [InlineData("desktop", "app.exe", "unknown")]
-    public void DesktopManifestRejectsInvalidRequests(string permission, string entry, string click)
+    [Plugin("test.desktop", Name = "Example", Version = "1.0", Permissions = PluginPermissions.Desktop)]
+    private sealed class DesktopExample : DesktopPlugin
     {
-        using var temp = new TemporaryDirectory();
-        var path = Path.Combine(temp.Path, "app.taskbar.json");
-        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
-        {
-            id = "app", name = "App", version = "1.0", apiVersion = 1, entry,
-            permissions = new[] { permission },
-            trayIcon = new { tooltip = "App", click, menu = new { search = "Search" } }
-        }));
-        Assert.Throws<InvalidDataException>(() => DesktopPlugin.Read(path));
+        public override void Initialize() => throw new InvalidOperationException();
+    }
+
+    [Fact]
+    public void DesktopDiscoveryReadsDeclarationsWithoutInitializingThePlugin()
+    {
+        var plugin = PluginDeclaration.Read(typeof(DesktopExample).Assembly.Location);
+        Assert.NotNull(plugin);
+        Assert.Equal("test.desktop", plugin.Id);
+        Assert.Equal("Example", plugin.Name);
+        Assert.Equal("1.0", plugin.Version);
+        DesktopBuild.Validate(plugin);
+        Assert.Null(PluginDeclaration.Read(typeof(Plugin).Assembly.Location));
+    }
+
+    [Theory]
+    [InlineData("core.app", PluginPermissions.Desktop)]
+    [InlineData("app", (PluginPermissions)2)]
+    [InlineData("app\nspoof", PluginPermissions.Desktop)]
+    public void DesktopRegistrationRejectsInvalidRequests(string id, PluginPermissions permissions)
+    {
+        Assert.Throws<InvalidDataException>(() => DesktopBuild.Validate(new(id) { Permissions = permissions }));
     }
 
     [Plugin("recovery.observer")]

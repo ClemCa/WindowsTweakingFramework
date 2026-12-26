@@ -34,6 +34,7 @@ internal sealed class TaskbarPlugin : Plugin
         var replacement = Signal(TaskbarReplaced);
         var compact = Signal(false);
         var pins = Signal<IReadOnlyList<ShellLink>>([]);
+        HashSet<string> hidden = new(StringComparer.OrdinalIgnoreCase);
         TaskbarShellState.Snapshot? shell = null;
         var windows = Signal<IReadOnlyList<ApplicationWindow>>([]);
         var focused = Signal(ForegroundWindow);
@@ -135,12 +136,12 @@ internal sealed class TaskbarPlugin : Plugin
         void RegisterActions()
         {
             var processors = Queries(Taskbar.Queries);
-            StandaloneMenu("actions", host =>
-            {
-                var input = replacement.Value ? new Color(40, 42, 48) : new Color(24, 34, 51);
-                var theme = new PaletteTheme(bar.Background with { A = 255 }, input, Accent, Muted, Highlight(1));
-                QuickActions.Open(host, Applications, pins.Value, shell?.Recent ?? [], theme, processors);
-            }, int.MaxValue);
+            StandaloneMenu("actions", host => QuickActions.Open(host, Applications, pins.Value,
+                shell?.Recent ?? [], ShellLinks.Programs(), MenuTheme(), processors), int.MaxValue);
+            StandaloneMenu(AllApps.MenuId, host => AllApps.Open(host, ShellLinks.Programs(), MenuTheme()), int.MaxValue);
+
+            PaletteTheme MenuTheme() => new(bar.Background with { A = 255 },
+                replacement.Value ? new(40, 42, 48) : new(24, 34, 51), Accent, Muted, Highlight(1));
         }
         void CreateLauncher() => start.Widget("launcher", widget =>
         {
@@ -158,8 +159,12 @@ internal sealed class TaskbarPlugin : Plugin
                 : actions.Align(Alignment.Center)).Size(Fill);
         }).VisibleWhen = monitor => monitor.IsPerceived;
         void CreateApplications() => apps.Widget("windows", widget => Component(layout => replacement.Value
-            ? Tasks(layout.Width, pins.Value, windows.Value, focused, status, widget)
-            : Frequent(layout.Width, pins.Value, status)).Size(Fill));
+            ? Tasks(layout.Width, pins.Value, windows.Value, focused, status, widget, pin => Context(widget, pin))
+            : Frequent(layout.Width, pins.Value, status, () => widget.ShowMenu(AllApps.MenuId),
+                pin => Context(widget, pin))).Size(Fill));
+
+        void Context(IItem widget, ShellLink pin) => widget.ShowMenu(Menu(pin, shell?.Usage ?? [],
+            () => { hidden.Add(pin.Path); ApplyPins(); }));
         void CreateTray()
         {
             var trayControls = tray.Widget("clock", widget =>
@@ -175,8 +180,9 @@ internal sealed class TaskbarPlugin : Plugin
 
         void ApplyPins()
         {
-            var next = replacement.Value ? shell?.Pinned : shell?.Frequent;
-            if (next != null && !pins.Value.SequenceEqual(next)) pins.Value = next;
+            if (shell == null) return;
+            var next = VisiblePins(replacement.Value ? shell.Pinned : shell.Frequent, hidden, replacement.Value);
+            if (!pins.Value.SequenceEqual(next)) pins.Value = next;
         }
 
         async Task WatchPins()
@@ -216,26 +222,63 @@ internal sealed class TaskbarPlugin : Plugin
         }
     }
 
-    private static UiNode Frequent(float width, IReadOnlyList<ShellLink> pins, Signal<string> status)
+    internal static AppMenu Menu(ShellLink pin, IReadOnlyList<StartUsage> history, Action hide)
+    {
+        var usage = history.FirstOrDefault(u => u.Link.Path.Equals(pin.Path, StringComparison.OrdinalIgnoreCase));
+        string last = "Unknown";
+        if (usage.LastLaunchFileTime is > 0 and <= 2650467743999999999)
+            last = DateTime.FromFileTime(usage.LastLaunchFileTime).ToString("g");
+        string? description = string.Equals(pin.Description, pin.Name, StringComparison.CurrentCultureIgnoreCase)
+            ? null : pin.Description;
+        return new(pin.Name, pin.Icon, description, last, usage.Launches == 0 ? "Unknown" : usage.Launches.ToString("N0"),
+            pin.Installed?.ToString("d"), [
+                new("Open file location", "", () => pin.OpenFileLocation(), "\uE838"),
+                new("Properties", "", () => pin.ShowProperties(), "\uE946"),
+                new("Hide for now", "", hide, "\uED1A")
+            ]);
+    }
+
+    internal static ShellLink[] VisiblePins(IEnumerable<ShellLink> pins, HashSet<string> hidden, bool replacement) =>
+        pins.Where(pin => !hidden.Contains(pin.Path)).Take(replacement ? int.MaxValue : 5).ToArray();
+
+    private static UiNode Frequent(float width, IReadOnlyList<ShellLink> pins, Signal<string> status, Action showAllApps,
+        Action<ShellLink> context)
     {
         if (pins.Count == 0)
-            return Tile(Row(Glyph("\uE71D"), Text("All apps")).Gap(8).ContentAlign(Alignment.Center),
-                () => new ShellLink("All apps", "shell:AppsFolder").Launch(), label: "All apps").Width(112).Align(Alignment.Center);
-        bool compact = width < 680;
-        var links = pins.Select(pin =>
+            return Tile(Row(Glyph(AllApps.Glyph), Text(AllApps.Label)).Gap(8).ContentAlign(Alignment.Center),
+                showAllApps, label: AllApps.Label).Width(112).Align(Alignment.Center);
+        bool compact = width < 870;
+        int capacity = Math.Max(0, (int)((width - 228) / 54));
+        if (capacity == 0)
+            return Tile(Glyph(AllApps.Glyph), showAllApps, label: AllApps.Label).Width(44).Align(Alignment.Center);
+        var links = pins.Take(capacity).Select(pin =>
         {
             var icon = Icon(pin.Icon).Size(21);
             var content = compact ? icon : Row(icon, Text(pin.Name).FontSize(13).Font(Semibold))
                 .Gap(9).ContentAlign(Alignment.Center);
             return Tile(content, () => pin.Launch(), label: pin.Name, status: status)
+                .ContextMenu(() => context(pin))
                 .Padding(compact ? 4 : 6).Width(compact ? 46 : Auto);
         }).ToArray();
-        var strip = Row(links).Height(Fill).Gap(8).ContentAlign(Alignment.Center);
-        return Row(strip).Size(Fill).ContentAlign(Alignment.Center);
+        var reveal = new Motion(whileHover: 1, durationMs: 200);
+        var hover = new Motion(whileHover: 1, whilePressed: .4f, durationMs: 95);
+        const float space = 106;
+        var more = Button(Row(Glyph(AllApps.Glyph, 16).Color(Accent),
+                Text(AllApps.Label).Font(Semibold).FontSize(13)).Gap(8).ContentAlign(Alignment.Center),
+                showAllApps, animation: hover)
+            .Label(AllApps.Label).Width(() => space * reveal.Value).Height(Percent(84))
+            .ContentAlign(Alignment.Center).Gradient(() => Highlight((.38f + .62f * hover.Value) * reveal.Value));
+        // Keep the entire button slot hoverable even when the button is collapsed.
+        var slot = Row(more).Width(space).Height(Fill).ContentAlign(Alignment.Right);
+        var strip = Row([slot, Row(links).Gap(8).Height(Fill).ContentAlign(Alignment.Center)], animation: reveal)
+            .Gap(8).Height(Fill).ContentAlign(Alignment.Center);
+        // Reserve equal space on both sides so revealing the button never moves a pin under the pointer.
+        return Row(strip, Row().Width(space + 8))
+            .Size(Fill).ContentAlign(Alignment.Center);
     }
 
     private static UiNode Tasks(float width, IReadOnlyList<ShellLink> pins, IReadOnlyList<ApplicationWindow> windows,
-        Signal<nint> focused, Signal<string> status, IItem item)
+        Signal<nint> focused, Signal<string> status, IItem item, Action<ShellLink> context)
     {
         List<UiNode> buttons =
         [
@@ -248,14 +291,15 @@ internal sealed class TaskbarPlugin : Plugin
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
         foreach (var pin in pins)
         {
-            if (pin.Target != null && groups.Remove(pin.Target, out var group)) AddGroup(group, pin.Icon);
-            else buttons.Add(Tile(Icon(pin.Icon).Size(24), () => pin.Launch(), label: pin.Name, status: status));
+            if (pin.Target != null && groups.Remove(pin.Target, out var group)) AddGroup(group, pin.Icon, pin);
+            else buttons.Add(Tile(Icon(pin.Icon).Size(24), () => pin.Launch(), label: pin.Name, status: status)
+                .ContextMenu(() => context(pin)));
         }
         foreach (var (file, group) in groups) AddGroup(group, file.StartsWith("pid:", StringComparison.Ordinal) ? null : ShellLinks.Icon(file));
         foreach (var button in buttons) button.Width(Math.Min(44, Math.Max(0, width / buttons.Count - 3)));
         return Row(buttons.ToArray()).Gap(3).Size(Fill).ContentAlign(Alignment.Center);
 
-        void AddGroup(ApplicationWindow[] group, string? source)
+        void AddGroup(ApplicationWindow[] group, string? source, ShellLink? pin = null)
         {
             bool Active() => Array.Exists(group, w => focused.Value == w.Handle);
             void Select()
@@ -266,8 +310,9 @@ internal sealed class TaskbarPlugin : Plugin
             string label = group.Length == 1 ? group[0].Title : $"{group.Length} windows · {group[0].Title}";
             var indicator = Canvas(c => c.Rectangle(c.Bounds, Active() ? Accent : Muted, cornerRadius: 2))
                 .Height(3).Width(() => Active() ? 16 : group.Length > 1 ? 11 : 6);
-            buttons.Add(Tile(Column(source == null ? Glyph("\uE737") : Icon(source).Size(24), indicator)
-                .Gap(4).ContentAlign(Alignment.Center), Select, Active, label, status));
+            var button = Tile(Column(source == null ? Glyph("\uE737") : Icon(source).Size(24), indicator)
+                .Gap(4).ContentAlign(Alignment.Center), Select, Active, label, status);
+            buttons.Add(pin == null ? button : button.ContextMenu(() => context(pin)));
         }
     }
 

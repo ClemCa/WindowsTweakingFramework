@@ -23,6 +23,8 @@ internal sealed class PluginRegistration
         var attribute = type.GetCustomAttribute<PluginAttribute>()
             ?? throw new InvalidOperationException($"{type.Name} needs a [Plugin] attribute.");
         ArgumentException.ThrowIfNullOrWhiteSpace(attribute.Id);
+        if (attribute.Permissions != PluginPermissions.None)
+            throw new InvalidOperationException("Use DesktopPlugin and register the DLL with TaskbarHost.");
         Framework.Require(attribute.Id, attribute.ApiVersion);
         Metadata = new(attribute.Id, attribute.Name ?? attribute.Id, attribute.Author,
             attribute.Description, attribute.Version, attribute.Website) { ApiVersion = attribute.ApiVersion };

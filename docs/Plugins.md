@@ -21,6 +21,31 @@ core assembly and resolves other dependencies in the module's load context.
 `PluginDirectory` identifies the module directory (or the application base
 directory when none is recorded).
 
+## Start apps
+
+```csharp
+var apps = await ShellLinks.StartAsync(Stopping);
+var pins = apps.Pinned;                  // Start layout order
+var recent = apps.Recent.Take(3);        // newest first
+var popular = apps.Popular.Take(5);      // most launches first
+```
+
+`ShellLinks` lives in `WindowsTaskbarFramework.Windows`. Recent and popular rank
+Start pins with known activity. Call `link.Launch()` to open one. Windows
+UserAssist data is optional and incomplete. The framework remembers successful
+launches of known pins locally in `settings-start-history.json`, keeping a count
+and last launch time per path. It takes the higher count when Windows reports
+the same launch. `ShellLinks.Programs()` lists Start shortcuts plus packaged apps
+discovered during the Start refresh. `ShellLinks.TaskbarPins()` reads Explorer’s
+separate taskbar shortcuts.
+
+`apps.Usage` pairs each link with its launch count and last launch time (Windows
+file time). Zero means unknown. A link can have a `Description` and `Installed`
+date; packaged apps report the installation date of the current package.
+`link.OpenFileLocation()` and `link.ShowProperties()` ask TaskbarHost to inspect
+a known app. If a shortcut has no accessible executable, Windows shows the
+shortcut itself.
+
 ## Registration and screen state
 
 `Plugins.Registered` lists the plugins available on this display.
@@ -50,6 +75,18 @@ IDs must be unique within a parent. If the target is missing, `Get…` throws
 `Widget(id, initialize)` calls the initializer once. Use `Component(...)`
 inside the widget to rebuild part of the [layout](Drawing.md) when its
 dependencies change.
+
+Use `OnDemand` for a visual that takes time to load:
+
+```csharp
+return OnDemand(async token => Text(await ReadStatusAsync(token)), Text("Loading…"));
+```
+
+The callback runs once when the node enters layout. The placeholder stays
+visible until the callback returns a `UiNode`. Removing the node cancels the
+token and discards late results. The callback starts on the screen thread;
+use asynchronous I/O or `Task.Run` for expensive work. Keep the node instance
+to reuse its result across renders. A callback without a token also works.
 
 ## Attaching to another plugin’s bar
 

@@ -73,3 +73,12 @@ On a taskbar or Settings button with a context menu, press **Shift+F10** or the 
 - **A plugin fails to load:** Check the path, dependencies and [API version](Compatibility.md). Look for the plugin ID in the runtime log.
 - **No error in the terminal:** The launcher and supervisor log to `%LOCALAPPDATA%\WindowsTaskbarFramework\host.log`. The runtime log is typically `%USERPROFILE%\AppData\LocalLow\WindowsTaskbarFramework\host.log`. See [Privilege separation](PrivilegeSeparation.md) for storage details.
 - **Windows taskbars are hidden during replacement:** Press **Ctrl+Alt+Shift+F10** while the guard is active to request restoration across all displays. See [Windows host](WindowsHost.md) for how recovery works.
+
+## Apps on the secondary taskbar
+
+Hover over the app strip or the empty space immediately to its left to reveal **All apps**, then click it to search the
+installed apps. When there are no visible pins, **All apps** stays visible.
+
+Right-click a pin for app details, **Open file location**, **Properties**, or
+**Hide for now**. Hiding a pin makes room for the next app on this display
+until the taskbar reloads. Windows pins and running windows are unchanged.

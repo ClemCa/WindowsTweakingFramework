@@ -25,6 +25,11 @@ internal static class Program
                         WindowsTaskbarFramework.Rendering.TrayMenu.Broker = shell.Tray;
                         WindowsTaskbarFramework.Rendering.ExplorerTaskbar.StartGuard = broker.StartAsync;
                         using var startup = await GuardChannel.AcceptAsync("startup." + channel);
+                        using var startUsage = await GuardChannel.AcceptAsync(StartAppBroker.UsageChannel(channel));
+                        using var startLaunch = await GuardChannel.AcceptAsync(StartAppBroker.LaunchChannel(channel));
+                        var startApps = new StartAppBroker(startUsage, startLaunch);
+                        ShellLinks.UsageBroker = startApps.ReadUsageAsync;
+                        ShellLinks.AppAction = startApps.Invoke;
                         await ServeAsync(startup.RequestAsync);
                     }
                     break;
@@ -33,7 +38,7 @@ internal static class Program
                 case ["startup", "off"]: WindowsStartup.Set(false, confirm: false); break;
                 case []: await PluginLauncher.StartAsync(); break;
                 case ["register", var path]:
-                    await PluginLauncher.RegisterAsync(DesktopPlugin.Matches(path) ? DesktopPlugin.Install(path) : path);
+                    await PluginLauncher.RegisterAsync(await DesktopBuild.PrepareAsync(path));
                     break;
                 case ["debug", var path]: await PluginLauncher.DebugAsync(path); break;
                 case ["disable", var id]: await PluginLauncher.DisableAsync(id); break;

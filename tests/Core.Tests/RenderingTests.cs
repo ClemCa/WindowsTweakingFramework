@@ -8,6 +8,62 @@ namespace WindowsTaskbarFramework.Tests;
 
 public class RenderingTests(ITestOutputHelper output)
 {
+    [Fact]
+    public async Task OnDemandLoadsOnceAndReplacesThePlaceholder()
+    {
+        await using var host = new ScreenFixture();
+        var ready = new TaskCompletionSource<UiNode>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var visual = UI.OnDemand(() => { calls++; return ready.Task; }, UI.Text("Loading"));
+        Assert.Equal(0, calls);
+        Widget widget = null!;
+        string Render() => widget.Render(Engine.Instance.GetScreen(host.Screen.Monitor.Id))
+            .SelectMany(b => b.Commands).OfType<DrawText>().Single().Text;
+        await host.Screen.InvokeAsync(() =>
+        {
+            widget = new Widget(_ => visual, (_, _) => new Size(60, 20));
+            widget.Invalidated += () => changed.TrySetResult();
+            Assert.Equal("Loading", Render());
+            Assert.Equal("Loading", Render());
+        });
+        ready.SetResult(UI.Text("Ready"));
+        await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await host.Screen.InvokeAsync(() =>
+        {
+            Assert.Equal("Ready", Render());
+            Assert.Equal(1, calls);
+            widget.Dispose();
+        });
+    }
+
+    [Fact]
+    public async Task OnDemandCancelsWhenItsBranchIsRemoved()
+    {
+        await using var host = new ScreenFixture();
+        await host.Screen.InvokeAsync(() =>
+        {
+            var visible = new Signal<bool>(false);
+            CancellationToken pending = default;
+            var visual = UI.OnDemand(async token =>
+            {
+                pending = token;
+                await Task.Delay(Timeout.Infinite, token);
+                return UI.Text("Unused");
+            });
+            using var widget = new Widget(_ => UI.Show(() => visible.Value, () => visual), (_, _) => new Size(60, 20));
+            var root = Engine.Instance.GetScreen(host.Screen.Monitor.Id);
+            widget.Render(root);
+            Assert.False(pending.CanBeCanceled);
+            visible.Value = true;
+            widget.Render(root);
+            Assert.True(pending.CanBeCanceled);
+            visible.Value = false;
+            widget.Render(root);
+            Assert.True(pending.IsCancellationRequested);
+        });
+    }
+
     [Theory]
     [InlineData(60, 55, 1.25f, 5)]
     [InlineData(55, 60, 1.25f, 0)]

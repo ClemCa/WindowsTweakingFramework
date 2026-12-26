@@ -8,6 +8,7 @@ internal static class BindingApi
 {
     internal static readonly Type[] Types = [.. typeof(Plugin).Assembly.GetExportedTypes()
         .Where(t => !t.IsGenericType && !t.IsByRefLike && t != typeof(PluginAttribute) && t != typeof(WindowsTaskbarFramework.Hosting.PluginLauncher)
+            && t != typeof(PluginExecutable) && t != typeof(DesktopPlugin) && t != typeof(PluginPermissions)
             && !t.IsAssignableTo(typeof(Delegate))),
         typeof(PixelCanvas), typeof(IDisposable), typeof(Signal<JsonElement>), typeof(Contributions<Func<JsonElement, JsonElement>>),
         typeof(Contribution<Func<JsonElement, JsonElement>>)];

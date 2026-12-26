@@ -17,6 +17,8 @@ public static class Framework
     }
 }
 
+public enum PluginPermissions { None, Desktop }
+
 [AttributeUsage(AttributeTargets.Class, Inherited = false)]
 public sealed class PluginAttribute(string id) : Attribute
 {
@@ -26,6 +28,7 @@ public sealed class PluginAttribute(string id) : Attribute
     public string? Description { get; init; }
     public string? Website { get; init; }
     public string? Version { get; init; }
+    public PluginPermissions Permissions { get; init; }
     // Keep this default for binaries compiled without an explicit API level.
     public int ApiVersion { get; init; } = 1;
 }

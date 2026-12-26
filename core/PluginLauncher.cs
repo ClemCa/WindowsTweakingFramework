@@ -4,7 +4,7 @@ using System.Text;
 
 namespace WindowsTaskbarFramework.Hosting;
 
-/// <summary>Short-lived launcher. Only the lower-integrity runtime loads plugin code.</summary>
+/// <summary>Short-lived launcher for the restricted runtime. Use TaskbarHost register for desktop consent.</summary>
 public static class PluginLauncher
 {
     public static Task RegisterAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default) =>

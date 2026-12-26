@@ -81,7 +81,10 @@ public sealed record DrawText(string Text, PixelRect Rect, float FontSize, Paint
     Typeface? Typeface = null, Alignment Alignment = default) : DrawCommand;
 public sealed record DrawIcon(string Source, PixelRect Rect, Color Tint) : DrawCommand;
 /// <summary>Composite row-major RGBA pixels over Rect, which is in logical units.</summary>
-public sealed record DrawPixels(PixelRect Rect, int Width, int Height, ReadOnlyMemory<Color> Pixels) : DrawCommand;
+public sealed record DrawPixels(PixelRect Rect, int Width, int Height, ReadOnlyMemory<Color> Pixels) : DrawCommand
+{
+    internal bool Smooth { get; init; }
+}
 
 public sealed class DrawContext
 {
@@ -166,6 +169,8 @@ public sealed class DrawContext
 
     public void Icon(string source, Rect rect, Color tint) =>
         commands.Add(new DrawIcon(source, Chain.Resolve(rect), tint));
+
+    internal void Icon(DrawPixels image, Rect rect) => commands.Add(image with { Rect = Chain.Resolve(rect) });
 
     public void Custom(Action<DrawContext> paint) => paint(this);
 

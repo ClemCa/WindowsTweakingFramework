@@ -40,13 +40,17 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
     }
 
     private readonly SemaphoreSlim requests = new(1, 1);
-    internal async Task<string> RequestAsync(string request)
+    internal Task<string> RequestAsync(string request) => RequestAsync(request, default);
+
+    internal async Task<string> RequestAsync(string request, CancellationToken token)
     {
-        await requests.WaitAsync();
+        await requests.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            await LaunchPipe.WriteAsync(pipe, request, default);
-            string response = await LaunchPipe.ReadAsync(pipe, default);
+            token.ThrowIfCancellationRequested();
+            // Once a frame starts, finish reading its reply even if the caller stops waiting.
+            await LaunchPipe.WriteAsync(pipe, request, default).ConfigureAwait(false);
+            string response = await LaunchPipe.ReadAsync(pipe, default).ConfigureAwait(false);
             if (response.StartsWith('!')) throw new IOException(response[1..]);
             return response;
         }
@@ -67,7 +71,9 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         var guard = ServeAsync(channel, runtime.Id, stop.Token);
         var shell = ShellChannel.ServeAsync(channel, runtime.Id, stop.Token);
         var startup = ServeAsync("startup." + channel, runtime.Id, stop.Token, startup: true);
-        var first = await Task.WhenAny(exit, guard, shell, startup);
+        var startUsage = ServeStartAppsAsync(StartAppBroker.UsageChannel(channel), runtime.Id, stop.Token, launch: false);
+        var startLaunch = ServeStartAppsAsync(StartAppBroker.LaunchChannel(channel), runtime.Id, stop.Token, launch: true);
+        var first = await Task.WhenAny(exit, guard, shell, startup, startUsage, startLaunch);
         if (first != exit && first.IsFaulted)
         {
             // A runtime exit can close its pipe just before its process handle is signaled.
@@ -75,22 +81,54 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         }
         int code = await exit;
         stop.Cancel();
-        try { await Task.WhenAll(guard, shell, startup); }
+        try { await Task.WhenAll(guard, shell, startup, startUsage, startLaunch); }
         catch (Exception e) when (e is IOException or OperationCanceledException or TimeoutException) { }
         return code;
     }
 
+    private static async Task<NamedPipeClientStream> ConnectAsync(string channel, int pid, CancellationToken token)
+    {
+        var client = new NamedPipeClientStream(".", Name(channel), PipeDirection.InOut,
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Anonymous);
+        try
+        {
+            await client.ConnectAsync(10000, token);
+            if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out uint owner) || owner != pid)
+                throw new UnauthorizedAccessException("Unexpected guard channel owner.");
+            await client.WriteAsync(new byte[] { 1 }, token);
+            return client;
+        }
+        catch { client.Dispose(); throw; }
+    }
+
+    private static async Task ServeStartAppsAsync(string channel, int pid, CancellationToken token, bool launch)
+    {
+        using var client = await ConnectAsync(channel, pid, token);
+        while (true)
+        {
+            string request = await LaunchPipe.ReadAsync(client, token);
+            string result;
+            try { result = await StartAppBroker.HandleAsync(request, token, launch); }
+            catch (Exception e) when (!token.IsCancellationRequested)
+            {
+                Program.Log("start-apps", e.Message);
+                result = "!Start app request failed.";
+            }
+            try { await LaunchPipe.WriteAsync(client, result, token); }
+            catch (InvalidDataException)
+            {
+                // LaunchPipe rejects an oversized reply before writing any bytes.
+                await LaunchPipe.WriteAsync(client, "!Start app response exceeds the channel limit.", token);
+            }
+        }
+    }
+
     private static async Task ServeAsync(string channel, int pid, CancellationToken token, bool startup = false)
     {
-        using var client = new NamedPipeClientStream(".", Name(channel), PipeDirection.InOut,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Anonymous);
-        await client.ConnectAsync(10000, token);
-        if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out uint owner) || owner != pid)
-            throw new UnauthorizedAccessException("Unexpected guard channel owner.");
-        await client.WriteAsync(new byte[] { 1 }, token);
+        using var client = await ConnectAsync(channel, pid, token);
         if (startup)
         {
-            Dictionary<Guid, DesktopPlugin.Session> running = [];
+            Dictionary<Guid, DesktopBuild.Session> running = [];
             try
             {
                 while (true)
@@ -112,13 +150,8 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
                             }
                             if (action == "start" && !running.ContainsKey(build))
                             {
-                                var process = running[build] = DesktopPlugin.Start(build);
-                                var exit = process.WaitForExitAsync();
-                                if (await Task.WhenAny(exit, Task.Delay(500, token)) == exit)
-                                    throw new IOException($"Desktop plugin exited during startup (code {await exit}).");
+                                running[build] = await DesktopBuild.StartAsync(build, token);
                             }
-                            if (action.StartsWith("menu/", StringComparison.Ordinal))
-                                await running[build].InvokeAsync(action[5..]);
                             result = running.ContainsKey(build) ? "running" : "stopped";
                         }
                         else throw new InvalidDataException();

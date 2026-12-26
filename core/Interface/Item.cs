@@ -3,7 +3,11 @@ namespace WindowsTaskbarFramework;
 public sealed record PaletteEntry(string Label, string Category, Action Run, string Glyph = "\uE756")
 {
     public double Confidence { get; init; }
+    public string? Icon { get; init; }
 }
+
+public sealed record AppMenu(string Name, string Icon, string? Description, string LastLaunch,
+    string Launches, string? Installed, IReadOnlyList<PaletteEntry> Actions);
 
 /// <summary>Return null to show normal search results.</summary>
 public delegate PaletteResult? PalettePreview(string query, DrawContext area);
@@ -28,6 +32,8 @@ public interface IPaletteAction
 
 public sealed record PaletteTheme(Color Background, Color Input, Color Accent, Color Muted, Paint Selection)
 {
+    public string? Title { get; init; }
+    public string? SearchHint { get; init; }
     public static PaletteTheme Default { get; } = new(new(24, 27, 28), new(32, 35, 38),
         new(125, 186, 218), new(173, 184, 195), new Color(41, 52, 59));
 }
@@ -39,6 +45,7 @@ public interface IItem : IRegistration
     void ShowStartMenu(string id = IStartMenu.DefaultId);
     void ShowMenu(string id);
     void ShowMenu(IReadOnlyList<LauncherEntry> entries);
+    void ShowMenu(AppMenu menu);
     void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
         PalettePreview? preview = null, QuerySession? queries = null);
 }

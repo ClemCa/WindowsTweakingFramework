@@ -88,6 +88,7 @@ internal static class WindowsStartup
         string[] files = [
             "TaskbarHost.exe", "TaskbarHost.dll", "TaskbarHost.deps.json", "TaskbarHost.runtimeconfig.json",
             "TaskbarGuard.exe", "TaskbarGuard.dll", "TaskbarGuard.deps.json", "TaskbarGuard.runtimeconfig.json",
+            "TaskbarDesktop.exe", "TaskbarDesktop.dll", "TaskbarDesktop.deps.json", "TaskbarDesktop.runtimeconfig.json",
             "WindowsTaskbarFramework.Core.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
             "Vortice.Direct2D1.dll", "Vortice.Direct3D11.dll", "Vortice.DirectComposition.dll",
             "Vortice.DirectX.dll", "Vortice.DXGI.dll", "Vortice.Mathematics.dll"

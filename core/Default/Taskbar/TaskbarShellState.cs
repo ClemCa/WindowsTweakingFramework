@@ -8,7 +8,8 @@ namespace WindowsTaskbarFramework.BuiltIn;
 // All taskbars use the same shell data. Stop watching when the last bar unloads.
 internal static class TaskbarShellState
 {
-    internal sealed record Snapshot(ShellLink[] Frequent, ShellLink[] Pinned, ShellLink[] Recent);
+    internal sealed record Snapshot(ShellLink[] Frequent, ShellLink[] Pinned, ShellLink[] Recent,
+        IReadOnlyList<StartUsage> Usage);
 
     private static readonly Lock Gate = new();
     private static Watcher? watcher;
@@ -89,24 +90,27 @@ internal static class TaskbarShellState
                     ExplorerTaskbar.Changed += OnReplacementChanged;
                     try
                     {
-                        var usage = await ShellLinks.StartUsageAsync(token).ConfigureAwait(false);
+                        var apps = await ShellLinks.StartAsync(token).ConfigureAwait(false);
                         var snapshot = new Snapshot(
-                            usage.OrderByDescending(p => p.Launches).ThenByDescending(p => p.LastLaunchFileTime)
-                                .Take(5).Select(p => p.Link).ToArray(),
+                            apps.Popular.Concat(apps.Pinned).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase)
+                                .ToArray(),
                             ExplorerTaskbar.IsReplaced ? ShellLinks.TaskbarPins().ToArray() : [],
-                            usage.Where(p => p.LastLaunchFileTime > 0).OrderByDescending(p => p.LastLaunchFileTime)
-                                .Take(3).Select(p => p.Link).ToArray());
+                            apps.Recent.Take(3).ToArray(), apps.Usage);
                         lock (snapshotGate)
                         {
                             if (current == null || !current.Frequent.SequenceEqual(snapshot.Frequent) ||
-                                !current.Pinned.SequenceEqual(snapshot.Pinned) || !current.Recent.SequenceEqual(snapshot.Recent))
+                                 !current.Pinned.SequenceEqual(snapshot.Pinned) || !current.Recent.SequenceEqual(snapshot.Recent) ||
+                                 !current.Usage.SequenceEqual(snapshot.Usage))
                             {
                                 current = snapshot;
                                 changed.SetResult();
                                 changed = new(TaskCreationOptions.RunContinuationsAsynchronously);
                             }
                         }
-                        var refresh = await Task.WhenAny(shellChanged, replacementChanged.Task).ConfigureAwait(false);
+                        // Explorer can still be initializing at sign-in, before a layout is available.
+                        var refresh = apps.Pinned.Count == 0
+                            ? await Task.WhenAny(shellChanged, replacementChanged.Task, Task.Delay(30000, cycle.Token)).ConfigureAwait(false)
+                            : await Task.WhenAny(shellChanged, replacementChanged.Task).ConfigureAwait(false);
                         await refresh.ConfigureAwait(false);
                     }
                     finally

@@ -8,11 +8,12 @@ internal static class QuickActions
     private static readonly List<(string Category, string Label)> Recent = [];
 
     public static void Open(IMenuHost launcher, IReadOnlyList<ApplicationWindow> applications, IReadOnlyList<ShellLink> pins,
-        IReadOnlyList<ShellLink> recent, PaletteTheme theme, QuerySession processors)
+        IReadOnlyList<ShellLink> recent, IReadOnlyList<ShellLink> apps, PaletteTheme theme, QuerySession processors)
     {
         List<PaletteEntry> entries =
         [
             new("Open Start menu", "Action", () => launcher.ShowStartMenu(), "\uE71D"),
+            new(AllApps.Label, "Action", () => launcher.ShowStartMenu(AllApps.MenuId), AllApps.Glyph),
             new("Quick settings", "Action", ShellActions.QuickSettings, "\uE713"),
             new("Show desktop", "Action", ShellActions.ShowDesktop, "\uE7F4"),
             new("Task view", "Action", ShellActions.TaskView, "\uE7C4"),
@@ -22,12 +23,12 @@ internal static class QuickActions
         ];
         entries.AddRange(launcher.Entries.Select(e => new PaletteEntry(e.Label, "Action", e.Launch)));
         var links = recent.Concat(pins).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToArray();
-        entries.AddRange(links.Select(p => new PaletteEntry(p.Name, "Pinned", () => p.Launch(), "\uE718")));
-        entries.AddRange(applications.Select(w => new PaletteEntry(w.Title, "Window", () => w.Activate(), "\uE737")));
-        entries.Add(new("All apps", "App", () => new ShellLink("All apps", "shell:AppsFolder").Launch(), "\uECAA"));
-        entries.AddRange(ShellLinks.Programs().Where(e => !links.Any(p =>
+        entries.AddRange(links.Select(p => AllApps.Entry(p) with { Category = "Pinned", Glyph = "\uE718" }));
+        entries.AddRange(applications.Select(w => new PaletteEntry(w.Title, "Window", () => w.Activate(), "\uE737")
+            { Icon = w.Executable is { } path ? ShellLinks.Icon(path) : null }));
+        entries.AddRange(apps.Where(e => !links.Any(p =>
                 string.Equals(p.Name, e.Name, StringComparison.OrdinalIgnoreCase)))
-            .Select(e => new PaletteEntry(e.Name, "App", () => e.Launch(), "\uECAA")));
+            .Select(AllApps.Entry));
         var ranked = Prioritize(entries, recent.Select(p => p.Name));
         launcher.ShowPalette(query => Match(ranked, query), theme, queries: processors);
     }

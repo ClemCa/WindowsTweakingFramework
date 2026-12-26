@@ -291,11 +291,11 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     internal async Task RegisterAsync(string path, bool debug = false)
     {
         path = Path.GetFullPath(path);
-        if (DesktopPlugin.Matches(path))
+        if (Guid.TryParseExact(Path.GetFileName(Path.GetDirectoryName(path)), "N", out var build) &&
+            path.Equals(DesktopBuild.PathFor(build, path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)),
+                StringComparison.OrdinalIgnoreCase))
         {
-            if (debug || !Guid.TryParseExact(Path.GetFileName(Path.GetDirectoryName(path)), "N", out var build) ||
-                !path.Equals(DesktopPlugin.PathFor(build), StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Use TaskbarHost.exe register to approve desktop access.");
+            if (debug) throw new InvalidOperationException("Desktop plugins require registration.");
             await RegisterDesktopAsync(path, build);
             return;
         }
@@ -441,39 +441,21 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         }
     });
 
-    private readonly HashSet<string> desktops = [];
     private async Task StartDesktopAsync(Entry entry)
     {
         var build = entry.Build!.Value;
-        var plugin = DesktopPlugin.Read(DesktopPlugin.PathFor(build));
+        var plugin = DesktopBuild.Read(build);
         if (plugin.Id != entry.Id) throw new InvalidDataException("Desktop plugin ID mismatch.");
         await Request($"start:{build:N}");
-        if (!desktops.Add(plugin.Id)) return;
-        try { await runtime.EnableAsync(plugin.Registration(Path.GetDirectoryName(entry.Path)!, command => _ = InvokeAsync(command))); }
-        catch { await StopDesktopAsync(entry); throw; }
-
-        async Task InvokeAsync(string command)
-        {
-            try
-            {
-                if (command == "disable") await SerializeAsync(() => DisableAsync(entry.Id));
-                else await Request($"menu/{command}:{build:N}");
-            }
-            catch (Exception e) { report(plugin.Id, e); }
-        }
     }
 
-    private async Task StopDesktopAsync(Entry entry)
-    {
-        await Request($"stop:{entry.Build:N}");
-        if (desktops.Remove(entry.Id)) await runtime.DisableAsync(entry.Id);
-    }
+    private Task StopDesktopAsync(Entry entry) => Request($"stop:{entry.Build:N}");
 
     private async Task RegisterDesktopAsync(string path, Guid build)
     {
-        if (!path.Equals(DesktopPlugin.PathFor(build), StringComparison.OrdinalIgnoreCase))
+        var plugin = DesktopBuild.Read(build);
+        if (!path.Equals(DesktopBuild.PathFor(build, plugin.Executable), StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Invalid desktop plugin location.");
-        var plugin = DesktopPlugin.Read(path);
         var old = startup.Plugins.FirstOrDefault(e => e.Id == plugin.Id);
         if (old is { Build: null }) throw new InvalidOperationException("Duplicate plugin ID.");
         bool replace = old is { Disabled: false } && old.Build != build;
@@ -487,7 +469,11 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         catch
         {
             await StopDesktopAsync(entry);
-            if (replace) await StartDesktopAsync(old!);
+            if (replace)
+            {
+                try { await StartDesktopAsync(old!); }
+                catch (Exception e) { report(plugin.Id, e); }
+            }
             throw;
         }
         Changed?.Invoke();

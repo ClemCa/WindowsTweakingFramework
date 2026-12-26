@@ -7,23 +7,55 @@ namespace WindowsTaskbarFramework.Windows;
 
 public sealed record ShellLink(string Name, string Path, string? Target = null)
 {
-    public string Icon => ShellLinks.Icon(Path);
+    public string? Logo { get; init; }
+    internal string? PackageFile { get; init; }
+    public string? Description { get; init; }
+    public DateOnly? Installed { get; init; }
+    public string Icon => Logo ?? ShellLinks.Icon(Path);
+    public bool OpenFileLocation() => ShellLinks.AppAction?.Invoke("location", Path) == true;
+    public bool ShowProperties() => ShellLinks.AppAction?.Invoke("properties", Path) == true;
     public bool Launch()
     {
         try
         {
-            Process.Start(new ProcessStartInfo(Path) { UseShellExecute = true })?.Dispose();
+            if (ShellLinks.AppAction?.Invoke("launch", Path) is not true)
+            {
+                if (ShellLinks.AppAction != null && Path.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase))
+                    return false;
+                Process.Start(new ProcessStartInfo(Path) { UseShellExecute = true })?.Dispose();
+            }
             ShellLinks.Launched(Path);
             return true;
         }
-        catch (System.ComponentModel.Win32Exception) { return false; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException) { return false; }
     }
 }
 
 public readonly record struct StartUsage(ShellLink Link, uint Launches, long LastLaunchFileTime);
 
+/// <summary>Start pins in layout order, with used pins ranked by recency and popularity.</summary>
+public sealed class StartApps
+{
+    public IReadOnlyList<StartUsage> Usage { get; }
+    public IReadOnlyList<ShellLink> Pinned { get; }
+    public IReadOnlyList<ShellLink> Recent { get; }
+    public IReadOnlyList<ShellLink> Popular { get; }
+
+    internal StartApps(IReadOnlyList<StartUsage> usage)
+    {
+        Usage = usage;
+        Pinned = usage.Select(p => p.Link).ToArray();
+        Recent = usage.Where(p => p.LastLaunchFileTime > 0).OrderByDescending(p => p.LastLaunchFileTime)
+            .Select(p => p.Link).ToArray();
+        Popular = usage.Where(p => p.Launches > 0).OrderByDescending(p => p.Launches)
+            .ThenByDescending(p => p.LastLaunchFileTime).Select(p => p.Link).ToArray();
+    }
+}
+
 public static class ShellLinks
 {
+    internal static Func<CancellationToken, Task<IReadOnlyList<StartUsage>>>? UsageBroker { get; set; }
+    internal static Func<string, string, bool>? AppAction { get; set; }
     public static string Icon(string parsingName) => "shell-icon:" + parsingName;
 
     /// <summary>Shortcuts from the current user's and shared Start menu Programs folders.</summary>
@@ -41,6 +73,7 @@ public static class ShellLinks
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*", options))
             .Where(path => Path.GetExtension(path).ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms")
             .Select(path => new ShellLink(Path.GetFileNameWithoutExtension(path), path))
+            .Concat(Packages)
             .OrderBy(link => link.Name, StringComparer.CurrentCultureIgnoreCase)
             .ToArray();
     }
@@ -50,38 +83,41 @@ public static class ShellLinks
     private static readonly string Taskbar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
         @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
     private static readonly Lock Gate = new();
+    internal static volatile ShellLink[] Packages = [];
+    private static readonly Dictionary<string, string> Targets = new(StringComparer.OrdinalIgnoreCase);
     private static Task<ShellLink[]?>? export;
     private static DateTime stamp;
     private static long lastExport;
-    private static readonly Dictionary<string, (uint Count, long Time)> Session = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly StartHistory Usage = new(LocalSettings.Store);
     private static event Action? Launch;
 
     internal static void Launched(string path)
     {
-        lock (Gate)
-        {
-            if (export is not { IsCompletedSuccessfully: true } || export.Result is not { } pins ||
-                !pins.Any(p => string.Equals(p.Path, path, StringComparison.OrdinalIgnoreCase))) return;
-            Session[path] = (Session.GetValueOrDefault(path).Count + 1, DateTime.UtcNow.ToFileTimeUtc());
-        }
+        if (!Usage.Record(path)) return;
         Launch?.Invoke();
     }
 
+    public static async Task<StartApps> StartAsync(CancellationToken token = default) =>
+        new(await StartUsageAsync(token).ConfigureAwait(false));
+
     public static async Task<IReadOnlyList<ShellLink>> RecentStartAsync(int count = 5, CancellationToken token = default) =>
-        (await StartUsageAsync(token).ConfigureAwait(false)).OrderByDescending(p => p.LastLaunchFileTime)
-            .Take(count).Select(p => p.Link).ToArray();
+        (await StartAsync(token).ConfigureAwait(false)).Recent.Take(count).ToArray();
 
     /// <summary>Start pins in layout order. Unknown counts and timestamps are zero.</summary>
     public static async Task<IReadOnlyList<StartUsage>> StartUsageAsync(CancellationToken token = default)
     {
         if (!OperatingSystem.IsWindows()) return [];
+        if (UsageBroker is { } broker)
+        {
+            try { return await Usage.MergeAsync(await broker(token).ConfigureAwait(false)).ConfigureAwait(false); }
+            catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { return []; }
+        }
         Task<ShellLink[]?> pending;
         var modified = File.GetLastWriteTimeUtc(Path.Combine(StartState, "start2.bin"));
         lock (Gate)
         {
-            // An empty layout is valid. Retry a failed export on demand, with a
-            // cooldown so unrelated shell activity can't repeatedly spawn PowerShell.
-            if (export == null || stamp != modified || (export.IsFaulted || export.IsCompletedSuccessfully && export.Result == null) &&
+            // Explorer may return an empty layout during sign-in.
+            if (export == null || stamp != modified || (export.IsFaulted || export.IsCompletedSuccessfully && export.Result is not { Length: > 0 }) &&
                 Stopwatch.GetElapsedTime(lastExport) >= TimeSpan.FromSeconds(30))
             {
                 stamp = modified;
@@ -93,20 +129,12 @@ public static class ShellLinks
         var pins = await pending.WaitAsync(token).ConfigureAwait(false) ?? [];
         if (pins.Length == 0) return [];
         var launches = History(pins);
-        List<StartUsage> result = [];
-        lock (Gate)
+        var result = pins.DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).Select(pin =>
         {
-            foreach (var pin in pins.DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase))
-            {
-                var history = launches.GetValueOrDefault(pin.Target ?? pin.Path);
-                var local = Session.GetValueOrDefault(pin.Path);
-                // Windows may record a framework launch later. Use a floor, never sum both.
-                uint count = Math.Max(local.Count, history.Count);
-                Session[pin.Path] = (count, local.Time);
-                result.Add(new(pin, count, Math.Max(local.Time, history.Time)));
-            }
-        }
-        return result;
+            var history = launches.GetValueOrDefault(pin.Target ?? pin.Path);
+            return new StartUsage(pin, history.Count, history.Time);
+        }).ToArray();
+        return await Usage.MergeAsync(result).ConfigureAwait(false);
     }
 
     // Export once per Start layout, shared across screens. No user paths interpolated into script.
@@ -120,15 +148,55 @@ public static class ShellLinks
             ArgumentList = { "-NoProfile", "-NonInteractive", "-Command", """
                 $ErrorActionPreference='Stop'
                 [Console]::OutputEncoding=[Text.Encoding]::UTF8
-                Export-StartLayout -Path $env:WTF_LAYOUT
                 $apps=@{}
-                Get-StartApps | ForEach-Object { $apps[$_.AppID]=$_.Name }
+                $folder=(New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder')
+                Get-StartApps | ForEach-Object {
+                    $apps[$_.AppID]=$_.Name
+                    if ($_.AppID -match '^[\w.-]+![\w.-]+$') {
+                        $logo=''
+                        try {
+                            $item=$folder.ParseName($_.AppID)
+                            $root=$item.ExtendedProperty('System.AppUserModel.PackageInstallPath')
+                            $asset=$item.ExtendedProperty('System.Tile.SmallLogoPath')
+                            if ($root -and $asset) { $logo=Join-Path $root $asset }
+                        } catch {}
+                        "app`t" + $_.AppID + "`t" + $_.Name + "`t" + $logo
+                    }
+                }
+                try { Export-StartLayout -Path $env:WTF_LAYOUT } catch { exit 0 }
+                $shell=New-Object -ComObject WScript.Shell
+                $manager=try { [Windows.Management.Deployment.PackageManager,Windows.Management.Deployment,ContentType=WindowsRuntime]::new() } catch { $null }
+                function Clean($value) { ([string]$value -replace '\s+', ' ').Trim() }
                 $pins=(Get-Content -Raw -Encoding UTF8 $env:WTF_LAYOUT | ConvertFrom-Json).pinnedList
                 foreach ($pin in $pins) {
-                    if ($pin.desktopAppLink) { $pin.desktopAppLink }
+                    if ($pin.desktopAppLink) {
+                        $path=[Environment]::ExpandEnvironmentVariables($pin.desktopAppLink)
+                        $shortcut=try { $shell.CreateShortcut($path) } catch { $null }
+                        "link`t" + $path + "`t" + $shortcut.TargetPath + "`t" + (Clean $shortcut.Description)
+                    }
                     else {
                         $id=if ($pin.packagedAppId) { $pin.packagedAppId } else { $pin.desktopAppId }
-                        if ($id) { $id + "`t" + $apps[$id] }
+                        if ($id -and $apps.ContainsKey($id)) {
+                            $logo=''
+                            $exe=''
+                            $date=''
+                            $description=''
+                            try {
+                                $item=$folder.ParseName($id)
+                                $root=$item.ExtendedProperty('System.AppUserModel.PackageInstallPath')
+                                $asset=$item.ExtendedProperty('System.Tile.SmallLogoPath')
+                                if ($root -and $asset) { $logo=Join-Path $root $asset }
+                                if ($root) {
+                                    $xml=[xml](Get-Content -Raw -LiteralPath (Join-Path $root 'AppxManifest.xml'))
+                                    $app=$xml.Package.Applications.Application | Where-Object { $_.Id -eq $id.Split('!')[1] } | Select-Object -First 1
+                                    if ($app.Executable) { $exe=Join-Path $root $app.Executable }
+                                    $package=$manager.FindPackageForUser('', $item.ExtendedProperty('System.AppUserModel.PackageFullName'))
+                                    $date=$package.InstalledDate.LocalDateTime.ToString('yyyy-MM-dd')
+                                    $description=Clean $package.Description
+                                }
+                            } catch {}
+                            "pin`t" + $id + "`t" + (Clean $apps[$id]) + "`t" + $logo + "`t" + $exe + "`t" + $date + "`t" + $description
+                        }
                     }
                 }
                 """ }
@@ -147,22 +215,59 @@ public static class ShellLinks
                 return null;
             }
             if (process.ExitCode != 0) return null;
-            List<ShellLink> pins = [];
+            List<ShellLink> pins = [], packages = [];
+            Dictionary<string, string> targets = new(StringComparer.OrdinalIgnoreCase);
             foreach (string line in (await output.ConfigureAwait(false)).Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
-                var parts = line.TrimEnd('\r').Split('\t', 2);
-                if (parts.Length == 2)
-                    pins.Add(new(parts[1].Length > 0 ? parts[1] : parts[0], @"shell:AppsFolder\" + parts[0], parts[0]));
-                else
+                if (line.TrimEnd('\r').Split('\t', 3) is not [var kind, var path, var value]) continue;
+                if (kind == "link" && File.Exists(path))
                 {
-                    string path = Environment.ExpandEnvironmentVariables(parts[0]);
-                    if (File.Exists(path)) pins.Add(new(Path.GetFileNameWithoutExtension(path), path));
+                    var fields = value.Split('\t', 2);
+                    pins.Add(new(Path.GetFileNameWithoutExtension(path), path)
+                        { Description = Description(fields.ElementAtOrDefault(1), fields[0]) });
+                    if (fields[0].Length > 0) targets[path] = fields[0];
                 }
+                else if (kind is "app" or "pin")
+                {
+                    var fields = value.Split('\t', 5);
+                    (kind == "app" ? packages : pins).Add(new(fields[0], @"shell:AppsFolder\" + path, path)
+                        { Logo = fields.Length > 1 ? PackageLogo(fields[1]) : null,
+                          PackageFile = fields.ElementAtOrDefault(2),
+                          Installed = DateOnly.TryParseExact(fields.ElementAtOrDefault(3), "yyyy-MM-dd",
+                              System.Globalization.CultureInfo.InvariantCulture, default, out var date) ? date : null,
+                          Description = Description(fields.ElementAtOrDefault(4), fields.ElementAtOrDefault(2)) });
+                }
+            }
+            Packages = [.. packages];
+            lock (Gate)
+            {
+                Targets.Clear();
+                foreach (var pair in targets) Targets.Add(pair.Key, pair.Value);
             }
             return [.. pins];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return null; }
         finally { try { File.Delete(file); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } }
+    }
+
+    private static string? Description(string? text, string? file)
+    {
+        if (!string.IsNullOrWhiteSpace(text) && !text.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase))
+            return text[..Math.Min(256, text.Length)];
+        if (file is not { Length: > 3 } || file[1] != ':' || !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return null;
+        try { return FileVersionInfo.GetVersionInfo(file).FileDescription; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
+    private static string? PackageLogo(string asset)
+    {
+        if (!asset.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) return null;
+        foreach (var suffix in new[] { ".targetsize-48_altform-unplated", ".targetsize-48", ".scale-200", "" })
+        {
+            string path = asset[..^4] + suffix + ".png";
+            if (File.Exists(path)) return path;
+        }
+        return null;
     }
 
     public static IReadOnlyList<ShellLink> TaskbarPins()
@@ -204,12 +309,14 @@ public static class ShellLinks
             (Environment.SpecialFolder.CommonStartMenu, "{A4115719-D62E-491D-AA7C-E74B8BE3B067}")
         };
         // Query only names corresponding to actual pins. UserAssist names are ROT13.
-        Dictionary<string, string> names = [];
+        Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
         foreach (var pin in pins)
         {
             var path = pin.Target ?? pin.Path;
             names[path] = path;
             if (pin.Target != null) continue;
+            lock (Gate)
+                if (Targets.TryGetValue(path, out var target)) names.TryAdd(target, path);
             foreach (var (folder, id) in folders)
             {
                 string prefix = Environment.GetFolderPath(folder) + '\\';

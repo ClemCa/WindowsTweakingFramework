@@ -15,29 +15,32 @@ Windows normally prevents the runtime from writing to higher-integrity objects. 
 - [Shell requests](../TaskbarHost/ShellChannel.cs) read the auto-hide preference, reserve space for fixed bars and can keep a revealed Explorer taskbar open while the pointer or keyboard focus is on a bottom bar.
 - [Guard requests](../TaskbarHost/GuardChannel.cs) start `TaskbarGuard.exe` when a plugin asks to replace Explorer’s taskbars.
 - The supervisor registers tray icons, confirms sign-in changes, allocates low-integrity plugin folders and manages approved desktop processes.
+- Start requests return pins, packaged apps and usage data. The supervisor can launch recognized installed apps, reveal their files in Explorer, or open their Windows properties. It checks shortcuts and targets and accepts no command-line arguments from plugins. A plugin can trigger these actions without a click.
 
 Each launch uses new pipe names. The channels check process identity and accept a fixed set of requests. A plugin cannot use these channels to run an arbitrary command or write a file as the supervisor.
 
 ## Desktop plugins
 
-For a window manager that needs to control normal desktop windows, put a single executable beside `example.taskbar.json`:
+For a window manager that needs to control other windows, declare desktop access on the plugin class:
 
-```json
+```csharp
+[Plugin("example", Permissions = PluginPermissions.Desktop)]
+public sealed class Example : DesktopPlugin
 {
-  "id": "example", "name": "Example", "version": "1.0", "apiVersion": 1,
-  "entry": "Example.exe", "permissions": ["desktop"],
-  "trayIcon": {
-    "tooltip": "Example", "click": "open",
-    "menu": { "open": "Open", "disable": "Exit" }
-  }
+    private bool paused;
+    public override void Initialize() =>
+        TrayIcon("Example", null, () => [
+            new(paused ? "Resume" : "Pause", () => paused = !paused),
+            new("Exit", Disable)
+        ]);
 }
 ```
 
-Run `TaskbarHost.exe register example.taskbar.json` from a normal Windows session. Review the source and executable hash before choosing **Allow**. Desktop access grants your full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
+Run `TaskbarHost.exe register Example.dll` or register a [single executable](ExecutablePlugins.md). The host reads DLL metadata without loading the assembly. It asks an EXE to describe itself at low integrity. Both use the same permission check and consent dialog. Review the source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
 
-The host always installs a private copy of the manifest and EXE. The supervisor checks both against the approved hashes before launching one process for the desktop. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTaskbarFramework\DesktopPlugins`.
+The supervisor checks the private copy against the approved SHA-256 before launching one process per plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTaskbarFramework\DesktopPlugins`.
 
-`trayIcon` is optional. Its left click and menu send the corresponding key as a line on standard input. The host handles `disable` itself. Treat commands as requests from the low-integrity runtime: other plugins can trigger them. C# plugins can also call `TrayIcon(tooltip, iconPath, menu, click)` directly without requesting desktop permissions.
+`TaskbarDesktop.exe` supplies an STA thread and a Windows Forms message loop. `DesktopPlugin.TrayIcon` takes a tooltip, embedded PNG resource name or null, a menu callback evaluated on each opening, and an optional left-click callback. Ordinary display plugins can also use `Plugin.TrayIcon` with an icon path at low integrity.
 
 ## Explorer compatibility
 

@@ -1,0 +1,77 @@
+using System.IO.Pipes;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using WindowsTaskbarFramework;
+
+namespace WindowsTaskbarFramework.Hosting;
+
+[SupportedOSPlatform("windows10.0.14393")]
+internal static class ExecutableProbe
+{
+    private const int MaxOutputBytes = 4096;
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(5);
+
+    // The supervisor supplies the private copy it will use for approval.
+    internal static async Task<PluginAttribute> ReadAsync(string path)
+    {
+        if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
+            !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Expected an absolute local path to a copied EXE.", nameof(path));
+
+        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        using var deadline = new CancellationTokenSource(Timeout);
+        using var process = RuntimeProcess.StartProbe(path, PluginExecutable.DescribeArgument, input, output);
+        input.Dispose(); // The describe process receives EOF on stdin.
+        try
+        {
+            byte[] data = new byte[MaxOutputBytes + 1];
+            int length = await ReadOutputAsync(output, data, deadline.Token).WaitAsync(deadline.Token).ConfigureAwait(false);
+            int exitCode = await process.WaitForExitAsync().WaitAsync(deadline.Token).ConfigureAwait(false);
+            if (exitCode != 0)
+                throw new InvalidDataException($"The executable plugin registration probe exited with code {exitCode}.");
+            return Parse(data.AsMemory(0, length));
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested)
+        {
+            throw new TimeoutException("The executable plugin registration probe did not finish in five seconds.");
+        }
+    }
+
+    private static async Task<int> ReadOutputAsync(Stream output, byte[] data, CancellationToken cancellationToken)
+    {
+        int length = 0;
+        while (length < data.Length)
+        {
+            int count = await output.ReadAsync(data.AsMemory(length), cancellationToken).ConfigureAwait(false);
+            if (count == 0) return length;
+            length += count;
+        }
+        throw new InvalidDataException($"The executable plugin registration response exceeds {MaxOutputBytes} bytes.");
+    }
+
+    private static PluginAttribute Parse(ReadOnlyMemory<byte> data)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(data, new JsonDocumentOptions { MaxDepth = 2, AllowDuplicateProperties = false });
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || root.EnumerateObject().Count() != 4 ||
+                ReadString(root, "permissions") != PluginExecutable.DesktopPermission)
+                throw new InvalidDataException("Expected an executable plugin description requesting desktop permissions.");
+            return PluginExecutable.Describe(ReadString(root, "id"), ReadString(root, "name"),
+                ReadString(root, "version"), PluginPermissions.Desktop);
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
+        {
+            throw new InvalidDataException("Expected a UTF-8 JSON executable plugin description.", e);
+        }
+    }
+
+    private static string ReadString(JsonElement root, string property)
+    {
+        if (!root.TryGetProperty(property, out var value) || value.ValueKind != JsonValueKind.String)
+            throw new InvalidDataException($"Expected a string '{property}' in the executable plugin description.");
+        return value.GetString()!;
+    }
+}

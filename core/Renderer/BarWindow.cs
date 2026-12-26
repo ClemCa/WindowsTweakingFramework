@@ -12,8 +12,11 @@ internal sealed partial class BarWindow : IDisposable
     private readonly List<(Widget Widget, PixelRect Bounds, PixelRect Clip)> hits = [];
     private Widget? hovered, pressed;
     private PaletteWindow? palette;
+    private AppMenuWindow? appMenu;
+    private bool PopupOpen => palette != null || appMenu != null;
     private IStartMenu? presenter;
     private (int X, int Y)? pointer;
+    private (int X, int Y)? contextPoint;
     private readonly List<DrawBatch> batches = [];
     private readonly Action draw;
     private BarRenderer? renderer;
@@ -116,6 +119,7 @@ internal sealed partial class BarWindow : IDisposable
         var previous = this.edge;
         if (previous != edge)
         {
+            appMenu?.Dispose();
             tracking = false;
             SetExplorerHold(false);
         }
@@ -132,7 +136,7 @@ internal sealed partial class BarWindow : IDisposable
         {
             if (!window.visible || window.edge != side) continue;
             if (!window.autoHide) hasFixed = true;
-            hoveredStack |= window.tracking || window.pressed != null || window.palette != null || window.keyboard;
+            hoveredStack |= window.tracking || window.pressed != null || window.PopupOpen || window.keyboard;
             window.SchedulePosition();
         }
         if (!hoveredStack) screen.PinnedDepth.Remove(side);
@@ -237,7 +241,7 @@ internal sealed partial class BarWindow : IDisposable
 
     private void UpdateExplorerHold() => SetExplorerHold(visible && shown && !offscreen && autoHide &&
         edge == Edge.Bottom && explorerRevealed && !ExplorerTaskbar.IsReplaced && !screen.IsFullscreen &&
-        (tracking || keyboard));
+        (tracking || keyboard || appMenu != null));
 
     private void SetExplorerHold(bool hold)
     {
@@ -293,6 +297,7 @@ internal sealed partial class BarWindow : IDisposable
         Verify();
         if (items.RemoveAll(item => item.Widget == widget) == 0) return;
         if (palette?.Owner == widget) palette.Dispose();
+        if (appMenu?.Owner == widget) appMenu.Dispose();
         hits.RemoveAll(item => item.Widget == widget);
         if (focusedButton?.Widget == widget) focusedButton = null;
         widget.Invalidated -= Invalidate;
@@ -306,6 +311,7 @@ internal sealed partial class BarWindow : IDisposable
     public void ShowNativeStartMenu()
     {
         Verify();
+        appMenu?.Dispose();
         if (shown) NativeWindow.DefWindowProcW(Handle, 0x0112, 0xF130, 0); // WM_SYSCOMMAND, SC_TASKLIST
     }
 
@@ -314,6 +320,7 @@ internal sealed partial class BarWindow : IDisposable
     {
         Verify();
         if (!shown || !hits.Any(h => h.Widget == button)) return;
+        appMenu?.Dispose();
         if (palette?.Owner == button && presenter?.Id == id)
         {
             palette.Dispose();
@@ -340,6 +347,7 @@ internal sealed partial class BarWindow : IDisposable
     {
         Verify();
         if (!shown || !hits.Any(h => h.Widget == button)) return;
+        appMenu?.Dispose();
         if (palette != null)
         {
             bool toggle = palette.Owner == button && presenter == menu;
@@ -377,15 +385,58 @@ internal sealed partial class BarWindow : IDisposable
         Verify();
         var index = hits.FindIndex(hit => hit.Widget == button);
         if (index < 0 || !shown) return;
+        appMenu?.Dispose();
+        var (x, y) = MenuPoint(button, index);
+        screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, x, y, entries));
+    }
+
+    internal void ShowMenu(Widget button, AppMenu menu, Plugin caller, Action<Action> track, Action<Action> untrack)
+    {
+        Verify();
+        var index = hits.FindIndex(hit => hit.Widget == button);
+        if (index < 0 || !shown) return;
+        var (x, y) = MenuPoint(button, index, center: true);
+        palette?.Dispose();
+        appMenu?.Dispose();
+        var popup = new AppMenuWindow(screen, button, menu, Closed, error =>
+        {
+            if (screen.ReportFailure != null) screen.ReportFailure(caller.Id, error);
+            else ItemFailed?.Invoke(button, error);
+        });
+        appMenu = popup;
+        track(popup.Dispose);
+        try
+        {
+            Reveal(true);
+            UpdateExplorerHold();
+            popup.Open(Handle, edge, x, y, keyboard && contextPoint == null);
+        }
+        catch { popup.Dispose(); throw; }
+
+        void Closed(AppMenuWindow closed)
+        {
+            untrack(closed.Dispose);
+            appMenu = null;
+            if (keyboard && GetFocus() != Handle) EndKeyboard(false);
+            else
+            {
+                UpdateExplorerHold();
+                if (visible) Leave();
+            }
+        }
+    }
+
+    private (int X, int Y) MenuPoint(Widget button, int index, bool center = false)
+    {
+        if (contextPoint is { } click) return click;
         var bounds = hits[index].Bounds;
         if (keyboard && focusedButton is { } focus && focus.Widget == button)
             foreach (var (node, rect) in button.FocusableButtons())
                 if (node == focus.Node) { bounds = rect; break; }
         var origin = (painted ?? bar).Bounds;
-        int x = (int)MathF.Round((bounds.X - origin.X) * bar.Scale);
-        int y = (int)MathF.Round((bounds.Y - origin.Y) * bar.Scale);
-        if (!keyboard && hovered == button && pointer is { } p) (x, y) = p;
-        screen.OpenMenu(Handle, () => NativeMenu.Open(Handle, edge, x, y, entries));
+        if (!keyboard && hovered == button && pointer is { } p) return p;
+        return ((int)MathF.Round((bounds.X - origin.X + (center ? bounds.Width / 2 : 0)) * bar.Scale),
+            (int)MathF.Round((bounds.Y - origin.Y + (center ? bounds.Height / 2 : 0)) * bar.Scale));
     }
 
     public void Show() => Show(true);
@@ -416,6 +467,7 @@ internal sealed partial class BarWindow : IDisposable
     private void ReleaseSurface()
     {
         palette?.Dispose();
+        appMenu?.Dispose();
         settle?.Dispose();
         settle = null;
         slideVersion++;
@@ -530,6 +582,7 @@ internal sealed partial class BarWindow : IDisposable
         if (keyboard && focusedButton != null) DrawFocus();
         renderer.Render(bar, batches);
         if (palette != null && !hits.Any(hit => hit.Widget == palette.Owner)) palette.Dispose();
+        if (appMenu != null && !hits.Any(hit => hit.Widget == appMenu.Owner)) appMenu.Dispose();
         painted = bar;
         if (pressed != null && !hits.Any(hit => hit.Widget == pressed)) CancelPress();
         if (pointer is { } p) RoutePointer(p.X, p.Y, 0x0200);
@@ -559,7 +612,7 @@ internal sealed partial class BarWindow : IDisposable
     {
         var hwnd = NativeWindow.UnderPointer();
         foreach (var window in screen.Windows)
-            if (window.visible && window.edge == edge && (window.Handle == hwnd || window.palette != null || window.keyboard)) return;
+            if (window.visible && window.edge == edge && (window.Handle == hwnd || window.PopupOpen || window.keyboard)) return;
         Reveal(false);
     }
 
@@ -576,7 +629,10 @@ internal sealed partial class BarWindow : IDisposable
                 }
                 return automation.Connect(w, l);
             case 8 when keyboard: // WM_KILLFOCUS
-                screen.PostWindowAction(() => { if (Handle != 0 && GetFocus() != Handle) EndKeyboard(false); });
+                screen.PostWindowAction(() =>
+                {
+                    if (Handle != 0 && appMenu == null && GetFocus() != Handle) EndKeyboard(false);
+                });
                 break;
             case 0x100 when visible && w is 9 or 13 or 27 or 32 or 35 or 36 or 37 or 38 or 39 or 40 or 93 or 121:
                 bool shift = GetKeyState(16) < 0;
@@ -707,14 +763,16 @@ internal sealed partial class BarWindow : IDisposable
         if (old != next) Dispatch(old, static (w, _) => w.PointerLeave());
         if (message == 0x0205)
         {
-            Dispatch(next, static (w, p) => w.OpenContextMenu(p), local);
+            contextPoint = (x, y);
+            try { Dispatch(next, static (w, p) => w.OpenContextMenu(p), local); }
+            finally { contextPoint = null; }
         }
         else if (message == 0x0201)
         {
             CancelPress();
             // Select the row on empty space, including padding inside a widget.
             // Buttons keep the previous app active for actions such as Toggle().
-            if (autoHide && palette == null && next?.HasButtonAt(local) != true)
+            if (autoHide && !PopupOpen && next?.HasButtonAt(local) != true)
             {
                 BeginKeyboard(GetForegroundWindow());
                 if (focusedButton != null)

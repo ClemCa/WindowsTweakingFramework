@@ -50,6 +50,7 @@ public sealed class UiNode
     internal UiNode[] Children { get; }
     internal Func<string>? Content { get; init; }
     internal Func<Layout, UiNode>? Build { get; init; }
+    internal Func<CancellationToken, Task<UiNode>>? Load { get; init; }
     internal Func<UiNode?>? Branch { get; init; }
     internal Action<DrawContext>? Paint { get; init; }
     internal Action? Click { get; init; }
@@ -218,6 +219,17 @@ public static class UI
         Action<bool>? onHover = null, Action<bool>? inHover = null,
         Action<bool>? onPressed = null, Action<bool>? inPressed = null, Motion? animation = null) =>
         Component(_ => build(), onHover, inHover, onPressed, inPressed, animation);
+
+    /// <summary>Load once when mounted. Keep the placeholder until ready and cancel on removal.</summary>
+    public static UiNode OnDemand(Func<CancellationToken, Task<UiNode>> load, UiNode? placeholder = null)
+    {
+        ArgumentNullException.ThrowIfNull(load);
+        placeholder ??= Row();
+        return new(Kind.Box) { Build = _ => placeholder, Load = load };
+    }
+
+    public static UiNode OnDemand(Func<Task<UiNode>> load, UiNode? placeholder = null) =>
+        OnDemand(_ => load(), placeholder);
 
     public static UiNode Show(Func<bool> when, Func<UiNode> then, Func<UiNode>? otherwise = null,
         Action<bool>? onHover = null, Action<bool>? inHover = null,

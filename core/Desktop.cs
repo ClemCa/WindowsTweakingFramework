@@ -544,6 +544,13 @@ internal sealed partial class Desktop(Action<string, Exception> report)
             Verify();
             item.Root.Window.ShowMenu(item.Widget, entries);
         }
+        public void ShowMenu(AppMenu menu)
+        {
+            Verify();
+            var lifetime = Context;
+            item.Root.Window.ShowMenu(item.Widget, menu, Caller,
+                close => lifetime.Cleanup.Add(close), close => lifetime.Cleanup.Remove(close));
+        }
         public void ShowStartMenu(string id = IStartMenu.DefaultId)
         {
             Verify();

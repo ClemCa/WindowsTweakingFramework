@@ -20,7 +20,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
     private Color Input => contrast?.Background ?? theme.Input;
     private Color Background => contrast?.Background ?? theme.Background;
     private Paint Selection => contrast?.Highlight ?? theme.Selection;
-    private string Hint => searchHint ?? (preview == null && queries == null
+    private string Hint => searchHint ?? theme.SearchHint ?? (preview == null && queries == null
         ? "Search actions, apps and windows" : "Search actions, calculate or plot a function");
     private static uint ColorRef(Color c) => (uint)(c.R | c.G << 8 | c.B << 16);
     private NativeWindow.Procedure callback = null!;
@@ -68,7 +68,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         canvas = new(screen.Monitor, width / scale, height / scale, scale);
         callback = Message;
         // The native EDIT child needs a redirected backing surface for GDI text.
-        window = NativeWindow.CreateWindowExW(0x88, "STATIC", title, 0x82000000,
+        window = NativeWindow.CreateWindowExW(0x88, "STATIC", theme.Title ?? title, 0x82000000,
             Math.Clamp((monitor.Left + monitor.Right - width) / 2, left, right - width),
             Math.Clamp((monitor.Top + monitor.Bottom - height) / 2, top, bottom - height),
             width, height, bar, 0, 0, 0);
@@ -156,6 +156,29 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         }
     }
 
+    private readonly Dictionary<string, Widget> icons = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly SemaphoreSlim IconWorkers = new(3);
+
+    private Widget Icon(string source, string glyph)
+    {
+        if (icons.TryGetValue(source, out var icon)) return icon;
+        var fallback = UI.Text(glyph).Font(Icons).FontSize(17).Color(Quiet).Size(UI.Fill);
+        var visual = UI.OnDemand(async token =>
+        {
+            await IconWorkers.WaitAsync(token);
+            try
+            {
+                var image = await Task.Run(() => BarRenderer.DecodeIcon(source), token);
+                return image == null ? fallback : UI.Canvas(c => c.Icon(image, c.Bounds)).Size(UI.Fill);
+            }
+            finally { IconWorkers.Release(); }
+        }, fallback).Size(UI.Fill);
+        icon = Widget.ForIcon(_ => visual, renderer!.MeasureText);
+        icon.Invalidated += () => Queue(Draw);
+        icons.Add(source, icon);
+        return icon;
+    }
+
     private void Draw()
     {
         var c = new DrawContext(canvas);
@@ -164,7 +187,7 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         c.Rectangle(12, 12, w - 24, 44, Input, Accent, cornerRadius: 6);
         c.Text("\uE721", new(25, 12, 22, 44), 16, Accent, Icons, Alignment.Left);
         var result = At(selected)?.Result;
-        c.Text(result?.Heading ?? title,
+        c.Text(result?.Heading ?? theme.Title ?? title,
             new(22, 57, w - 44, 30), 12, Quiet, Bold, Alignment.Left);
         c.Line(1, h - 39, w - 1, h - 39, contrast?.Text ?? Quiet with { A = 42 });
         if (Count == 0)
@@ -178,7 +201,8 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
             }
             if (items[i].Entry is not { } entry) continue;
             var foreground = i == selected ? contrast?.HighlightText ?? Text : Text;
-            c.Text(entry.Glyph, new(26, y, 24, Row), 17, i == selected ? contrast?.HighlightText ?? Accent : Quiet, Icons, Alignment.Left);
+            if (entry.Icon == null)
+                c.Text(entry.Glyph, new(26, y, 24, Row), 17, i == selected ? contrast?.HighlightText ?? Accent : Quiet, Icons, Alignment.Left);
             c.Text(entry.Label, new(58, y, w - 160, Row), 15, foreground, alignment: Alignment.Left);
             c.Text(entry.Category, new(w - 98, y, 70, Row), 13, i == selected ? contrast?.HighlightText ?? Quiet : Quiet, alignment: Alignment.Right);
         }
@@ -200,6 +224,11 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         List<DrawBatch> batches = [c.Finish()];
         for (int i = first; i < Math.Min(first + rows, Count); i++)
         {
+            if (items[i].Entry is { Icon: { } source } entry)
+            {
+                var slot = canvas.Child(new Rect(24, Header + Row * (i - first) + 10, 24, 24));
+                batches.AddRange(Icon(source, entry.Glyph).Render(slot));
+            }
             if (At(i)?.Drawing is not { } drawing) continue;
             // The processor records local coordinates once; scrolling only moves the batch.
             float y = Header + Row * (i - first);
@@ -490,6 +519,8 @@ internal sealed class PaletteWindow(ScreenThread screen, Widget? owner, PaletteT
         filterBinding?.Dispose();
         if (disposed) return;
         disposed = true;
+        foreach (var icon in icons.Values) icon.Dispose();
+        icons.Clear();
         EndDrag();
         if (queries != null)
         {

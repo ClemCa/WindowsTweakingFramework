@@ -11,7 +11,7 @@ internal sealed partial class BarRenderer
         [PreserveSig] int GetImage(long size, uint flags, out nint bitmap);
     }
 
-    private IWICBitmapSource? ShellBitmap(string path)
+    private static IWICBitmapSource? ShellBitmap(IWICImagingFactory imaging, string path)
     {
         if (!OperatingSystem.IsWindows()) return null;
         var id = typeof(IImageFactory).GUID;
@@ -19,7 +19,7 @@ internal sealed partial class BarRenderer
         try
         {
             if (item.GetImage(48L << 32 | 48, 4, out var bitmap) < 0) return null;
-            try { return imaging!.CreateBitmapFromHBITMAP(bitmap, 0, BitmapAlphaChannelOption.UsePremultipliedAlpha); }
+            try { return imaging.CreateBitmapFromHBITMAP(bitmap, 0, BitmapAlphaChannelOption.UsePremultipliedAlpha); }
             finally { DeleteObject(bitmap); }
         }
         finally { Marshal.ReleaseComObject(item); }

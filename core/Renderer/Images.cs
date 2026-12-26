@@ -22,7 +22,7 @@ internal sealed partial class BarRenderer
                 bool shell = icon.Source.StartsWith("shell-icon:", StringComparison.Ordinal);
                 if (!shell && !File.Exists(icon.Source)) return;
                 using var decoder = shell ? null : imaging.CreateDecoderFromFileName(icon.Source);
-                using IWICBitmapSource? frame = shell ? ShellBitmap(icon.Source[11..]) : decoder!.GetFrame(0);
+                using IWICBitmapSource? frame = shell ? ShellBitmap(imaging, icon.Source[11..]) : decoder!.GetFrame(0);
                 if (frame == null) return;
                 using var converter = imaging.CreateFormatConverter();
                 converter.Initialize(frame, PixelFormat.Format32bppRGBA).CheckError();
@@ -38,7 +38,23 @@ internal sealed partial class BarRenderer
         }
         var (x, y, width, height) = bounds;
         context.DrawBitmap(bitmap, new Vortice.RawRectF(x, y, x + width, y + height), 1,
-            command is DrawPixels ? InterpolationMode.NearestNeighbor : InterpolationMode.Linear, null, null);
+            command is DrawPixels { Smooth: false } ? InterpolationMode.NearestNeighbor : InterpolationMode.Linear, null, null);
+    }
+
+    // Keep WIC and shell COM objects on the decoding thread. Only RGBA data crosses to the UI.
+    internal static DrawPixels? DecodeIcon(string source)
+    {
+        using var factory = new IWICImagingFactory();
+        bool shell = source.StartsWith("shell-icon:", StringComparison.Ordinal);
+        using var decoder = shell ? null : factory.CreateDecoderFromFileName(source);
+        using IWICBitmapSource? frame = shell ? ShellBitmap(factory, source[11..]) : decoder!.GetFrame(0);
+        if (frame == null || frame.Size.Width is <= 0 or > 512 || frame.Size.Height is <= 0 or > 512) return null;
+        using var converter = factory.CreateFormatConverter();
+        converter.Initialize(frame, PixelFormat.Format32bppRGBA).CheckError();
+        int width = converter.Size.Width, height = converter.Size.Height;
+        var pixels = new Color[width * height];
+        converter.CopyPixels((uint)width * 4, pixels.AsSpan());
+        return pixels.Any(pixel => pixel.A != 0) ? new(default, width, height, pixels) { Smooth = true } : null;
     }
 
     private ID2D1Bitmap1 Upload(int width, int height, Color tint, IWICBitmapSource? source,

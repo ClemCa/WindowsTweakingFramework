@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="TaskbarHost" />
+    <InternalsVisibleTo Include="TaskbarDesktop" />
     <InternalsVisibleTo Include="Core.Tests" />
     <InternalsVisibleTo Include="LiveDesktop" />
     <PackageReference Include="Vortice.Direct2D1" Version="3.9.0" />

@@ -22,6 +22,38 @@ public sealed class RuntimeProcessTests
     }
 
     [Fact]
+    public async Task RegistrationProbeRedirectsStdoutAndUsesLowIntegrity()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) || LowIntegrityStorage.IsLowIntegrity()) return;
+        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        using var probe = RuntimeProcess.StartProbe(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            "/d /c \"echo probe-stderr 1>&2 & whoami.exe /groups\"", input, output);
+        input.Dispose();
+        using var reader = new StreamReader(output);
+        string stdout = await reader.ReadToEndAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(0, await probe.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Contains("S-1-16-4096", stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("probe-stderr", stdout, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ClosingRegistrationProbeJobClosesDescendantStdout()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) || LowIntegrityStorage.IsLowIntegrity()) return;
+        using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
+        using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        using var probe = RuntimeProcess.StartProbe(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
+            "/d /c start \"\" /b cmd.exe /d /c pause", input, output);
+        using var reader = new StreamReader(output);
+        var stdout = reader.ReadToEndAsync();
+        Assert.Equal(0, await probe.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(stdout.IsCompleted);
+        probe.Dispose();
+        await stdout.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
     public void NormalProcessCannotEnterRuntimeDirectly()
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) || LowIntegrityStorage.IsLowIntegrity()) return;

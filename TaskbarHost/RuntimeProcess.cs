@@ -35,7 +35,32 @@ internal sealed class RuntimeProcess : IDisposable
         exit = ObserveExitAsync(process);
     }
 
-    internal static RuntimeProcess Start(string executable, string arguments)
+    internal static RuntimeProcess Start(string executable, string arguments) =>
+        StartRestricted(executable, arguments);
+
+    internal static RuntimeProcess StartProbe(string executable, string arguments,
+        AnonymousPipeServerStream input, AnonymousPipeServerStream output)
+    {
+        try
+        {
+            SecurityAttributes attributes = new() { Size = Marshal.SizeOf<SecurityAttributes>(), InheritHandle = 1 };
+            const uint genericWrite = 0x40000000, shareReadWrite = 3, openExisting = 3;
+            using var error = CreateFile("NUL", genericWrite, shareReadWrite, ref attributes, openExisting, 0, 0);
+            Check(!error.IsInvalid);
+            return StartRestricted(executable, arguments,
+                new StandardHandles(input.ClientSafePipeHandle.DangerousGetHandle(),
+                    output.ClientSafePipeHandle.DangerousGetHandle(), error.DangerousGetHandle()),
+                Path.GetDirectoryName(executable), allowBreakaway: false);
+        }
+        finally
+        {
+            input.DisposeLocalCopyOfClientHandle();
+            output.DisposeLocalCopyOfClientHandle();
+        }
+    }
+
+    private static RuntimeProcess StartRestricted(string executable, string arguments,
+        StandardHandles handles = default, string? directory = null, bool allowBreakaway = true)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393))
             throw new PlatformNotSupportedException("The taskbar runtime requires Windows 10 version 1607 or later.");
@@ -50,7 +75,13 @@ internal sealed class RuntimeProcess : IDisposable
         using (parent)
         {
             VerifySupervisor(parent);
-            return LaunchRestricted(executable, arguments, parent);
+            Check(CreateRestrictedToken(parent, DisableMaxPrivilege, 0, 0, 0, 0, 0, 0, out var token));
+            using (token)
+            {
+                SetLowIntegrity(token);
+                VerifyToken(token);
+                return Launch(executable, arguments, token, directory, handles, allowBreakaway);
+            }
         }
     }
 
@@ -65,17 +96,6 @@ internal sealed class RuntimeProcess : IDisposable
         if (ReadTokenSid(token, TokenInformation.IntegrityLevel).Value != MediumIntegritySid ||
             IsElevatedOrAdmin(token) || ReadTokenValue(token, TokenInformation.UIAccess) != 0)
             throw new InvalidOperationException("Run TaskbarHost as a standard user without elevation or UIAccess.");
-    }
-
-    private static RuntimeProcess LaunchRestricted(string executable, string arguments, SafeAccessTokenHandle source)
-    {
-        Check(CreateRestrictedToken(source, DisableMaxPrivilege, 0, 0, 0, 0, 0, 0, out var token));
-        using (token)
-        {
-            SetLowIntegrity(token);
-            VerifyToken(token);
-            return Launch(executable, arguments, token);
-        }
     }
 
     internal static void VerifyRuntime()
@@ -99,7 +119,8 @@ internal sealed class RuntimeProcess : IDisposable
         try
         {
             return Launch(node ? "node.exe" : entry, node ? $"\"{entry}\"" : "", null, directory,
-                input.ClientSafePipeHandle.DangerousGetHandle(), output.ClientSafePipeHandle.DangerousGetHandle());
+                new StandardHandles(input.ClientSafePipeHandle.DangerousGetHandle(),
+                    output.ClientSafePipeHandle.DangerousGetHandle()));
         }
         finally
         {
@@ -108,17 +129,20 @@ internal sealed class RuntimeProcess : IDisposable
         }
     }
 
+    private readonly record struct StandardHandles(nint Input, nint Output, nint Error = 0);
+
     private static RuntimeProcess Launch(string executable, string arguments, SafeAccessTokenHandle? token,
-        string? directory = null, nint input = 0, nint output = 0)
+        string? directory, StandardHandles handles, bool allowBreakaway = true)
     {
         var job = CreateJobObject(0, null);
         try
         {
             Check(!job.IsInvalid);
-            // Desktop applications launched by either process must survive teardown.
-            ExtendedLimits limits = new() { Basic = new() { Flags = JobKillOnClose | JobSilentBreakawayOk } };
+            // Normal plugins can launch desktop applications that survive teardown. Probes cannot.
+            uint jobFlags = JobKillOnClose | (allowBreakaway ? JobSilentBreakawayOk : 0);
+            ExtendedLimits limits = new() { Basic = new() { Flags = jobFlags } };
             Check(SetInformationJobObject(job, JobExtendedLimitInformation, ref limits, Marshal.SizeOf<ExtendedLimits>()));
-            var info = CreateSuspended(executable, arguments, token, job, directory, input, output);
+            var info = CreateSuspended(executable, arguments, token, job, directory, handles);
             var process = new SafeProcessHandle(info.Process, ownsHandle: true);
             using var thread = new SafeFileHandle(info.Thread, ownsHandle: true);
             try
@@ -153,15 +177,16 @@ internal sealed class RuntimeProcess : IDisposable
     }
 
     private static ProcessInformation CreateSuspended(string executable, string arguments, SafeAccessTokenHandle? token,
-        SafeFileHandle job, string? directory, nint input, nint output)
+        SafeFileHandle job, string? directory, StandardHandles stdio)
     {
-        int count = token == null ? 2 : 1;
+        bool inheritHandles = stdio.Input != 0;
+        int count = inheritHandles ? 2 : 1;
         nuint size = 0;
         if (InitializeProcThreadAttributeList(0, count, 0, ref size) ||
             Marshal.GetLastWin32Error() != ErrorInsufficientBuffer)
             throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not size the runtime process attribute list.");
         int listSize = checked((int)size);
-        nint list = Marshal.AllocHGlobal(checked(listSize + 3 * IntPtr.Size));
+        nint list = Marshal.AllocHGlobal(checked(listSize + 4 * IntPtr.Size));
         try
         {
             Check(InitializeProcThreadAttributeList(list, count, 0, ref size));
@@ -174,22 +199,26 @@ internal sealed class RuntimeProcess : IDisposable
                 var command = new StringBuilder($"\"{executable}\" {arguments}");
                 const uint flags = CreateSuspendedFlag | ExtendedStartupInfoPresent | CreateNoWindow;
                 ProcessInformation info;
-                if (token != null)
-                    Check(CreateProcessAsUser(token, executable, command, 0, 0, false,
-                        flags, 0, null, ref startup, out info));
-                else
+                if (inheritHandles)
                 {
-                    // Displays launch concurrently. Inherit only this instance's two pipe ends.
+                    // Launches can overlap. Inherit only this instance's standard handles.
                     nint handles = jobValue + IntPtr.Size;
-                    Marshal.WriteIntPtr(handles, input);
-                    Marshal.WriteIntPtr(handles, IntPtr.Size, output);
+                    Marshal.WriteIntPtr(handles, stdio.Input);
+                    Marshal.WriteIntPtr(handles, IntPtr.Size, stdio.Output);
+                    Marshal.WriteIntPtr(handles, 2 * IntPtr.Size, stdio.Error);
+                    int handleCount = stdio.Error == 0 ? 2 : 3;
                     Check(UpdateProcThreadAttribute(list, 0, HandleListAttribute, handles,
-                        (nuint)(2 * IntPtr.Size), 0, 0));
+                        (nuint)(handleCount * IntPtr.Size), 0, 0));
                     startup.Flags = (int)StartUseStdHandles;
-                    startup.StdInput = input;
-                    startup.StdOutput = output;
-                    Check(CreateProcess(null, command, 0, 0, true, flags, 0, directory, ref startup, out info));
+                    startup.StdInput = stdio.Input;
+                    startup.StdOutput = stdio.Output;
+                    startup.StdError = stdio.Error;
                 }
+                if (token != null)
+                    Check(CreateProcessAsUser(token, executable, command, 0, 0, inheritHandles,
+                        flags, 0, directory, ref startup, out info));
+                else
+                    Check(CreateProcess(null, command, 0, 0, inheritHandles, flags, 0, directory, ref startup, out info));
                 return info;
             }
             finally { DeleteProcThreadAttributeList(list); }
@@ -360,6 +389,14 @@ internal sealed class RuntimeProcess : IDisposable
         internal uint ProcessId, ThreadId;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SecurityAttributes
+    {
+        internal int Size;
+        internal nint SecurityDescriptor;
+        internal int InheritHandle;
+    }
+
     [DllImport("kernel32.dll")]
     private static extern nint GetCurrentProcess();
 
@@ -384,6 +421,10 @@ internal sealed class RuntimeProcess : IDisposable
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern SafeFileHandle CreateJobObject(nint attributes, string? name);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern SafeFileHandle CreateFile(string path, uint access, uint share,
+        ref SecurityAttributes attributes, uint disposition, uint flags, nint template);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool SetInformationJobObject(SafeFileHandle job, int informationClass, ref ExtendedLimits value, int size);

@@ -203,10 +203,35 @@ internal sealed partial class Widget : IDisposable
             return binding.Read(get);
         }
 
-        internal UiNode Build() => Node.Build!(Layout);
+        private CancellationTokenSource? lifetime;
+        private Signal<UiNode?>? loaded;
+
+        internal UiNode Build()
+        {
+            if (Node.Load is { } load && lifetime == null)
+            {
+                lifetime = new();
+                loaded = new(null);
+                _ = LoadAsync(load, lifetime.Token);
+            }
+            return loaded?.Value ?? Node.Build!(Layout);
+        }
+
+        private async Task LoadAsync(Func<CancellationToken, Task<UiNode>> load, CancellationToken token)
+        {
+            try
+            {
+                var result = await load(token);
+                if (!token.IsCancellationRequested) loaded!.Value = result;
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception e) { System.Diagnostics.Trace.TraceError("OnDemand: {0}", e); }
+        }
 
         public void Dispose()
         {
+            lifetime?.Cancel();
+            lifetime?.Dispose();
             ButtonInk?.Dispose();
             foreach (var binding in bindings.Values) binding.Dispose();
         }
