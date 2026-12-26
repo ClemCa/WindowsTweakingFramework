@@ -22,18 +22,24 @@ internal static class Program
                     using (var shell = await ShellChannel.AcceptAsync(channel))
                     {
                         WindowsTaskbarFramework.Rendering.AppBar.Broker = shell.Request;
+                        WindowsTaskbarFramework.Rendering.TrayMenu.Broker = shell.Tray;
                         WindowsTaskbarFramework.Rendering.ExplorerTaskbar.StartGuard = broker.StartAsync;
-                        await ServeAsync();
+                        using var startup = await GuardChannel.AcceptAsync("startup." + channel);
+                        await ServeAsync(startup.RequestAsync);
                     }
                     break;
                 case ["--watch"]: await SuperviseAsync(); break;
+                case ["startup", "on"]: WindowsStartup.Set(true, confirm: false); break;
+                case ["startup", "off"]: WindowsStartup.Set(false, confirm: false); break;
                 case []: await PluginLauncher.StartAsync(); break;
-                case ["register", var path]: await PluginLauncher.RegisterAsync(path); break;
+                case ["register", var path]:
+                    await PluginLauncher.RegisterAsync(DesktopPlugin.Matches(path) ? DesktopPlugin.Install(path) : path);
+                    break;
                 case ["debug", var path]: await PluginLauncher.DebugAsync(path); break;
                 case ["disable", var id]: await PluginLauncher.DisableAsync(id); break;
                 case ["enable", var id]: await PluginLauncher.EnableBuiltInAsync(id); break;
                 case ["stop"]: await PluginLauncher.StopAsync(); break;
-                default: throw new ArgumentException("Expected register <path>, debug <path>, disable <id>, enable <built-in>, stop or no arguments.");
+                default: throw new ArgumentException("Expected register <path>, debug <path>, disable <id>, enable <built-in>, startup on|off, stop or no arguments.");
             }
             return 0;
         }
@@ -83,7 +89,7 @@ internal static class Program
         }
     }
 
-    private static async Task ServeAsync()
+    private static async Task ServeAsync(Func<string, Task<string>> request)
     {
         // Claim the endpoint before touching the desktop or loading DLLs. Simultaneous
         // first launchers may spawn competitors; only the winner can create this pipe.
@@ -98,7 +104,7 @@ internal static class Program
         using (var shutdown = new CancellationTokenSource())
         {
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("fatal", $"{e.ExceptionObject}");
-            var plugins = new Catalog(Report);
+            var plugins = new Catalog(Report, changeStartup: enabled => request(enabled ? "on" : "off"), request: request);
             await using var host = await plugins.StartAsync();
             await using var lifetime = plugins;
             var requests = ListenAsync(pipe, plugins, shutdown.Token);

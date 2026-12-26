@@ -1,0 +1,102 @@
+using Microsoft.Win32;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+
+internal static class WindowsStartup
+{
+    private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
+    private const string Name = "WindowsTaskbarFramework";
+    private static readonly string Root = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "App");
+    internal static readonly string Plugins = Path.Combine(Root, "Plugins");
+
+    internal static string AllocatePlugin()
+    {
+        string restricted = Path.Combine(Plugins, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(restricted);
+        try
+        {
+            using var tool = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "icacls.exe"))
+            {
+                UseShellExecute = false, CreateNoWindow = true,
+                ArgumentList = { restricted, "/setintegritylevel", "(OI)(CI)L" }
+            })!;
+            tool.WaitForExit();
+            if (tool.ExitCode != 0) throw new IOException("Cannot prepare the restricted plugin directory.");
+            return restricted;
+        }
+        catch { Directory.Delete(restricted); throw; }
+    }
+
+    internal static bool Enabled
+    {
+        get
+        {
+            if (!OperatingSystem.IsWindows()) return false;
+            using var key = Registry.CurrentUser.OpenSubKey(Run);
+            return key?.GetValue(Name) is string command && IsOurs(command) && File.Exists(command[1..^1]);
+        }
+    }
+
+    private static bool IsOurs(string command) =>
+        command.StartsWith($"\"{Root}\\", StringComparison.OrdinalIgnoreCase) &&
+        command.EndsWith("\\TaskbarHost.exe\"", StringComparison.OrdinalIgnoreCase);
+
+    [DllImport("user32", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(nint owner, string text, string title, uint flags);
+
+    // Called only at medium integrity. The runtime cannot supply a path or command line.
+    internal static void Set(bool enabled, bool confirm)
+    {
+        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
+        if (confirm && MessageBoxW(0, enabled
+            ? "Install Windows Taskbar Framework in Local AppData and start it when you sign in?"
+            : "Stop starting Windows Taskbar Framework when you sign in?",
+            "Start with Windows", 0x10000 | 0x100 | 0x24) != 6) return;
+
+        using var key = Registry.CurrentUser.CreateSubKey(Run);
+        if (key.GetValue(Name) is { } value && (value is not string command || !IsOurs(command)))
+            throw new InvalidOperationException("The startup entry belongs to another installation.");
+        if (!enabled)
+        {
+            key.DeleteValue(Name, false);
+            return;
+        }
+
+        string source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        Directory.CreateDirectory(Plugins);
+        bool installed = string.Equals(Path.GetDirectoryName(source), Root, StringComparison.OrdinalIgnoreCase);
+        string folder = installed ? source : Path.Combine(Root, Guid.NewGuid().ToString("N"));
+        string exe = Path.Combine(folder, "TaskbarHost.exe");
+        if (exe.Length + 2 > 260) throw new IOException("Startup command exceeds the Windows Run limit.");
+        if (!installed) Directory.CreateDirectory(folder);
+        try
+        {
+            if (!installed) CopyHost(source, folder);
+            key.SetValue(Name, $"\"{exe}\"", RegistryValueKind.String);
+        }
+        catch
+        {
+            if (!installed) Directory.Delete(folder, true);
+            throw;
+        }
+    }
+
+    internal static void CopyHost(string source, string folder)
+    {
+        // Only ship the framework-dependent host and guard, never adjacent plugins.
+        string[] files = [
+            "TaskbarHost.exe", "TaskbarHost.dll", "TaskbarHost.deps.json", "TaskbarHost.runtimeconfig.json",
+            "TaskbarGuard.exe", "TaskbarGuard.dll", "TaskbarGuard.deps.json", "TaskbarGuard.runtimeconfig.json",
+            "WindowsTaskbarFramework.Core.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
+            "Vortice.Direct2D1.dll", "Vortice.Direct3D11.dll", "Vortice.DirectComposition.dll",
+            "Vortice.DirectX.dll", "Vortice.DXGI.dll", "Vortice.Mathematics.dll"
+        ];
+        foreach (string file in files.Append("ExplorerTrayHook.dll"))
+        {
+            string path = Path.Combine(source, file);
+            if (file == "ExplorerTrayHook.dll" && !File.Exists(path)) continue;
+            File.Copy(path, Path.Combine(folder, file));
+        }
+    }
+}

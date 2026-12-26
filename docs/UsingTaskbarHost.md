@@ -10,6 +10,12 @@ $hostExe = (Resolve-Path TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe
 
 The host runs in the background. On a fresh profile, look for **Windows Taskbar Framework** in the notification area on the primary display. The icon may be in the overflow menu. The built-in taskbar is off by default.
 
+## Start with Windows
+
+Open **Settings → General → Start with Windows** and confirm the change. Windows launches the installed host at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTaskbarFramework\App\<build>`, with plugin builds under `App\Plugins\<build>`.
+
+Keep each plugin in a dedicated folder. When startup is enabled, the host copies existing and newly registered plugins with their dependencies (up to 10,000 files and 512 MiB per folder, skipping links). Register again to update a copy. `debug` keeps watching the original files. Turning startup off leaves your copies and preferences in place.
+
 ## Optional software rendering
 
 The host normally uses the GPU. On some systems, Windows' software renderer (WARP) uses less private memory. It can cost more CPU during redraws, especially for animated plugins. To try it, stop the host and start it from PowerShell:
@@ -38,7 +44,8 @@ Run `& $hostExe` followed by the arguments below. Starting the host restores ena
 | Arguments | Effect |
 | --- | --- |
 | *none* | Start the host or connect to the running instance. |
-| `register <path>` | Load a local C# DLL or [Go or TypeScript manifest](Bindings.md) and save its path. |
+| `startup on` / `startup off` | Install this host for sign-in or remove the sign-in entry. Existing plugins are copied on the next host start when enabled. |
+| `register <path>` | Load a local C# DLL, [Go or TypeScript manifest](Bindings.md) or [desktop plugin](PrivilegeSeparation.md#desktop-plugins). |
 | `debug <path>` | Register the plugin and watch the specified file for changes. The watch setting persists across launches. |
 | `disable <id>` | Unload a plugin’s UI and keep the plugin disabled on subsequent launches. |
 | `enable <built-in>` | Enable a built-in plugin by ID. |

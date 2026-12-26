@@ -14,12 +14,44 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     private bool stopped;
     public event Action? Changed;
 
-    internal Catalog(Action<string, Exception> report, LocalSettingsStore? store = null)
+    private readonly Func<bool, Task>? changeStartup;
+    private readonly Func<bool> startupEnabled;
+    private readonly Func<string, Task<string>>? request;
+    private Task<string> Request(string command) => request?.Invoke(command) ??
+        throw new InvalidOperationException("Supervisor unavailable.");
+    private async Task<string> CopyAsync(string path) => PluginCopy.Create(request == null
+        ? Path.Combine(store.DirectoryPath, "Plugins", Guid.NewGuid().ToString("N"))
+        : await Request("allocate"), path);
+    private readonly SemaphoreSlim startupGate = new(1, 1);
+    public bool StartWithWindows => startupEnabled();
+
+    internal Catalog(Action<string, Exception> report, LocalSettingsStore? store = null,
+        Func<bool, Task>? changeStartup = null, Func<bool>? startupEnabled = null,
+        Func<string, Task<string>>? request = null)
     {
+        this.changeStartup = changeStartup;
+        this.startupEnabled = startupEnabled ?? (() => changeStartup != null && WindowsStartup.Enabled);
         this.store = store ?? LocalSettings.Store;
+        this.request = request;
         this.report = report;
         runtime = new PluginRuntime(Failed);
         runtime.Changed += () => Changed?.Invoke();
+    }
+
+    public async Task SetStartWithWindowsAsync(bool enabled)
+    {
+        if (changeStartup == null) throw new InvalidOperationException("Startup settings unavailable.");
+        await startupGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await changeStartup(enabled).ConfigureAwait(false);
+            if (StartWithWindows) await SerializeAsync(CopyExistingAsync).ConfigureAwait(false);
+        }
+        finally
+        {
+            startupGate.Release();
+            Changed?.Invoke();
+        }
     }
 
     internal async Task<WindowsHost> StartAsync()
@@ -63,7 +95,8 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     }
 
     private const string Settings = "core.plugins";
-    private sealed record Entry(string Id, string Path, bool Debug = false, bool Disabled = false, string? Name = null);
+    private sealed record Entry(string Id, string Path, bool Debug = false, bool Disabled = false,
+        string? Name = null, string? Copy = null, Guid? Build = null);
     private sealed record Startup(Entry[] Plugins, string[] Disabled, string[]? Enabled = null);
     private sealed class Module(PluginAssembly? context, PluginRegistration registration)
     {
@@ -103,13 +136,23 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 
     internal async Task RestoreAsync()
     {
+        if (StartWithWindows)
+        {
+            try { await CopyExistingAsync(); }
+            catch (Exception e) { report("startup", e); }
+        }
         foreach (var entry in startup.Plugins)
         {
             if (entry.Disabled) continue;
             try
             {
+                if (entry.Build is Guid build)
+                {
+                    await StartDesktopAsync(entry);
+                    continue;
+                }
                 if (modules.ContainsKey(entry.Path)) throw new InvalidDataException("Duplicate startup path.");
-                var module = Prepare(entry.Path, entry.Debug, entry.Id);
+                var module = Prepare(entry.Path, entry.Debug, entry.Id, entry.Copy);
                 modules.Add(entry.Path, module);
                 try { await runtime.EnableAsync(module.Registration); }
                 catch (Exception e) { Failed(entry.Id, e); }
@@ -126,8 +169,9 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         return new(entries[0]);
     }
 
-    private Module Prepare(string path, bool debug, string? expected)
+    private Module Prepare(string key, bool debug, string? expected, string? copy = null)
     {
+        string path = debug ? key : copy ?? key;
         bool manifest = path.EndsWith(".taskbar.json", StringComparison.OrdinalIgnoreCase);
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) ||
             !(manifest || path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
@@ -142,7 +186,8 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             if (expected != null && registration.Id != expected)
                 throw new InvalidOperationException($"Expected {expected}, found {registration.Id}.");
             if (registration.Id.StartsWith("core.", StringComparison.OrdinalIgnoreCase) ||
-                modules.Any(p => p.Value.Expiry == null && !modules.Comparer.Equals(p.Key, path) &&
+                startup.Plugins.Any(e => e.Build != null && e.Id == registration.Id) ||
+                modules.Any(p => p.Value.Expiry == null && !modules.Comparer.Equals(p.Key, key) &&
                     p.Value.Registration.Id == registration.Id))
                 throw new InvalidOperationException($"Reserved or duplicate ID: {registration.Id}");
             var prepared = new Module(context, registration);
@@ -152,7 +197,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         catch { context?.Unload(); throw; }
     }
 
-    private async Task<string> EnableAsync(string path, bool debug, string? expected = null)
+    private async Task<string> EnableAsync(string path, bool debug, string? expected = null, string? copy = null)
     {
         modules.TryGetValue(path, out var old);
         if (old != null && expected != null && old.Registration.Id != expected)
@@ -167,7 +212,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         }
 
         // Validate the new build before touching the running one.
-        var next = Prepare(path, debug, old?.Registration.Id ?? expected);
+        var next = Prepare(path, debug, old?.Registration.Id ?? expected, copy);
         bool running = old != null && old.Expiry == null;
         bool activating = false;
         try
@@ -225,13 +270,46 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         module.Expiry = timer;
     }
 
+    private async Task CopyExistingAsync()
+    {
+        List<Entry> entries = [];
+        bool failed = false;
+        foreach (var entry in startup.Plugins)
+        {
+            var next = entry;
+            if (!entry.Debug && entry.Build == null && entry.Copy == null && File.Exists(entry.Path))
+            {
+                try { next = entry with { Copy = await CopyAsync(entry.Path) }; }
+                catch (Exception e) { report(entry.Id, e); failed = true; }
+            }
+            entries.Add(next);
+        }
+        if (!entries.SequenceEqual(startup.Plugins)) await SaveAsync(startup with { Plugins = [.. entries] });
+        if (failed) throw new IOException("Some plugins still use original files. See host.log.");
+    }
+
     internal async Task RegisterAsync(string path, bool debug = false)
     {
         path = Path.GetFullPath(path);
-        var id = await EnableAsync(path, debug);
+        if (DesktopPlugin.Matches(path))
+        {
+            if (debug || !Guid.TryParseExact(Path.GetFileName(Path.GetDirectoryName(path)), "N", out var build) ||
+                !path.Equals(DesktopPlugin.PathFor(build), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Use TaskbarHost.exe register to approve desktop access.");
+            await RegisterDesktopAsync(path, build);
+            return;
+        }
+        string? copy = !debug && StartWithWindows ? await CopyAsync(path) : null;
+        string id;
+        try { id = await EnableAsync(path, debug, copy: copy); }
+        catch
+        {
+            if (copy != null) PluginCopy.Discard(copy);
+            throw;
+        }
         crashes.Remove(id);
-        var entry = new Entry(id, path, debug, Name: modules[path].Registration.Metadata.Name);
-        if (startup.Plugins.Any(e => e.Id == id && e.Debug == debug && !e.Disabled &&
+        var entry = new Entry(id, path, debug, Name: modules[path].Registration.Metadata.Name, Copy: copy);
+        if (startup.Plugins.Any(e => e.Id == id && e.Debug == debug && !e.Disabled && e.Copy == copy &&
             modules.Comparer.Equals(e.Path, path))) return;
         var next = startup with { Plugins = [.. startup.Plugins.Where(e => e.Id != id), entry] };
         try { await SaveAsync(next); }
@@ -269,7 +347,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             {
                 Plugins = [.. startup.Plugins.Select(e => e == entry ? entry with { Disabled = true, Name = name } : e)]
             };
-            stop = DeactivateAsync(entry.Path);
+            stop = entry.Build != null ? StopDesktopAsync(entry) : DeactivateAsync(entry.Path);
         }
         try { await stop; }
         finally
@@ -308,16 +386,23 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     async Task<IReadOnlyList<PluginStatus>> IPluginManagement.ListAsync()
     {
         IReadOnlyList<PluginStatus> result = [];
-        await SerializeAsync(() =>
+        await SerializeAsync(async () =>
         {
+            List<PluginStatus> desktop = [];
+            foreach (var e in startup.Plugins.Where(e => e.Build != null))
+            {
+                var state = e.Disabled ? PluginState.Disabled :
+                    await Request($"status:{e.Build:N}") == "running" ? PluginState.Enabled : PluginState.Failed;
+                desktop.Add(new(e.Id, e.Name ?? e.Id, state));
+            }
             result = [
                 .. Engine.BuiltInPlugins.Select(p => new PluginStatus(p.Id, p.Metadata.Name,
                     IsEnabled(p) ? runtime.State(p.Id) : PluginState.Disabled)),
-                .. startup.Plugins.Select(e => new PluginStatus(e.Id,
+                .. desktop,
+                .. startup.Plugins.Where(e => e.Build == null).Select(e => new PluginStatus(e.Id,
                     modules.GetValueOrDefault(e.Path)?.Registration.Metadata.Name ?? e.Name ?? e.Id,
                     State(e)))
             ];
-            return Task.CompletedTask;
         });
         return result;
     }
@@ -337,9 +422,14 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         else
         {
             var entry = startup.Plugins.First(e => e.Id == id);
+            if (entry.Build is Guid build)
+            {
+                await RegisterDesktopAsync(entry.Path, build);
+                return;
+            }
             if (State(entry) is PluginState.Disabled or PluginState.Failed)
             {
-                await EnableAsync(entry.Path, entry.Debug, entry.Id);
+                await EnableAsync(entry.Path, entry.Debug, entry.Id, entry.Copy);
                 try
                 {
                     var active = entry with { Disabled = false, Name = modules[entry.Path].Registration.Metadata.Name };
@@ -350,6 +440,58 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             }
         }
     });
+
+    private readonly HashSet<string> desktops = [];
+    private async Task StartDesktopAsync(Entry entry)
+    {
+        var build = entry.Build!.Value;
+        var plugin = DesktopPlugin.Read(DesktopPlugin.PathFor(build));
+        if (plugin.Id != entry.Id) throw new InvalidDataException("Desktop plugin ID mismatch.");
+        await Request($"start:{build:N}");
+        if (!desktops.Add(plugin.Id)) return;
+        try { await runtime.EnableAsync(plugin.Registration(Path.GetDirectoryName(entry.Path)!, command => _ = InvokeAsync(command))); }
+        catch { await StopDesktopAsync(entry); throw; }
+
+        async Task InvokeAsync(string command)
+        {
+            try
+            {
+                if (command == "disable") await SerializeAsync(() => DisableAsync(entry.Id));
+                else await Request($"menu/{command}:{build:N}");
+            }
+            catch (Exception e) { report(plugin.Id, e); }
+        }
+    }
+
+    private async Task StopDesktopAsync(Entry entry)
+    {
+        await Request($"stop:{entry.Build:N}");
+        if (desktops.Remove(entry.Id)) await runtime.DisableAsync(entry.Id);
+    }
+
+    private async Task RegisterDesktopAsync(string path, Guid build)
+    {
+        if (!path.Equals(DesktopPlugin.PathFor(build), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Invalid desktop plugin location.");
+        var plugin = DesktopPlugin.Read(path);
+        var old = startup.Plugins.FirstOrDefault(e => e.Id == plugin.Id);
+        if (old is { Build: null }) throw new InvalidOperationException("Duplicate plugin ID.");
+        bool replace = old is { Disabled: false } && old.Build != build;
+        if (replace) await StopDesktopAsync(old!);
+        var entry = new Entry(plugin.Id, path, Name: plugin.Name, Build: build);
+        try
+        {
+            await StartDesktopAsync(entry);
+            await SaveAsync(startup with { Plugins = [.. startup.Plugins.Where(e => e != old), entry] });
+        }
+        catch
+        {
+            await StopDesktopAsync(entry);
+            if (replace) await StartDesktopAsync(old!);
+            throw;
+        }
+        Changed?.Invoke();
+    }
 
     private async Task SaveAsync(Startup next)
     {

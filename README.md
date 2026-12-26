@@ -25,7 +25,9 @@ To disable the sample and stop the host:
 & $hostExe stop
 ```
 
-**Only load plugins you trust.** Plugins run at low integrity and can read user data and interfere with one another. See [Privilege separation](docs/PrivilegeSeparation.md) for the security boundary.
+Choose **Settings → General → Start with Windows** to install a per-user copy of the host and its registered plugins. See [Using TaskbarHost](docs/UsingTaskbarHost.md#start-with-windows).
+
+**Only load plugins you trust.** Plugins normally run at low integrity and can read user data and interfere with one another. Approving a [desktop plugin](docs/PrivilegeSeparation.md#desktop-plugins) gives that build your normal Windows account permissions.
 
 ## Build a plugin
 

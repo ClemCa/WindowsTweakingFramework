@@ -4,6 +4,52 @@ namespace WindowsTaskbarFramework.Tests;
 
 public class RecoveryTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task InstalledPluginsSurviveRemovalOfSource(bool enabledAtRegistration)
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new LocalSettingsStore(Path.Combine(temp.Path, "profile"));
+        var source = Directory.CreateDirectory(Path.Combine(temp.Path, "source")).FullName;
+        var manifest = Path.Combine(source, "sample.taskbar.json");
+        File.WriteAllText(manifest, """{"id":"sample","apiVersion":1,"entry":"plugin.js"}""");
+        File.WriteAllText(Path.Combine(source, "plugin.js"), "sample");
+        bool enabled = enabledAtRegistration;
+        await using (var catalog = new Catalog((_, e) => throw e, store,
+            value => { enabled = value; return Task.CompletedTask; }, () => enabled))
+        {
+            await catalog.RegisterAsync(manifest);
+            if (!enabled) await catalog.SetStartWithWindowsAsync(true);
+        }
+        Directory.Delete(source, true);
+        await using var restored = new Catalog((_, e) => throw e, store, startupEnabled: () => true);
+        await restored.ReadAsync();
+        await restored.RestoreAsync();
+        IPluginManagement management = restored;
+        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample").Enabled);
+        await management.SetEnabledAsync("sample", false);
+        await management.SetEnabledAsync("sample", true);
+        Assert.True((await management.ListAsync()).Single(p => p.Id == "sample").Enabled);
+    }
+
+    [Theory]
+    [InlineData("desktop", "../app.exe", "search")]
+    [InlineData("admin", "app.exe", "search")]
+    [InlineData("desktop", "app.exe", "unknown")]
+    public void DesktopManifestRejectsInvalidRequests(string permission, string entry, string click)
+    {
+        using var temp = new TemporaryDirectory();
+        var path = Path.Combine(temp.Path, "app.taskbar.json");
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            id = "app", name = "App", version = "1.0", apiVersion = 1, entry,
+            permissions = new[] { permission },
+            trayIcon = new { tooltip = "App", click, menu = new { search = "Search" } }
+        }));
+        Assert.Throws<InvalidDataException>(() => DesktopPlugin.Read(path));
+    }
+
     [Plugin("recovery.observer")]
     public sealed class Observer : Plugin
     {

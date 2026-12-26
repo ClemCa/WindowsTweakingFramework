@@ -8,31 +8,45 @@ internal sealed class TrayMenu : IDisposable
     private readonly ScreenThread screen;
     private readonly Func<IReadOnlyList<LauncherEntry>> entries;
     private readonly NativeWindow.Procedure procedure;
+    private readonly Action? click;
+    private readonly nint ownedIcon;
     private Data data;
 
-    internal TrayMenu(ScreenThread screen, Func<IReadOnlyList<LauncherEntry>> entries)
+    internal TrayMenu(ScreenThread screen, Func<IReadOnlyList<LauncherEntry>> entries,
+        string tip = "Windows Taskbar Framework", string? icon = null, Action? click = null)
     {
         this.screen = screen;
         this.entries = entries;
         procedure = Message;
+        this.click = click;
         var display = screen.Display!;
+        if (icon != null) ExtractIconExW(icon, 0, 0, out ownedIcon, 1);
         data = new()
         {
-            Size = (uint)Marshal.SizeOf<Data>(),
             Window = NativeWindow.Create(display.X, display.Y, procedure),
-            Id = 1,
-            Flags = 0x87, // NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP
-            Message = Callback,
-            Icon = LoadIconW(0, 32512), // IDI_APPLICATION
-            Tip = "Windows Taskbar Framework",
-            Version = 4
+            Icon = ownedIcon != 0 ? ownedIcon : LoadIconW(0, 32512),
+            Tip = tip
         };
         Add();
     }
 
     private void Add()
     {
-        if (Shell_NotifyIconW(0, ref data)) Shell_NotifyIconW(4, ref data); // NIM_ADD, NIM_SETVERSION
+        if (Broker != null) Broker(data.Window, data.Icon, data.Tip);
+        else Register(data.Window, data.Icon, data.Tip);
+    }
+
+    internal static Action<nint, nint, string>? Broker;
+    internal static bool Register(nint window, nint icon, string tooltip)
+    {
+        Data item = new()
+        {
+            Size = (uint)Marshal.SizeOf<Data>(), Window = window, Id = 1, Flags = 0x87,
+            Message = Callback, Icon = icon, Tip = tooltip, Version = 4
+        };
+        if (icon == 0) return Shell_NotifyIconW(2, ref item);
+        if (!Shell_NotifyIconW(0, ref item)) return false;
+        return Shell_NotifyIconW(4, ref item);
     }
 
     private nint Message(nint hwnd, uint message, nuint w, nint l, nuint id, nuint value)
@@ -43,8 +57,9 @@ internal sealed class TrayMenu : IDisposable
             int x = (short)w, y = (short)(w >> 16);
             screen.PostWindowAction(() =>
             {
-                if (data.Window != 0)
-                    screen.OpenMenu(hwnd, () => NativeMenu.OpenAt(hwnd, x, y, entries()));
+                if (data.Window == 0) return;
+                if ((ushort)l != 0x007B && click != null) click();
+                else screen.OpenMenu(hwnd, () => NativeMenu.OpenAt(hwnd, x, y, entries()));
             });
             return 0;
         }
@@ -54,8 +69,10 @@ internal sealed class TrayMenu : IDisposable
     public void Dispose()
     {
         if (data.Window == 0) return;
-        Shell_NotifyIconW(2, ref data); // NIM_DELETE
+        if (Broker != null) Broker(data.Window, 0, "");
+        else Register(data.Window, 0, "");
         NativeWindow.DestroyWindow(data.Window);
+        if (ownedIcon != 0) DestroyIcon(ownedIcon);
         data.Window = 0;
     }
 
@@ -79,4 +96,7 @@ internal sealed class TrayMenu : IDisposable
     [DllImport("shell32", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern bool Shell_NotifyIconW(uint message, ref Data data);
     [DllImport("user32")] private static extern nint LoadIconW(nint instance, nint icon);
+    [DllImport("shell32", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern uint ExtractIconExW(string file, int index, nint large, out nint small, uint count);
+    [DllImport("user32")] private static extern bool DestroyIcon(nint icon);
 }

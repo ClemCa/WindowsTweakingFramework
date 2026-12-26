@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using WindowsTaskbarFramework.Rendering;
+using static WindowsTaskbarFramework.UI;
 
 namespace WindowsTaskbarFramework.BuiltIn;
 
@@ -8,7 +9,6 @@ internal sealed class ManagePluginsPlugin : Plugin
 {
     private const string PluginId = "core.plugin-manager";
     private const string Title = "Manage Plugins";
-    private TrayMenu? tray;
     private PaletteWindow? palette;
     private SettingsWindow? settings;
     private nint anchor;
@@ -20,10 +20,43 @@ internal sealed class ManagePluginsPlugin : Plugin
         if (Screen.Display == null) return;
         StartMenu(Entries, "actions");
         StartMenu(Entries, Taskbar.StartContext);
-        if (Screen.PluginManagement != null)
+        if (Screen.PluginManagement is { } management)
         {
-            DesktopChanged += RefreshTray;
-            RefreshTray();
+            RegisterStartup(management);
+            TrayIcon("Windows Taskbar Framework", null, () => GetStartMenuEntries(Taskbar.StartContext));
+        }
+    }
+
+    private void RegisterStartup(IPluginManagement management)
+    {
+        var feedback = Signal("For this Windows account");
+        var enabled = Signal(management.StartWithWindows);
+        bool busy = false;
+        SettingsPage("core.general", "General").Widget("startup", Row(
+            Column(Text("Start with Windows"), Text(() => feedback.Value).FontSize(12)).Gap(3).Width(Fill),
+            Button(Text(() => enabled.Value ? "On" : "Off"), () => _ = ChangeAsync())
+                .ContentAlign(Alignment.Center).Width(120).Height(36))
+            .ContentAlign(Alignment.Left).Size(Fill));
+
+        void Refresh() => Screen.PostWindowAction(() =>
+        {
+            if (!Stopping.IsCancellationRequested) enabled.Value = management.StartWithWindows;
+        });
+        management.Changed += Refresh;
+        Stopping.Register(() => management.Changed -= Refresh);
+
+        async Task ChangeAsync()
+        {
+            if (busy) return;
+            busy = true;
+            feedback.Value = "Confirm the change in Windows";
+            try
+            {
+                await management.SetStartWithWindowsAsync(!enabled.Value);
+                feedback.Value = "For this Windows account";
+            }
+            catch (Exception e) { feedback.Value = e.Message; }
+            finally { busy = false; }
         }
     }
 
@@ -34,17 +67,6 @@ internal sealed class ManagePluginsPlugin : Plugin
         settings?.Dispose();
         settings = new(Screen, error => Screen.ReportFailure?.Invoke(Id, error));
         settings.Open();
-    }
-
-    private void RefreshTray()
-    {
-        if (Screen.Display?.Primary == true)
-            tray ??= new(Screen, () => GetStartMenuEntries(Taskbar.StartContext));
-        else
-        {
-            tray?.Dispose();
-            tray = null;
-        }
     }
 
     private void Open()
@@ -151,6 +173,5 @@ internal sealed class ManagePluginsPlugin : Plugin
     {
         settings?.Dispose();
         palette?.Dispose();
-        tray?.Dispose();
     }
 }

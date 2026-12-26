@@ -39,7 +39,17 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
         catch { server.Dispose(); throw; }
     }
 
-    internal MonitorInfo Request(nint window, Edge edge, int pixels)
+    private const int TrayRequest = int.MinValue;
+    internal void Tray(nint window, nint icon, string tooltip)
+    {
+        byte[] payload = new byte[8 + 254];
+        BitConverter.TryWriteBytes(payload, (long)icon);
+        Encoding.Unicode.GetBytes(tooltip.AsSpan(0, Math.Min(127, tooltip.Length)), payload.AsSpan(8));
+        Send(window, default, TrayRequest, payload);
+    }
+
+    internal MonitorInfo Request(nint window, Edge edge, int pixels) => Send(window, edge, pixels, null);
+    private MonitorInfo Send(nint window, Edge edge, int pixels, byte[]? extra)
     {
         lock (pipe)
         {
@@ -48,6 +58,7 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
             BitConverter.TryWriteBytes(request[8..], (int)edge);
             BitConverter.TryWriteBytes(request[12..], pixels);
             pipe.Write(request);
+            if (extra != null) pipe.Write(extra);
             MonitorInfo info = default;
             pipe.ReadExactly(MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref info, 1)));
             if (info.Size == -1) throw new IOException("Shell request failed. See supervisor log.");
@@ -73,6 +84,7 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
         using var wake = new AutoResetEvent(false);
         Dictionary<nint, (Edge Edge, AppBar Bar)> bars = [];
         Dictionary<nint, IDisposable> holds = [];
+        HashSet<nint> icons = [];
         byte[] request = new byte[16];
         try
         {
@@ -105,12 +117,25 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
         }
         finally
         {
+            foreach (var window in icons) TrayMenu.Register(window, 0, "");
             foreach (var hold in holds.Values) hold.Dispose();
             foreach (var item in bars.Values) item.Bar.Dispose();
         }
 
         MonitorInfo Apply(nint window, Edge edge, int pixels)
         {
+            if (pixels == TrayRequest)
+            {
+                var payload = new byte[8 + 254];
+                stream.ReadExactlyAsync(payload, token).AsTask().GetAwaiter().GetResult();
+                if (!Owned()) throw new InvalidDataException("Invalid tray owner.");
+                nint icon = checked((nint)BitConverter.ToInt64(payload));
+                string tip = Encoding.Unicode.GetString(payload, 8, 254).TrimEnd('\0');
+                if (icon == 0) icons.Remove(window);
+                else icons.Add(window);
+                if (!TrayMenu.Register(window, icon, tip) && icon != 0) Program.Log("tray", "Explorer rejected the icon.");
+                return default;
+            }
             if (pixels == -1 && window == 0) return new() { Flags = AppBar.ReadAutoHide() ? 1 : 0 };
             if (pixels is ExplorerTaskbar.HoldVisible or ExplorerTaskbar.ReleaseVisible)
             {

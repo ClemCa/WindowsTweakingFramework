@@ -6,7 +6,7 @@ using WindowsTaskbarFramework.Rendering;
 using WindowsTaskbarFramework.Hosting;
 
 // The runtime owns the pipe. The supervisor connects without granting impersonation,
-// verifies the process it started, and accepts only a replacement window and stop event ID.
+// verifies the process it started, and uses separate pipes for guard and startup requests.
 [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
 internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
 {
@@ -39,6 +39,20 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         return ExpectAsync(pipe, 2);
     }
 
+    private readonly SemaphoreSlim requests = new(1, 1);
+    internal async Task<string> RequestAsync(string request)
+    {
+        await requests.WaitAsync();
+        try
+        {
+            await LaunchPipe.WriteAsync(pipe, request, default);
+            string response = await LaunchPipe.ReadAsync(pipe, default);
+            if (response.StartsWith('!')) throw new IOException(response[1..]);
+            return response;
+        }
+        finally { requests.Release(); }
+    }
+
     private static async Task ExpectAsync(Stream stream, byte value, CancellationToken token = default)
     {
         byte[] reply = new byte[1];
@@ -52,7 +66,8 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         var exit = runtime.WaitForExitAsync();
         var guard = ServeAsync(channel, runtime.Id, stop.Token);
         var shell = ShellChannel.ServeAsync(channel, runtime.Id, stop.Token);
-        var first = await Task.WhenAny(exit, guard, shell);
+        var startup = ServeAsync("startup." + channel, runtime.Id, stop.Token, startup: true);
+        var first = await Task.WhenAny(exit, guard, shell, startup);
         if (first != exit && first.IsFaulted)
         {
             // A runtime exit can close its pipe just before its process handle is signaled.
@@ -60,12 +75,12 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         }
         int code = await exit;
         stop.Cancel();
-        try { await Task.WhenAll(guard, shell); }
+        try { await Task.WhenAll(guard, shell, startup); }
         catch (Exception e) when (e is IOException or OperationCanceledException or TimeoutException) { }
         return code;
     }
 
-    private static async Task ServeAsync(string channel, int pid, CancellationToken token)
+    private static async Task ServeAsync(string channel, int pid, CancellationToken token, bool startup = false)
     {
         using var client = new NamedPipeClientStream(".", Name(channel), PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, TokenImpersonationLevel.Anonymous);
@@ -73,6 +88,51 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         if (!GetNamedPipeServerProcessId(client.SafePipeHandle, out uint owner) || owner != pid)
             throw new UnauthorizedAccessException("Unexpected guard channel owner.");
         await client.WriteAsync(new byte[] { 1 }, token);
+        if (startup)
+        {
+            Dictionary<Guid, DesktopPlugin.Session> running = [];
+            try
+            {
+                while (true)
+                {
+                    string command = await LaunchPipe.ReadAsync(client, token);
+                    string result = "";
+                    try
+                    {
+                        if (command is "on" or "off") WindowsStartup.Set(command == "on", confirm: true);
+                        else if (command == "allocate") result = WindowsStartup.AllocatePlugin();
+                        else if (command.Split(':') is [var action, var key] && Guid.TryParseExact(key, "N", out var build))
+                        {
+                            if (running.TryGetValue(build, out var current) &&
+                                (action == "stop" || current.WaitForExitAsync().IsCompleted))
+                            {
+                                current.Dispose();
+                                await current.WaitForExitAsync().WaitAsync(token);
+                                running.Remove(build);
+                            }
+                            if (action == "start" && !running.ContainsKey(build))
+                            {
+                                var process = running[build] = DesktopPlugin.Start(build);
+                                var exit = process.WaitForExitAsync();
+                                if (await Task.WhenAny(exit, Task.Delay(500, token)) == exit)
+                                    throw new IOException($"Desktop plugin exited during startup (code {await exit}).");
+                            }
+                            if (action.StartsWith("menu/", StringComparison.Ordinal))
+                                await running[build].InvokeAsync(action[5..]);
+                            result = running.ContainsKey(build) ? "running" : "stopped";
+                        }
+                        else throw new InvalidDataException();
+                    }
+                    catch (Exception e)
+                    {
+                        Program.Log("supervisor", e.Message);
+                        result = "!" + e.Message;
+                    }
+                    await LaunchPipe.WriteAsync(client, result, token);
+                }
+            }
+            finally { foreach (var process in running.Values) process.Dispose(); }
+        }
         byte[] request = new byte[24];
         while (true)
         {
