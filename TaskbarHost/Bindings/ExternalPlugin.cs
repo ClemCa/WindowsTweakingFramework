@@ -8,7 +8,7 @@ using WindowsTweakingFramework.Queries;
 
 // One ordered conversation per child. Await pipe traffic on the screen context
 // so host operations retain thread affinity without occupying the message pump.
-internal sealed class ExternalPlugin(string entry, bool node) : Plugin
+internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudgetMs) : Plugin
 {
     private IDisposable? child;
     private Task<int>? exit;
@@ -39,12 +39,12 @@ internal sealed class ExternalPlugin(string entry, bool node) : Plugin
         };
     }
 
-    internal static async Task<PluginRegistration> ReadAsync(string path)
+    internal static async Task<PluginRegistration> ReadAsync(string path, int confidenceBudgetMs = 50)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) throw new PlatformNotSupportedException();
         bool node = !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
         var declaration = await ExecutableProbe.ReadBindingAsync(path, node);
-        return new(declaration, () => new ExternalPlugin(path, node));
+        return new(declaration, () => new ExternalPlugin(path, node, confidenceBudgetMs));
     }
 
     public override void Initialize()
@@ -144,7 +144,7 @@ internal sealed class ExternalPlugin(string entry, bool node) : Plugin
     {
         if (stopped || queued != 0 || depth != 0 || !Screen.CheckAccess())
             throw new InvalidOperationException("Plugin is busy scoring another request.");
-        confidenceDeadline = Environment.TickCount64 + 50;
+        confidenceDeadline = Environment.TickCount64 + confidenceBudgetMs;
         try
         {
             var response = NestedAsync(id, args);

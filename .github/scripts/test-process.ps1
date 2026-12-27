@@ -9,7 +9,7 @@ Start-Service seclogon
 New-LocalUser -Name $name -Password $password | Out-Null
 try {
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name
-    New-Item "$work/results", "$work/temp" -ItemType Directory -Force | Out-Null
+    New-Item "$work/results", "$work/temp", "$work/profile/AppData/Local", "$work/profile/AppData/Roaming" -ItemType Directory -Force | Out-Null
     Copy-Item tests/Core.Tests/bin/Release/net10.0 "$work/bin" -Recurse
     icacls $work /grant "${name}:(OI)(CI)M"
     if ($LASTEXITCODE) { throw 'Cannot grant access to the test directory.' }
@@ -17,6 +17,9 @@ try {
     # Redirect inside the child so diagnostics survive even if dotnet exits before writing TRX.
     @"
 @echo off
+set "USERPROFILE=%~dp0profile"
+set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
+set "APPDATA=%USERPROFILE%\AppData\Roaming"
 set "DOTNET_CLI_HOME=%~dp0"
 set "TEMP=%~dp0temp"
 set "TMP=%TEMP%"

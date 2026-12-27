@@ -284,7 +284,8 @@ public class BindingTests
     public async Task ForeignCallbacks(string entry)
     {
         using var temp = new TemporaryDirectory();
-        var registration = await ExternalPlugin.ReadAsync(StageProbe(temp.Path, entry));
+        // Exercise callback ordering even when a shared runner deschedules the child for a frame.
+        var registration = await ExternalPlugin.ReadAsync(StageProbe(temp.Path, entry), confidenceBudgetMs: 1000);
         registration.Directory = temp.Path;
         await using var host = new ScreenFixture(typeof(Observer));
         await host.Screen.InvokeAsync(() =>
