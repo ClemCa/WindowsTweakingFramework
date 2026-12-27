@@ -14,7 +14,7 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
     private Task<int>? exit;
     private BindingSession session = null!;
     private int depth;
-    private long confidenceDeadline;
+    private long immediateDeadline;
     private Task tail = Task.CompletedTask;
     private int queued;
     internal override Task ConfidenceReady => tail;
@@ -138,19 +138,23 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
         }
     }
 
-    internal JsonElement Confidence(int id, object?[] args)
+    private bool handlingCall;
+    internal bool CanReplyNow => handlingCall || queued == 0 && depth == 0;
+
+    internal JsonElement Immediate(int id, object?[] args)
     {
-        if (stopped || queued != 0 || depth != 0 || !Screen.CheckAccess())
-            throw new InvalidOperationException("Plugin is busy scoring another request.");
-        confidenceDeadline = Environment.TickCount64 + confidenceBudgetMs;
+        if (stopped || !CanReplyNow || !Screen.CheckAccess())
+            throw new InvalidOperationException("Plugin is busy handling another request.");
+        long previous = immediateDeadline;
+        if (previous == 0) immediateDeadline = Environment.TickCount64 + confidenceBudgetMs;
         try
         {
             var response = NestedAsync(id, args);
-            if (!response.IsCompleted) throw new InvalidOperationException("Confidence must return immediately.");
+            if (!response.IsCompleted) throw new InvalidOperationException("Callback must return immediately.");
             return response.GetAwaiter().GetResult();
         }
         catch (Exception error) { Fail(error); throw; }
-        finally { confidenceDeadline = 0; }
+        finally { immediateDeadline = previous; }
     }
 
     private Dictionary<Dependency, long>? collecting;
@@ -170,7 +174,7 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
         Send(new { callback = id, args, release = session.ExpiredCallbacks() });
         while (true)
         {
-            var message = confidenceDeadline != 0 ? ReceiveConfidence() :
+            var message = immediateDeadline != 0 ? ReceiveImmediate() :
                 await messages.Reader.ReadAsync(exchange!.Token);
             exchange?.Token.ThrowIfCancellationRequested();
             Stopping.ThrowIfCancellationRequested();
@@ -184,16 +188,19 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
             {
                 var previous = Dependency.Collecting;
                 var previousReads = collecting;
+                var previousCall = handlingCall;
                 HashSet<Dependency>? sources = reads == null ? null : [];
                 ValueTask<object?> pending;
                 try
                 {
                     collecting = reads;
                     Dependency.Collecting = sources;
+                    handlingCall = true;
                     pending = session.InvokeAsync(call.GetString()!, message);
                 }
                 finally
                 {
+                    handlingCall = previousCall;
                     collecting = previousReads;
                     Dependency.Collecting = previous;
                     if (sources != null)
@@ -245,10 +252,12 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
             while (await reader.ReadLineAsync() is { } line)
             {
                 var message = JsonSerializer.Deserialize<JsonElement>(line);
-                if (message.TryGetProperty("queryReady", out var ready))
+                if (message.TryGetProperty("cancel", out var cancel))
+                    _ = Screen.InvokeAsync(() => session.Cancel(cancel.GetInt32()));
+                else if (message.TryGetProperty("ready", out var ready))
                 {
                     int id = ready.GetInt32();
-                    _ = Screen.InvokeAsync(() => session.QueryReady(id));
+                    _ = Screen.InvokeAsync(() => session.CallbackReady(id));
                 }
                 else if (message.TryGetProperty("computed", out var computed))
                 {
@@ -269,11 +278,11 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
         catch (Exception e) { messages.Writer.TryComplete(e); }
     }
 
-    private JsonElement ReceiveConfidence()
+    private JsonElement ReceiveImmediate()
     {
         // The SDK needs synchronous results. Bound the wait locally even if the
         // thread pool is busy or the child stops reading its input completely.
-        long remaining = confidenceDeadline - Environment.TickCount64;
+        long remaining = immediateDeadline - Environment.TickCount64;
         if (remaining > 0)
         {
             if (messages.Reader.TryRead(out var message)) return message;
@@ -298,6 +307,6 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
     public override void Dispose()
     {
         StopTransport();
-        session?.StopQueries();
+        session?.StopCallbacks();
     }
 }

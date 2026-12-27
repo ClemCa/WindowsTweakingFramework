@@ -12,13 +12,16 @@ func QueryText(text string) QueryBuilder {
 	return func() *QueryResult { return NewQueryResult(text) }
 }
 
-type pendingQuery struct {
+// UiBuilder constructs the loaded node on the display thread.
+type UiBuilder func() *UiNode
+
+type pendingCallback struct {
 	Pending int `json:"pending"`
 }
 
-func asyncQuery(process func(context.Context) (QueryBuilder, error)) pendingQuery {
+func deferred[T any, B ~func() T](process func(context.Context) (B, error)) pendingCallback {
 	ctx, cancel := context.WithCancel(context.Background())
-	var build QueryBuilder
+	var build B
 	var err error
 	ready := make(chan struct{})
 	var id int
@@ -48,10 +51,10 @@ func asyncQuery(process func(context.Context) (QueryBuilder, error)) pendingQuer
 			}
 			close(ready)
 			if ctx.Err() == nil {
-				send(map[string]int{"queryReady": id})
+				send(map[string]int{"ready": id})
 			}
 		}()
 		build, err = process(ctx)
 	}()
-	return pendingQuery{id}
+	return pendingCallback{id}
 }

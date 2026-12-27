@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <PluginVersion Condition="'$(PluginVersion)' == ''">1.0</PluginVersion>
+    <PluginName Condition="'$(PluginName)' == ''">$(PluginId)</PluginName>
+    <EntryExtension>$([System.IO.Path]::GetExtension('$(Entry)'))</EntryExtension>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../core/WindowsTweakingFramework.Core.csproj" />
+    <EmbeddedResource Include="$(Entry)" LogicalName="wtf.desktop$(EntryExtension)" Condition="'$(Entry)' != ''" />
+    <EmbeddedResource Include="$(TrayIcon)" LogicalName="tray.png" Condition="'$(TrayIcon)' != ''" />
+    <EmbeddedResource Include="../ts/dist/index.js;../ts/dist/api.js;../ts/dist/runtime.js"
+                      LogicalName="wtf.sdk.%(Filename)%(Extension)" Condition="'$(EntryExtension)' == '.mjs'" />
+  </ItemGroup>
+  <Target Name="DesktopMetadata" BeforeTargets="CoreCompile">
+    <Error Condition="'$(EntryExtension)' != '.exe' and '$(EntryExtension)' != '.mjs'" Text="Set Entry to an absolute Go .exe or Node .mjs path." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(PluginId)', '\A[a-z0-9][a-z0-9._-]{0,63}\z'))" Text="Set PluginId to a valid plugin ID." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(PluginName)', '\A[\p{L}\d][\p{L}\d ._-]{0,79}\z'))" Text="Invalid PluginName." />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(PluginVersion)', '\A[0-9.]+\z'))" Text="Invalid PluginVersion." />
+    <WriteLinesToFile File="$(IntermediateOutputPath)Entry.g.cs" Overwrite="true" WriteOnlyWhenDifferent="true"
+      Lines="using WindowsTweakingFramework%3B
+      [Plugin(&quot;$(PluginId)&quot;, Name = &quot;$(PluginName)&quot;, Version = &quot;$(PluginVersion)&quot;, Permissions = PluginPermissions.Desktop, ApiVersion = Framework.ApiVersion)]
+      public sealed class Entry : DesktopPlugin { public override void Initialize() =&gt; throw new System.NotSupportedException(&quot;Update TaskbarDesktop for SDK desktop plugins.&quot;)%3B }" />
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)Entry.g.cs" />
+    </ItemGroup>
+  </Target>
+</Project>

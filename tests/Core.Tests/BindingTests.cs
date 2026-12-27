@@ -3,6 +3,7 @@ using System.Text.Json;
 using WindowsTweakingFramework.Hosting;
 using WindowsTweakingFramework.Drawing;
 using WindowsTweakingFramework.Queries;
+using WindowsTweakingFramework.Rendering;
 using TemporaryDirectory = WindowsTweakingFramework.Tests.ModuleTests.TemporaryDirectory;
 
 namespace WindowsTweakingFramework.Tests;
@@ -296,6 +297,15 @@ public class BindingTests
         });
         using var timeout = new CancellationTokenSource(8000);
         await UntilAsync(host, () => Observer.Messages.Get(new("reply", BusShape.Any)) != null, timeout.Token);
+        await host.Screen.InvokeAsync(() =>
+        {
+            var row = Assert.Single(host.Screen.Settings.Snapshot());
+            var area = Engine.Instance.GetScreen(host.Screen.Monitor.Id);
+            using var renderer = new BarRenderer(0, area, software: true);
+            row.Render(renderer, area, [], () => { });
+        });
+        foreach (var flag in new[] { "restored", "cancelled", "loaded", "aborted", "sent" })
+            await UntilAsync(host, () => Observer.Messages.Get(new(flag, BusShape.Boolean))?.GetBoolean() == true, timeout.Token);
         var response = await host.Screen.InvokeAsync(() => Observer.Messages.SendAsync(
             new("request", BusShape.Any), new("reply", BusShape.Any),
             JsonSerializer.SerializeToElement("from C#")));

@@ -14,10 +14,13 @@ npm.cmd --prefix frameworks/ts ci
 npm.cmd --prefix frameworks/ts run build
 $env:WTF_BINDINGS = (Resolve-Path frameworks).Path
 dotnet test tests/Core.Tests -c Release
+& ./frameworks/desktop/test.ps1
 Remove-Item Env:WTF_BINDINGS
 ```
 
 Without `WTF_BINDINGS`, tests that launch foreign plugins are skipped. With it set, the tests launch real Go and TypeScript plugin processes on a simulated display. They cover failed initialization and the crash limit, malformed replies, unexpected exits, stalled callbacks, unload during a callback, and cancellation of stale query requests.
+
+The display probes also check clock and theme signals, settings restoration, immutable copies, on-demand rendering, bus replies and cancellation. The desktop script packages both probes in temporary directories and runs them through `TaskbarDesktop` without registration. It checks display access, keyboard subscriptions, nested menu callbacks and posted work. CI also regenerates both SDKs and checks for differences.
 
 ## Performance regression checks
 

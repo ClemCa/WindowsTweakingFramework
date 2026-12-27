@@ -1,4 +1,4 @@
-import { apiVersion, Plugin } from './api.js';
+import { apiVersion, DesktopPlugin, Plugin } from './api.js';
 import { listen } from './runtime.js';
 
 export * from './api.js';
@@ -18,5 +18,10 @@ export function run(metadata: Metadata, initialize: (plugin: Plugin) => void): v
     process.stdout.write(JSON.stringify({ ...metadata, apiVersion }));
     return;
   }
+  listen(apiVersion, initialize);
+}
+
+/** Initialize once per desktop inside an approved SDK package. */
+export function runDesktop(initialize: (plugin: DesktopPlugin) => void): void {
   listen(apiVersion, initialize);
 }

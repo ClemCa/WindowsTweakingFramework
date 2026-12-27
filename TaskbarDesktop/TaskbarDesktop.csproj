@@ -8,6 +8,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../TaskbarHost/Bindings/BindingApi.cs;../TaskbarHost/Bindings/WireSession.cs;../TaskbarHost/RuntimeProcess.cs" Link="Bindings/%(Filename)%(Extension)" />
     <ProjectReference Include="../core/WindowsTweakingFramework.Core.csproj" />
   </ItemGroup>
 </Project>

@@ -50,23 +50,29 @@ func AlignmentTopRight() *Alignment {
 func (self *Alignment) Vertical() AlignAxis {
 	return get[AlignAxis](&self.Reference, "Alignment.get_Vertical()", []any{})
 }
+func (self *Alignment) WithHorizontal(value AlignAxis) *Alignment {
+	return get[*Alignment](&self.Reference, "Alignment.set_Horizontal(AlignAxis)", []any{value})
+}
+func (self *Alignment) WithVertical(value AlignAxis) *Alignment {
+	return get[*Alignment](&self.Reference, "Alignment.set_Vertical(AlignAxis)", []any{value})
+}
 
 type AppMenu struct{ Reference }
 
-func NewAppMenu(name string, icon string, description string, lastLaunch string, launches string, installed string, actions []*MenuEntry) *AppMenu {
+func NewAppMenu(name string, icon string, description *string, lastLaunch string, launches string, installed *string, actions []*MenuEntry) *AppMenu {
 	return get[*AppMenu](nil, "AppMenu..ctor(String,String,String,String,String,String,IReadOnlyList<MenuEntry>)", []any{name, icon, description, lastLaunch, launches, installed, actions})
 }
 func (self *AppMenu) Actions() []*MenuEntry {
 	return get[[]*MenuEntry](&self.Reference, "AppMenu.get_Actions()", []any{})
 }
-func (self *AppMenu) Description() string {
-	return get[string](&self.Reference, "AppMenu.get_Description()", []any{})
+func (self *AppMenu) Description() *string {
+	return get[*string](&self.Reference, "AppMenu.get_Description()", []any{})
 }
 func (self *AppMenu) Icon() string {
 	return get[string](&self.Reference, "AppMenu.get_Icon()", []any{})
 }
-func (self *AppMenu) Installed() string {
-	return get[string](&self.Reference, "AppMenu.get_Installed()", []any{})
+func (self *AppMenu) Installed() *string {
+	return get[*string](&self.Reference, "AppMenu.get_Installed()", []any{})
 }
 func (self *AppMenu) LastLaunch() string {
 	return get[string](&self.Reference, "AppMenu.get_LastLaunch()", []any{})
@@ -77,17 +83,38 @@ func (self *AppMenu) Launches() string {
 func (self *AppMenu) Name() string {
 	return get[string](&self.Reference, "AppMenu.get_Name()", []any{})
 }
+func (self *AppMenu) WithActions(value []*MenuEntry) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_Actions(IReadOnlyList<MenuEntry>)", []any{value})
+}
+func (self *AppMenu) WithDescription(value *string) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_Description(String)", []any{value})
+}
+func (self *AppMenu) WithIcon(value string) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_Icon(String)", []any{value})
+}
+func (self *AppMenu) WithInstalled(value *string) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_Installed(String)", []any{value})
+}
+func (self *AppMenu) WithLastLaunch(value string) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_LastLaunch(String)", []any{value})
+}
+func (self *AppMenu) WithLaunches(value string) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_Launches(String)", []any{value})
+}
+func (self *AppMenu) WithName(value string) *AppMenu {
+	return get[*AppMenu](&self.Reference, "AppMenu.set_Name(String)", []any{value})
+}
 
 type ApplicationWindow struct{ Reference }
 
-func NewApplicationWindow(handle int, processId int, title string, monitorId string, minimized bool) *ApplicationWindow {
+func NewApplicationWindow(handle int, processId int, title string, monitorId *string, minimized bool) *ApplicationWindow {
 	return get[*ApplicationWindow](nil, "ApplicationWindow..ctor(IntPtr,UInt32,String,String,Boolean)", []any{handle, processId, title, monitorId, minimized})
 }
 func (self *ApplicationWindow) Activate() bool {
 	return get[bool](&self.Reference, "ApplicationWindow.Activate()", []any{})
 }
-func (self *ApplicationWindow) Executable() string {
-	return get[string](&self.Reference, "ApplicationWindow.get_Executable()", []any{})
+func (self *ApplicationWindow) Executable() *string {
+	return get[*string](&self.Reference, "ApplicationWindow.get_Executable()", []any{})
 }
 func (self *ApplicationWindow) Handle() int {
 	return get[int](&self.Reference, "ApplicationWindow.get_Handle()", []any{})
@@ -95,8 +122,8 @@ func (self *ApplicationWindow) Handle() int {
 func (self *ApplicationWindow) Minimized() bool {
 	return get[bool](&self.Reference, "ApplicationWindow.get_Minimized()", []any{})
 }
-func (self *ApplicationWindow) MonitorId() string {
-	return get[string](&self.Reference, "ApplicationWindow.get_MonitorId()", []any{})
+func (self *ApplicationWindow) MonitorId() *string {
+	return get[*string](&self.Reference, "ApplicationWindow.get_MonitorId()", []any{})
 }
 func (self *ApplicationWindow) ProcessId() int {
 	return get[int](&self.Reference, "ApplicationWindow.get_ProcessId()", []any{})
@@ -106,6 +133,21 @@ func (self *ApplicationWindow) Title() string {
 }
 func (self *ApplicationWindow) Toggle() bool {
 	return get[bool](&self.Reference, "ApplicationWindow.Toggle()", []any{})
+}
+func (self *ApplicationWindow) WithHandle(value int) *ApplicationWindow {
+	return get[*ApplicationWindow](&self.Reference, "ApplicationWindow.set_Handle(IntPtr)", []any{value})
+}
+func (self *ApplicationWindow) WithMinimized(value bool) *ApplicationWindow {
+	return get[*ApplicationWindow](&self.Reference, "ApplicationWindow.set_Minimized(Boolean)", []any{value})
+}
+func (self *ApplicationWindow) WithMonitorId(value *string) *ApplicationWindow {
+	return get[*ApplicationWindow](&self.Reference, "ApplicationWindow.set_MonitorId(String)", []any{value})
+}
+func (self *ApplicationWindow) WithProcessId(value int) *ApplicationWindow {
+	return get[*ApplicationWindow](&self.Reference, "ApplicationWindow.set_ProcessId(UInt32)", []any{value})
+}
+func (self *ApplicationWindow) WithTitle(value string) *ApplicationWindow {
+	return get[*ApplicationWindow](&self.Reference, "ApplicationWindow.set_Title(String)", []any{value})
 }
 
 type BusContract struct{ Reference }
@@ -118,6 +160,9 @@ func NewBusContractWithFields(id string, fields [][2]any) *BusContract {
 }
 func (self *BusContract) Id() string {
 	return get[string](&self.Reference, "BusContract.get_Id()", []any{})
+}
+func (self *BusContract) Message(values [][2]any) any {
+	return get[any](&self.Reference, "BusContract.Message(ValueTuple<String,Object>[])", []any{values})
 }
 func (self *BusContract) MessageFrom(value any) any {
 	return get[any](&self.Reference, "BusContract.MessageFrom(JsonElement)", []any{value})
@@ -163,6 +208,12 @@ func BusShapeString() *BusShape {
 	return get[*BusShape](nil, "BusShape.get_String()", []any{})
 }
 
+type ClockSignal struct{ Reference }
+
+func (self *ClockSignal) Value() string {
+	return get[string](&self.Reference, "ClockSignal.get_Value()", []any{})
+}
+
 type Color struct{ Reference }
 
 func NewColor(r int, g int, b int) *Color {
@@ -182,6 +233,18 @@ func (self *Color) G() int {
 }
 func (self *Color) R() int {
 	return get[int](&self.Reference, "Color.get_R()", []any{})
+}
+func (self *Color) WithA(value int) *Color {
+	return get[*Color](&self.Reference, "Color.set_A(Byte)", []any{value})
+}
+func (self *Color) WithB(value int) *Color {
+	return get[*Color](&self.Reference, "Color.set_B(Byte)", []any{value})
+}
+func (self *Color) WithG(value int) *Color {
+	return get[*Color](&self.Reference, "Color.set_G(Byte)", []any{value})
+}
+func (self *Color) WithR(value int) *Color {
+	return get[*Color](&self.Reference, "Color.set_R(Byte)", []any{value})
 }
 func ColorsBlack() *Color {
 	return get[*Color](nil, "Colors.Black()", []any{})
@@ -228,11 +291,71 @@ func (self *DesktopDisplay) Scale() float64 {
 func (self *DesktopDisplay) Width() int {
 	return get[int](&self.Reference, "DesktopDisplay.get_Width()", []any{})
 }
+func (self *DesktopDisplay) WithHeight(value int) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_Height(Int32)", []any{value})
+}
+func (self *DesktopDisplay) WithId(value string) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_Id(String)", []any{value})
+}
+func (self *DesktopDisplay) WithPrimary(value bool) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_Primary(Boolean)", []any{value})
+}
+func (self *DesktopDisplay) WithScale(value float64) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_Scale(Single)", []any{value})
+}
+func (self *DesktopDisplay) WithWidth(value int) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_Width(Int32)", []any{value})
+}
+func (self *DesktopDisplay) WithX(value int) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_X(Int32)", []any{value})
+}
+func (self *DesktopDisplay) WithY(value int) *DesktopDisplay {
+	return get[*DesktopDisplay](&self.Reference, "DesktopDisplay.set_Y(Int32)", []any{value})
+}
 func (self *DesktopDisplay) X() int {
 	return get[int](&self.Reference, "DesktopDisplay.get_X()", []any{})
 }
 func (self *DesktopDisplay) Y() int {
 	return get[int](&self.Reference, "DesktopDisplay.get_Y()", []any{})
+}
+
+type DesktopPlugin struct{ Reference }
+
+func (self *DesktopPlugin) Applications() []*ApplicationWindow {
+	return get[[]*ApplicationWindow](&self.Reference, "DesktopPlugin.get_Applications()", []any{})
+}
+func (self *DesktopPlugin) Disable() {
+	invoke(&self.Reference, "DesktopPlugin.Disable()", []any{})
+}
+func (self *DesktopPlugin) Displays() []*DesktopDisplay {
+	return get[[]*DesktopDisplay](&self.Reference, "DesktopPlugin.get_Displays()", []any{})
+}
+func (self *DesktopPlugin) ForegroundWindow() int {
+	return get[int](&self.Reference, "DesktopPlugin.get_ForegroundWindow()", []any{})
+}
+func (self *DesktopPlugin) HideOverlay() {
+	invoke(&self.Reference, "DesktopPlugin.HideOverlay()", []any{})
+}
+func (self *DesktopPlugin) Id() string {
+	return get[string](&self.Reference, "DesktopPlugin.get_Id()", []any{})
+}
+func (self *DesktopPlugin) Keyboard() *KeyboardBindings {
+	return get[*KeyboardBindings](&self.Reference, "DesktopPlugin.get_Keyboard()", []any{})
+}
+func (self *DesktopPlugin) ShowOverlay(draw func(*DrawContext, int, int), duration float64) {
+	invoke(&self.Reference, "DesktopPlugin.ShowOverlay(Action<DrawContext,Int32,Int32>,TimeSpan)", []any{draw, duration})
+}
+func (self *DesktopPlugin) TogglePalette(search func(string) []*MenuEntry) {
+	invoke(&self.Reference, "DesktopPlugin.TogglePalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme)", []any{search})
+}
+func (self *DesktopPlugin) TogglePaletteWithOptions(search func(string) []*MenuEntry, theme *PaletteTheme) {
+	invoke(&self.Reference, "DesktopPlugin.TogglePalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme)", []any{search, theme})
+}
+func (self *DesktopPlugin) TrayIcon(tooltip string, icon *string, menu func() []*MenuEntry) {
+	invoke(&self.Reference, "DesktopPlugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)", []any{tooltip, icon, menu})
+}
+func (self *DesktopPlugin) TrayIconWithOptions(tooltip string, icon *string, menu func() []*MenuEntry, click func()) {
+	invoke(&self.Reference, "DesktopPlugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)", []any{tooltip, icon, menu, click})
 }
 
 type DrawBatch struct{ Reference }
@@ -251,6 +374,18 @@ func (self *DrawBatch) Commands() []*DrawCommand {
 }
 func (self *DrawBatch) Shadow() *Shadow {
 	return get[*Shadow](&self.Reference, "DrawBatch.get_Shadow()", []any{})
+}
+func (self *DrawBatch) WithBounds(value *PixelRect) *DrawBatch {
+	return get[*DrawBatch](&self.Reference, "DrawBatch.set_Bounds(PixelRect)", []any{value})
+}
+func (self *DrawBatch) WithClip(value *PixelRect) *DrawBatch {
+	return get[*DrawBatch](&self.Reference, "DrawBatch.set_Clip(PixelRect)", []any{value})
+}
+func (self *DrawBatch) WithCommands(value []*DrawCommand) *DrawBatch {
+	return get[*DrawBatch](&self.Reference, "DrawBatch.set_Commands(IReadOnlyList<DrawCommand>)", []any{value})
+}
+func (self *DrawBatch) WithShadow(value *Shadow) *DrawBatch {
+	return get[*DrawBatch](&self.Reference, "DrawBatch.set_Shadow(Nullable<Shadow>)", []any{value})
 }
 
 type DrawChain struct{ Reference }
@@ -430,6 +565,18 @@ func (self *DrawEllipse) Stroke() *Paint {
 func (self *DrawEllipse) Thickness() float64 {
 	return get[float64](&self.Reference, "DrawEllipse.get_Thickness()", []any{})
 }
+func (self *DrawEllipse) WithFill(value *Paint) *DrawEllipse {
+	return get[*DrawEllipse](&self.Reference, "DrawEllipse.set_Fill(Nullable<Paint>)", []any{value})
+}
+func (self *DrawEllipse) WithRect(value *PixelRect) *DrawEllipse {
+	return get[*DrawEllipse](&self.Reference, "DrawEllipse.set_Rect(PixelRect)", []any{value})
+}
+func (self *DrawEllipse) WithStroke(value *Paint) *DrawEllipse {
+	return get[*DrawEllipse](&self.Reference, "DrawEllipse.set_Stroke(Nullable<Paint>)", []any{value})
+}
+func (self *DrawEllipse) WithThickness(value float64) *DrawEllipse {
+	return get[*DrawEllipse](&self.Reference, "DrawEllipse.set_Thickness(Single)", []any{value})
+}
 
 type DrawIcon struct{ Reference }
 
@@ -444,6 +591,15 @@ func (self *DrawIcon) Source() string {
 }
 func (self *DrawIcon) Tint() *Color {
 	return get[*Color](&self.Reference, "DrawIcon.get_Tint()", []any{})
+}
+func (self *DrawIcon) WithRect(value *PixelRect) *DrawIcon {
+	return get[*DrawIcon](&self.Reference, "DrawIcon.set_Rect(PixelRect)", []any{value})
+}
+func (self *DrawIcon) WithSource(value string) *DrawIcon {
+	return get[*DrawIcon](&self.Reference, "DrawIcon.set_Source(String)", []any{value})
+}
+func (self *DrawIcon) WithTint(value *Color) *DrawIcon {
+	return get[*DrawIcon](&self.Reference, "DrawIcon.set_Tint(Color)", []any{value})
 }
 
 type DrawPixels struct{ Reference }
@@ -462,6 +618,18 @@ func (self *DrawPixels) Rect() *PixelRect {
 }
 func (self *DrawPixels) Width() int {
 	return get[int](&self.Reference, "DrawPixels.get_Width()", []any{})
+}
+func (self *DrawPixels) WithHeight(value int) *DrawPixels {
+	return get[*DrawPixels](&self.Reference, "DrawPixels.set_Height(Int32)", []any{value})
+}
+func (self *DrawPixels) WithPixels(value []*Color) *DrawPixels {
+	return get[*DrawPixels](&self.Reference, "DrawPixels.set_Pixels(ReadOnlyMemory<Color>)", []any{value})
+}
+func (self *DrawPixels) WithRect(value *PixelRect) *DrawPixels {
+	return get[*DrawPixels](&self.Reference, "DrawPixels.set_Rect(PixelRect)", []any{value})
+}
+func (self *DrawPixels) WithWidth(value int) *DrawPixels {
+	return get[*DrawPixels](&self.Reference, "DrawPixels.set_Width(Int32)", []any{value})
 }
 
 type DrawRectangle struct{ Reference }
@@ -483,6 +651,21 @@ func (self *DrawRectangle) Stroke() *Paint {
 }
 func (self *DrawRectangle) Thickness() float64 {
 	return get[float64](&self.Reference, "DrawRectangle.get_Thickness()", []any{})
+}
+func (self *DrawRectangle) WithCornerRadius(value float64) *DrawRectangle {
+	return get[*DrawRectangle](&self.Reference, "DrawRectangle.set_CornerRadius(Single)", []any{value})
+}
+func (self *DrawRectangle) WithFill(value *Paint) *DrawRectangle {
+	return get[*DrawRectangle](&self.Reference, "DrawRectangle.set_Fill(Nullable<Paint>)", []any{value})
+}
+func (self *DrawRectangle) WithRect(value *PixelRect) *DrawRectangle {
+	return get[*DrawRectangle](&self.Reference, "DrawRectangle.set_Rect(PixelRect)", []any{value})
+}
+func (self *DrawRectangle) WithStroke(value *Paint) *DrawRectangle {
+	return get[*DrawRectangle](&self.Reference, "DrawRectangle.set_Stroke(Nullable<Paint>)", []any{value})
+}
+func (self *DrawRectangle) WithThickness(value float64) *DrawRectangle {
+	return get[*DrawRectangle](&self.Reference, "DrawRectangle.set_Thickness(Single)", []any{value})
 }
 
 type DrawText struct{ Reference }
@@ -511,6 +694,24 @@ func (self *DrawText) Text() string {
 func (self *DrawText) Typeface() *Typeface {
 	return get[*Typeface](&self.Reference, "DrawText.get_Typeface()", []any{})
 }
+func (self *DrawText) WithAlignment(value *Alignment) *DrawText {
+	return get[*DrawText](&self.Reference, "DrawText.set_Alignment(Alignment)", []any{value})
+}
+func (self *DrawText) WithColor(value *Paint) *DrawText {
+	return get[*DrawText](&self.Reference, "DrawText.set_Color(Paint)", []any{value})
+}
+func (self *DrawText) WithFontSize(value float64) *DrawText {
+	return get[*DrawText](&self.Reference, "DrawText.set_FontSize(Single)", []any{value})
+}
+func (self *DrawText) WithRect(value *PixelRect) *DrawText {
+	return get[*DrawText](&self.Reference, "DrawText.set_Rect(PixelRect)", []any{value})
+}
+func (self *DrawText) WithText(value string) *DrawText {
+	return get[*DrawText](&self.Reference, "DrawText.set_Text(String)", []any{value})
+}
+func (self *DrawText) WithTypeface(value *Typeface) *DrawText {
+	return get[*DrawText](&self.Reference, "DrawText.set_Typeface(Typeface)", []any{value})
+}
 
 type Edge int
 
@@ -522,10 +723,10 @@ const EdgeLeft Edge = 3
 type ExplorerTaskbar struct{ Reference }
 
 func (self *ExplorerTaskbar) DisposeAsync(done func(error)) {
-	start(&self.Reference, "ExplorerTaskbar.DisposeAsync()", []any{}, done)
+	start(&self.Reference, "ExplorerTaskbar.DisposeAsync()", []any{}, context.Background(), done)
 }
 func (self *ExplorerTaskbar) Exited(done func(error)) {
-	start(&self.Reference, "ExplorerTaskbar.get_Exited()", []any{}, done)
+	start(&self.Reference, "ExplorerTaskbar.get_Exited()", []any{}, context.Background(), done)
 }
 func ExplorerTaskbarIsReplaced() bool {
 	return get[bool](nil, "ExplorerTaskbar.get_IsReplaced()", []any{})
@@ -572,6 +773,18 @@ func GradientRadial(center *Color, edge *Color) *Gradient {
 func (self *Gradient) Start() *Color {
 	return get[*Color](&self.Reference, "Gradient.get_Start()", []any{})
 }
+func (self *Gradient) WithAngle(value float64) *Gradient {
+	return get[*Gradient](&self.Reference, "Gradient.set_Angle(Single)", []any{value})
+}
+func (self *Gradient) WithEnd(value *Color) *Gradient {
+	return get[*Gradient](&self.Reference, "Gradient.set_End(Color)", []any{value})
+}
+func (self *Gradient) WithIsRadial(value bool) *Gradient {
+	return get[*Gradient](&self.Reference, "Gradient.set_IsRadial(Boolean)", []any{value})
+}
+func (self *Gradient) WithStart(value *Color) *Gradient {
+	return get[*Gradient](&self.Reference, "Gradient.set_Start(Color)", []any{value})
+}
 
 type Hotkey struct{ Reference }
 
@@ -593,8 +806,8 @@ func (self *IBar) Background() *Color {
 func (self *IBar) Chain() *DrawChain {
 	return get[*DrawChain](&self.Reference, "IBar.get_Chain()", []any{})
 }
-func (self *IBar) ContextMenuId() string {
-	return get[string](&self.Reference, "IBar.get_ContextMenuId()", []any{})
+func (self *IBar) ContextMenuId() *string {
+	return get[*string](&self.Reference, "IBar.get_ContextMenuId()", []any{})
 }
 func (self *IBar) Edge() Edge {
 	return get[Edge](&self.Reference, "IBar.get_Edge()", []any{})
@@ -644,8 +857,8 @@ func (self *IBar) Regions() []*IRegion {
 func (self *IBar) Remove() {
 	invoke(&self.Reference, "IBar.Remove()", []any{})
 }
-func (self *IBar) ReplaceExplorerAsync(done func(*ExplorerTaskbar, error)) {
-	start(&self.Reference, "IBar.ReplaceExplorerAsync(CancellationToken)", []any{}, done)
+func (self *IBar) ReplaceExplorerAsync(ctx context.Context, done func(*ExplorerTaskbar, error)) {
+	start(&self.Reference, "IBar.ReplaceExplorerAsync(CancellationToken)", []any{}, ctx, done)
 }
 func (self *IBar) SetAutoHide(value *bool) {
 	invoke(&self.Reference, "IBar.set_AutoHide(Nullable<Boolean>)", []any{value})
@@ -653,7 +866,7 @@ func (self *IBar) SetAutoHide(value *bool) {
 func (self *IBar) SetBackground(value *Color) {
 	invoke(&self.Reference, "IBar.set_Background(Color)", []any{value})
 }
-func (self *IBar) SetContextMenuId(value string) {
+func (self *IBar) SetContextMenuId(value *string) {
 	invoke(&self.Reference, "IBar.set_ContextMenuId(String)", []any{value})
 }
 func (self *IBar) SetEdge(value Edge) {
@@ -689,7 +902,7 @@ func (self *IDesktop) Applications() []*ApplicationWindow {
 func (self *IDesktop) Bar(id string, edge Edge, thickness float64) *IBar {
 	return get[*IBar](&self.Reference, "IDesktop.Bar(String,Edge,Single,String)", []any{id, edge, thickness})
 }
-func (self *IDesktop) BarWithOptions(id string, edge Edge, thickness float64, monitorId string) *IBar {
+func (self *IDesktop) BarWithOptions(id string, edge Edge, thickness float64, monitorId *string) *IBar {
 	return get[*IBar](&self.Reference, "IDesktop.Bar(String,Edge,Single,String)", []any{id, edge, thickness, monitorId})
 }
 func (self *IDesktop) Bars() []*IBar {
@@ -899,10 +1112,10 @@ func (self *IPaletteAction) CopyImageWithOptions(draw func(*DrawContext)) bool {
 func (self *IPaletteAction) CopyText(text string) bool {
 	return get[bool](&self.Reference, "IPaletteAction.CopyText(String)", []any{text})
 }
-func (self *IPaletteAction) Feedback() string {
-	return get[string](&self.Reference, "IPaletteAction.get_Feedback()", []any{})
+func (self *IPaletteAction) Feedback() *string {
+	return get[*string](&self.Reference, "IPaletteAction.get_Feedback()", []any{})
 }
-func (self *IPaletteAction) SetFeedback(value string) {
+func (self *IPaletteAction) SetFeedback(value *string) {
 	invoke(&self.Reference, "IPaletteAction.set_Feedback(String)", []any{value})
 }
 
@@ -1052,6 +1265,9 @@ type IThemes struct{ Reference }
 func (self *IThemes) Add(id string, name string, theme *Theme) *IThemeContribution {
 	return get[*IThemeContribution](&self.Reference, "IThemes.Add(String,String,Theme)", []any{id, name, theme})
 }
+func (self *IThemes) Available() *ThemeListSignal {
+	return get[*ThemeListSignal](&self.Reference, "IThemes.get_Available()", []any{})
+}
 func (self *IThemes) Get(id string) *Theme {
 	return get[*Theme](&self.Reference, "IThemes.Get(String)", []any{id})
 }
@@ -1100,8 +1316,8 @@ func (self *IWidget) Remove() {
 func (self *IWidget) RequestedSize() *WidgetSizeRequest {
 	return get[*WidgetSizeRequest](&self.Reference, "IWidget.get_RequestedSize()", []any{})
 }
-func (self *IWidget) RunAsync(compute func() (any, error), apply func(any), done func(error)) {
-	start(&self.Reference, "IWidget.RunAsync(Func<CancellationToken,Task<JsonElement>>,Action<JsonElement>)", []any{compute, apply}, done)
+func (self *IWidget) RunAsync(compute func(context.Context) (any, error), apply func(any), done func(error)) {
+	start(&self.Reference, "IWidget.RunAsync(Func<CancellationToken,Task<JsonElement>>,Action<JsonElement>)", []any{compute, apply}, context.Background(), done)
 }
 func (self *IWidget) SetOrder(value int) {
 	invoke(&self.Reference, "IWidget.set_Order(Int32)", []any{value})
@@ -1236,6 +1452,18 @@ func (self *KeyEvent) Key() Key {
 func (self *KeyEvent) Modifiers() Modifiers {
 	return get[Modifiers](&self.Reference, "KeyEvent.get_Modifiers()", []any{})
 }
+func (self *KeyEvent) WithIsDown(value bool) *KeyEvent {
+	return get[*KeyEvent](&self.Reference, "KeyEvent.set_IsDown(Boolean)", []any{value})
+}
+func (self *KeyEvent) WithIsRepeat(value bool) *KeyEvent {
+	return get[*KeyEvent](&self.Reference, "KeyEvent.set_IsRepeat(Boolean)", []any{value})
+}
+func (self *KeyEvent) WithKey(value Key) *KeyEvent {
+	return get[*KeyEvent](&self.Reference, "KeyEvent.set_Key(Key)", []any{value})
+}
+func (self *KeyEvent) WithModifiers(value Modifiers) *KeyEvent {
+	return get[*KeyEvent](&self.Reference, "KeyEvent.set_Modifiers(Modifiers)", []any{value})
+}
 
 type KeyboardBindings struct{ Reference }
 
@@ -1296,17 +1524,38 @@ func (self *MenuEntry) Confidence() float64 {
 func (self *MenuEntry) Glyph() string {
 	return get[string](&self.Reference, "MenuEntry.get_Glyph()", []any{})
 }
-func (self *MenuEntry) Icon() string {
-	return get[string](&self.Reference, "MenuEntry.get_Icon()", []any{})
+func (self *MenuEntry) Icon() *string {
+	return get[*string](&self.Reference, "MenuEntry.get_Icon()", []any{})
 }
-func (self *MenuEntry) Id() string {
-	return get[string](&self.Reference, "MenuEntry.get_Id()", []any{})
+func (self *MenuEntry) Id() *string {
+	return get[*string](&self.Reference, "MenuEntry.get_Id()", []any{})
 }
 func (self *MenuEntry) InvokeRun() {
 	invoke(&self.Reference, "MenuEntry.get_Run()", []any{})
 }
 func (self *MenuEntry) Label() string {
 	return get[string](&self.Reference, "MenuEntry.get_Label()", []any{})
+}
+func (self *MenuEntry) WithCategory(value string) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Category(String)", []any{value})
+}
+func (self *MenuEntry) WithConfidence(value float64) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Confidence(Double)", []any{value})
+}
+func (self *MenuEntry) WithGlyph(value string) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Glyph(String)", []any{value})
+}
+func (self *MenuEntry) WithIcon(value *string) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Icon(String)", []any{value})
+}
+func (self *MenuEntry) WithId(value *string) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Id(String)", []any{value})
+}
+func (self *MenuEntry) WithLabel(value string) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Label(String)", []any{value})
+}
+func (self *MenuEntry) WithRun(value func()) *MenuEntry {
+	return get[*MenuEntry](&self.Reference, "MenuEntry.set_Run(Action)", []any{value})
 }
 
 type Modifiers int
@@ -1336,6 +1585,9 @@ type MonitorPreferences struct{ Reference }
 
 func (self *MonitorPreferences) Signal(key string, fallback any) *Signal {
 	return get[*Signal](&self.Reference, "MonitorPreferences.Signal(String,JsonElement)", []any{key, fallback})
+}
+func (self *MonitorPreferences) SignalWithStatus(key string, fallback any, status func(*string)) *Signal {
+	return get[*Signal](&self.Reference, "MonitorPreferences.Signal(String,JsonElement,Action<Exception>)", []any{key, fallback, status})
 }
 
 type Motion struct{ Reference }
@@ -1375,13 +1627,19 @@ func PaintFromGradient(gradient *Gradient) *Paint {
 func (self *Paint) Gradient() *Gradient {
 	return get[*Gradient](&self.Reference, "Paint.get_Gradient()", []any{})
 }
+func (self *Paint) WithColor(value *Color) *Paint {
+	return get[*Paint](&self.Reference, "Paint.set_Color(Color)", []any{value})
+}
+func (self *Paint) WithGradient(value *Gradient) *Paint {
+	return get[*Paint](&self.Reference, "Paint.set_Gradient(Gradient)", []any{value})
+}
 
 type PaletteResult struct{ Reference }
 
 func NewPaletteResult(heading string) *PaletteResult {
 	return get[*PaletteResult](nil, "PaletteResult..ctor(String,Func<IPaletteAction,Boolean>,String,Double,Action<DrawContext,Single,Single>,Action<DrawContext,Single>,String)", []any{heading})
 }
-func NewPaletteResultWithOptions(heading string, run func(*IPaletteAction) bool, actionLabel string, confidence float64, rightDrag func(*DrawContext, float64, float64), scroll func(*DrawContext, float64), inputHint string) *PaletteResult {
+func NewPaletteResultWithOptions(heading string, run func(*IPaletteAction) bool, actionLabel string, confidence float64, rightDrag func(*DrawContext, float64, float64), scroll func(*DrawContext, float64), inputHint *string) *PaletteResult {
 	return get[*PaletteResult](nil, "PaletteResult..ctor(String,Func<IPaletteAction,Boolean>,String,Double,Action<DrawContext,Single,Single>,Action<DrawContext,Single>,String)", []any{heading, run, actionLabel, confidence, rightDrag, scroll, inputHint})
 }
 func (self *PaletteResult) ActionLabel() string {
@@ -1393,8 +1651,8 @@ func (self *PaletteResult) Confidence() float64 {
 func (self *PaletteResult) Heading() string {
 	return get[string](&self.Reference, "PaletteResult.get_Heading()", []any{})
 }
-func (self *PaletteResult) InputHint() string {
-	return get[string](&self.Reference, "PaletteResult.get_InputHint()", []any{})
+func (self *PaletteResult) InputHint() *string {
+	return get[*string](&self.Reference, "PaletteResult.get_InputHint()", []any{})
 }
 func (self *PaletteResult) InvokeRightDrag(arg1 *DrawContext, arg2 float64, arg3 float64) {
 	invoke(&self.Reference, "PaletteResult.get_RightDrag(DrawContext,Single,Single)", []any{arg1, arg2, arg3})
@@ -1404,6 +1662,27 @@ func (self *PaletteResult) InvokeRun(arg *IPaletteAction) bool {
 }
 func (self *PaletteResult) InvokeScroll(arg1 *DrawContext, arg2 float64) {
 	invoke(&self.Reference, "PaletteResult.get_Scroll(DrawContext,Single)", []any{arg1, arg2})
+}
+func (self *PaletteResult) WithActionLabel(value string) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_ActionLabel(String)", []any{value})
+}
+func (self *PaletteResult) WithConfidence(value float64) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_Confidence(Double)", []any{value})
+}
+func (self *PaletteResult) WithHeading(value string) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_Heading(String)", []any{value})
+}
+func (self *PaletteResult) WithInputHint(value *string) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_InputHint(String)", []any{value})
+}
+func (self *PaletteResult) WithRightDrag(value func(*DrawContext, float64, float64)) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_RightDrag(Action<DrawContext,Single,Single>)", []any{value})
+}
+func (self *PaletteResult) WithRun(value func(*IPaletteAction) bool) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_Run(Func<IPaletteAction,Boolean>)", []any{value})
+}
+func (self *PaletteResult) WithScroll(value func(*DrawContext, float64)) *PaletteResult {
+	return get[*PaletteResult](&self.Reference, "PaletteResult.set_Scroll(Action<DrawContext,Single>)", []any{value})
 }
 
 type PaletteTheme struct{ Reference }
@@ -1432,6 +1711,12 @@ func (self *PaletteTheme) HighlightMatches() bool {
 func (self *PaletteTheme) Input() *Color {
 	return get[*Color](&self.Reference, "PaletteTheme.get_Input()", []any{})
 }
+func (self *PaletteTheme) Logo(image string) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Logo(Stream,Single)", []any{image})
+}
+func (self *PaletteTheme) LogoWithOptions(image string, size float64) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Logo(Stream,Single)", []any{image, size})
+}
 func (self *PaletteTheme) Muted() *Color {
 	return get[*Color](&self.Reference, "PaletteTheme.get_Muted()", []any{})
 }
@@ -1447,8 +1732,8 @@ func (self *PaletteTheme) SearchBox(width float64, height float64, fill *Paint, 
 func (self *PaletteTheme) SearchBoxWithOptions(width float64, height float64, fill *Paint, font *Typeface, fontSize float64, radius float64) *PaletteTheme {
 	return get[*PaletteTheme](&self.Reference, "PaletteTheme.SearchBox(Single,Single,Paint,Typeface,Single,Single)", []any{width, height, fill, font, fontSize, radius})
 }
-func (self *PaletteTheme) SearchHint() string {
-	return get[string](&self.Reference, "PaletteTheme.get_SearchHint()", []any{})
+func (self *PaletteTheme) SearchHint() *string {
+	return get[*string](&self.Reference, "PaletteTheme.get_SearchHint()", []any{})
 }
 func (self *PaletteTheme) Selection() *Paint {
 	return get[*Paint](&self.Reference, "PaletteTheme.get_Selection()", []any{})
@@ -1459,11 +1744,41 @@ func (self *PaletteTheme) TabToConfirm() bool {
 func (self *PaletteTheme) TextColors(text *Color, matches *Color, selection *Paint) *PaletteTheme {
 	return get[*PaletteTheme](&self.Reference, "PaletteTheme.TextColors(Color,Color,Paint)", []any{text, matches, selection})
 }
-func (self *PaletteTheme) Title() string {
-	return get[string](&self.Reference, "PaletteTheme.get_Title()", []any{})
+func (self *PaletteTheme) Title() *string {
+	return get[*string](&self.Reference, "PaletteTheme.get_Title()", []any{})
 }
 func (self *PaletteTheme) Unstyled() *PaletteTheme {
 	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Unstyled()", []any{})
+}
+func (self *PaletteTheme) WithAccent(value *Color) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Accent(Color)", []any{value})
+}
+func (self *PaletteTheme) WithBackground(value *Color) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Background(Color)", []any{value})
+}
+func (self *PaletteTheme) WithForeground(value *Color) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Foreground(Color)", []any{value})
+}
+func (self *PaletteTheme) WithHighlightMatches(value bool) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_HighlightMatches(Boolean)", []any{value})
+}
+func (self *PaletteTheme) WithInput(value *Color) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Input(Color)", []any{value})
+}
+func (self *PaletteTheme) WithMuted(value *Color) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Muted(Color)", []any{value})
+}
+func (self *PaletteTheme) WithSearchHint(value *string) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_SearchHint(String)", []any{value})
+}
+func (self *PaletteTheme) WithSelection(value *Paint) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Selection(Paint)", []any{value})
+}
+func (self *PaletteTheme) WithTabToConfirm(value bool) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_TabToConfirm(Boolean)", []any{value})
+}
+func (self *PaletteTheme) WithTitle(value *string) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.set_Title(String)", []any{value})
 }
 
 type PixelCanvas struct{ Reference }
@@ -1491,6 +1806,12 @@ type PixelPoint struct{ Reference }
 
 func NewPixelPoint(x float64, y float64) *PixelPoint {
 	return get[*PixelPoint](nil, "PixelPoint..ctor(Single,Single)", []any{x, y})
+}
+func (self *PixelPoint) WithX(value float64) *PixelPoint {
+	return get[*PixelPoint](&self.Reference, "PixelPoint.set_X(Single)", []any{value})
+}
+func (self *PixelPoint) WithY(value float64) *PixelPoint {
+	return get[*PixelPoint](&self.Reference, "PixelPoint.set_Y(Single)", []any{value})
 }
 func (self *PixelPoint) X() float64 {
 	return get[float64](&self.Reference, "PixelPoint.get_X()", []any{})
@@ -1522,6 +1843,18 @@ func (self *PixelRect) Height() float64 {
 func (self *PixelRect) Width() float64 {
 	return get[float64](&self.Reference, "PixelRect.get_Width()", []any{})
 }
+func (self *PixelRect) WithHeight(value float64) *PixelRect {
+	return get[*PixelRect](&self.Reference, "PixelRect.set_Height(Single)", []any{value})
+}
+func (self *PixelRect) WithWidth(value float64) *PixelRect {
+	return get[*PixelRect](&self.Reference, "PixelRect.set_Width(Single)", []any{value})
+}
+func (self *PixelRect) WithX(value float64) *PixelRect {
+	return get[*PixelRect](&self.Reference, "PixelRect.set_X(Single)", []any{value})
+}
+func (self *PixelRect) WithY(value float64) *PixelRect {
+	return get[*PixelRect](&self.Reference, "PixelRect.set_Y(Single)", []any{value})
+}
 func (self *PixelRect) X() float64 {
 	return get[float64](&self.Reference, "PixelRect.get_X()", []any{})
 }
@@ -1543,11 +1876,23 @@ func (self *PixelSize) Height() float64 {
 func (self *PixelSize) Width() float64 {
 	return get[float64](&self.Reference, "PixelSize.get_Width()", []any{})
 }
+func (self *PixelSize) WithHeight(value float64) *PixelSize {
+	return get[*PixelSize](&self.Reference, "PixelSize.set_Height(Single)", []any{value})
+}
+func (self *PixelSize) WithWidth(value float64) *PixelSize {
+	return get[*PixelSize](&self.Reference, "PixelSize.set_Width(Single)", []any{value})
+}
 
 type Plugin struct{ Reference }
 
 func (self *Plugin) Bus() *PluginBus {
 	return get[*PluginBus](&self.Reference, "Plugin.get_Bus()", []any{})
+}
+func (self *Plugin) Clock() *ClockSignal {
+	return get[*ClockSignal](&self.Reference, "Plugin.get_Clock(Nullable<TimeSpan>,Nullable<Double>,Nullable<Double>,Nullable<Double>)", []any{})
+}
+func (self *Plugin) ClockWithOptions(interval *float64, seconds *float64, minutes *float64, hours *float64) *ClockSignal {
+	return get[*ClockSignal](&self.Reference, "Plugin.get_Clock(Nullable<TimeSpan>,Nullable<Double>,Nullable<Double>,Nullable<Double>)", []any{interval, seconds, minutes, hours})
 }
 func (self *Plugin) Config() *PluginConfig {
 	return get[*PluginConfig](&self.Reference, "Plugin.get_Config()", []any{})
@@ -1560,6 +1905,11 @@ func (self *Plugin) ContributionType(id string) *Contributions {
 }
 func (self *Plugin) Desktop() *IDesktop {
 	return get[*IDesktop](&self.Reference, "Plugin.get_Desktop()", []any{})
+}
+func (self *Plugin) Every(intervalMs float64, work func(context.Context) error) *IDisposable {
+	return get[*IDisposable](&self.Reference, "Plugin.Every(TimeSpan,Func<CancellationToken,Task>)", []any{intervalMs, func(_ bool) pendingCallback {
+		return deferred(func(ctx context.Context) (func() any, error) { return func() any { return nil }, work(ctx) })
+	}})
 }
 func (self *Plugin) Id() string {
 	return get[string](&self.Reference, "Plugin.get_Id()", []any{})
@@ -1606,8 +1956,8 @@ func (self *Plugin) QueryWithOptions(id string, maxResults int) *QuerySession {
 func (self *Plugin) QueryProcessor(id string, prepare func(string) *QueryPlan) *QueryProcessor {
 	return get[*QueryProcessor](&self.Reference, "Plugin.QueryProcessor(String,Func<String,QueryPlan>)", []any{id, prepare})
 }
-func (self *Plugin) RunAsync(compute func() (any, error), apply func(any), done func(error)) {
-	start(&self.Reference, "Plugin.RunAsync(Func<CancellationToken,Task<JsonElement>>,Action<JsonElement>)", []any{compute, apply}, done)
+func (self *Plugin) RunAsync(compute func(context.Context) (any, error), apply func(any), done func(error)) {
+	start(&self.Reference, "Plugin.RunAsync(Func<CancellationToken,Task<JsonElement>>,Action<JsonElement>)", []any{compute, apply}, context.Background(), done)
 }
 func (self *Plugin) Settings() *SettingsPage {
 	return get[*SettingsPage](&self.Reference, "Plugin.get_Settings()", []any{})
@@ -1627,10 +1977,10 @@ func (self *Plugin) Stopping() bool {
 func (self *Plugin) Themes() *IThemes {
 	return get[*IThemes](&self.Reference, "Plugin.get_Themes()", []any{})
 }
-func (self *Plugin) TrayIcon(tooltip string, icon string, menu func() []*MenuEntry) {
+func (self *Plugin) TrayIcon(tooltip string, icon *string, menu func() []*MenuEntry) {
 	invoke(&self.Reference, "Plugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)", []any{tooltip, icon, menu})
 }
-func (self *Plugin) TrayIconWithOptions(tooltip string, icon string, menu func() []*MenuEntry, click func()) {
+func (self *Plugin) TrayIconWithOptions(tooltip string, icon *string, menu func() []*MenuEntry, click func()) {
 	invoke(&self.Reference, "Plugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)", []any{tooltip, icon, menu, click})
 }
 
@@ -1648,6 +1998,9 @@ func (self *PluginBus) Publish(contract *BusContract, data any) {
 func (self *PluginBus) Send(request *BusContract, reply *BusContract, data any) any {
 	return get[any](&self.Reference, "PluginBus.Send(BusContract,BusContract,JsonElement)", []any{request, reply, data})
 }
+func (self *PluginBus) SendAsync(request *BusContract, reply *BusContract, data any, done func(any, error)) {
+	start(&self.Reference, "PluginBus.SendAsync(BusContract,BusContract,JsonElement)", []any{request, reply, data}, context.Background(), done)
+}
 func (self *PluginBus) Set(contract *BusContract, data any) {
 	invoke(&self.Reference, "PluginBus.Set(BusContract,JsonElement)", []any{contract, data})
 }
@@ -1660,17 +2013,20 @@ type PluginConfig struct{ Reference }
 func (self *PluginConfig) PerMonitor() *MonitorPreferences {
 	return get[*MonitorPreferences](&self.Reference, "PluginConfig.get_PerMonitor()", []any{})
 }
-func (self *PluginConfig) ReadAsync(key string, fallback any, done func(any, error)) {
-	start(&self.Reference, "PluginConfig.ReadAsync(String,JsonElement,CancellationToken)", []any{key, fallback}, done)
+func (self *PluginConfig) ReadAsync(ctx context.Context, key string, fallback any, done func(any, error)) {
+	start(&self.Reference, "PluginConfig.ReadAsync(String,JsonElement,CancellationToken)", []any{key, fallback}, ctx, done)
 }
-func (self *PluginConfig) RemoveAsync(key string, done func(error)) {
-	start(&self.Reference, "PluginConfig.RemoveAsync(String,CancellationToken)", []any{key}, done)
+func (self *PluginConfig) RemoveAsync(ctx context.Context, key string, done func(error)) {
+	start(&self.Reference, "PluginConfig.RemoveAsync(String,CancellationToken)", []any{key}, ctx, done)
 }
 func (self *PluginConfig) Signal(key string, fallback any) *Signal {
 	return get[*Signal](&self.Reference, "PluginConfig.Signal(String,JsonElement)", []any{key, fallback})
 }
-func (self *PluginConfig) WriteAsync(key string, value any, done func(error)) {
-	start(&self.Reference, "PluginConfig.WriteAsync(String,JsonElement,CancellationToken)", []any{key, value}, done)
+func (self *PluginConfig) SignalWithStatus(key string, fallback any, status func(*string)) *Signal {
+	return get[*Signal](&self.Reference, "PluginConfig.Signal(String,JsonElement,Action<Exception>)", []any{key, fallback, status})
+}
+func (self *PluginConfig) WriteAsync(ctx context.Context, key string, value any, done func(error)) {
+	start(&self.Reference, "PluginConfig.WriteAsync(String,JsonElement,CancellationToken)", []any{key, value}, ctx, done)
 }
 
 type PluginData struct{ Reference }
@@ -1687,17 +2043,17 @@ func (self *PluginData) Update(initial any, update func(any) any) any {
 
 type PluginMetadata struct{ Reference }
 
-func NewPluginMetadata(id string, name string, author string, description string, version string, website string) *PluginMetadata {
+func NewPluginMetadata(id string, name string, author *string, description *string, version *string, website *string) *PluginMetadata {
 	return get[*PluginMetadata](nil, "PluginMetadata..ctor(String,String,String,String,String,String)", []any{id, name, author, description, version, website})
 }
 func (self *PluginMetadata) ApiVersion() int {
 	return get[int](&self.Reference, "PluginMetadata.get_ApiVersion()", []any{})
 }
-func (self *PluginMetadata) Author() string {
-	return get[string](&self.Reference, "PluginMetadata.get_Author()", []any{})
+func (self *PluginMetadata) Author() *string {
+	return get[*string](&self.Reference, "PluginMetadata.get_Author()", []any{})
 }
-func (self *PluginMetadata) Description() string {
-	return get[string](&self.Reference, "PluginMetadata.get_Description()", []any{})
+func (self *PluginMetadata) Description() *string {
+	return get[*string](&self.Reference, "PluginMetadata.get_Description()", []any{})
 }
 func (self *PluginMetadata) Id() string {
 	return get[string](&self.Reference, "PluginMetadata.get_Id()", []any{})
@@ -1705,11 +2061,32 @@ func (self *PluginMetadata) Id() string {
 func (self *PluginMetadata) Name() string {
 	return get[string](&self.Reference, "PluginMetadata.get_Name()", []any{})
 }
-func (self *PluginMetadata) Version() string {
-	return get[string](&self.Reference, "PluginMetadata.get_Version()", []any{})
+func (self *PluginMetadata) Version() *string {
+	return get[*string](&self.Reference, "PluginMetadata.get_Version()", []any{})
 }
-func (self *PluginMetadata) Website() string {
-	return get[string](&self.Reference, "PluginMetadata.get_Website()", []any{})
+func (self *PluginMetadata) Website() *string {
+	return get[*string](&self.Reference, "PluginMetadata.get_Website()", []any{})
+}
+func (self *PluginMetadata) WithApiVersion(value int) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_ApiVersion(Int32)", []any{value})
+}
+func (self *PluginMetadata) WithAuthor(value *string) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_Author(String)", []any{value})
+}
+func (self *PluginMetadata) WithDescription(value *string) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_Description(String)", []any{value})
+}
+func (self *PluginMetadata) WithId(value string) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_Id(String)", []any{value})
+}
+func (self *PluginMetadata) WithName(value string) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_Name(String)", []any{value})
+}
+func (self *PluginMetadata) WithVersion(value *string) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_Version(String)", []any{value})
+}
+func (self *PluginMetadata) WithWebsite(value *string) *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "PluginMetadata.set_Website(String)", []any{value})
 }
 
 type Point struct{ Reference }
@@ -1719,6 +2096,12 @@ func NewPoint(x *PositionValue, y *PositionValue) *Point {
 }
 func PointFromValueTuple(tuple [2]any) *Point {
 	return get[*Point](nil, "Point.op_Implicit(ValueTuple<Single,Single>)", []any{tuple})
+}
+func (self *Point) WithX(value *PositionValue) *Point {
+	return get[*Point](&self.Reference, "Point.set_X(PositionValue)", []any{value})
+}
+func (self *Point) WithY(value *PositionValue) *Point {
+	return get[*Point](&self.Reference, "Point.set_Y(PositionValue)", []any{value})
 }
 func (self *Point) X() *PositionValue {
 	return get[*PositionValue](&self.Reference, "Point.get_X()", []any{})
@@ -1749,23 +2132,38 @@ func (self *PositionValue) Unit() PositionUnit {
 func (self *PositionValue) Value() float64 {
 	return get[float64](&self.Reference, "PositionValue.get_Value()", []any{})
 }
+func (self *PositionValue) WithUnit(value PositionUnit) *PositionValue {
+	return get[*PositionValue](&self.Reference, "PositionValue.set_Unit(PositionUnit)", []any{value})
+}
+func (self *PositionValue) WithValue(value float64) *PositionValue {
+	return get[*PositionValue](&self.Reference, "PositionValue.set_Value(Single)", []any{value})
+}
 
 type QueryInput struct{ Reference }
 
 func NewQueryInput() *QueryInput {
 	return get[*QueryInput](nil, "QueryInput..ctor(Action<Single,Single>,Action<Single>,String)", []any{})
 }
-func NewQueryInputWithOptions(rightDrag func(float64, float64), scroll func(float64), hint string) *QueryInput {
+func NewQueryInputWithOptions(rightDrag func(float64, float64), scroll func(float64), hint *string) *QueryInput {
 	return get[*QueryInput](nil, "QueryInput..ctor(Action<Single,Single>,Action<Single>,String)", []any{rightDrag, scroll, hint})
 }
-func (self *QueryInput) Hint() string {
-	return get[string](&self.Reference, "QueryInput.get_Hint()", []any{})
+func (self *QueryInput) Hint() *string {
+	return get[*string](&self.Reference, "QueryInput.get_Hint()", []any{})
 }
 func (self *QueryInput) InvokeRightDrag(arg1 float64, arg2 float64) {
 	invoke(&self.Reference, "QueryInput.get_RightDrag(Single,Single)", []any{arg1, arg2})
 }
 func (self *QueryInput) InvokeScroll(obj float64) {
 	invoke(&self.Reference, "QueryInput.get_Scroll(Single)", []any{obj})
+}
+func (self *QueryInput) WithHint(value *string) *QueryInput {
+	return get[*QueryInput](&self.Reference, "QueryInput.set_Hint(String)", []any{value})
+}
+func (self *QueryInput) WithRightDrag(value func(float64, float64)) *QueryInput {
+	return get[*QueryInput](&self.Reference, "QueryInput.set_RightDrag(Action<Single,Single>)", []any{value})
+}
+func (self *QueryInput) WithScroll(value func(float64)) *QueryInput {
+	return get[*QueryInput](&self.Reference, "QueryInput.set_Scroll(Action<Single>)", []any{value})
 }
 
 type QueryPlan struct{ Reference }
@@ -1774,7 +2172,7 @@ func NewQueryPlanWithCancellation(confidence float64, process func(bool) *QueryR
 	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, process})
 }
 func NewQueryPlanAsync(confidence float64, process func(context.Context) (QueryBuilder, error)) *QueryPlan {
-	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, func(_ bool) pendingQuery { return asyncQuery(process) }})
+	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, func(_ bool) pendingCallback { return deferred(process) }})
 }
 func NewQueryPlan(confidence float64, process func() *QueryResult) *QueryPlan {
 	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<QueryResult>)", []any{confidence, process})
@@ -1782,8 +2180,17 @@ func NewQueryPlan(confidence float64, process func() *QueryResult) *QueryPlan {
 func (self *QueryPlan) Confidence() float64 {
 	return get[float64](&self.Reference, "QueryPlan.get_Confidence()", []any{})
 }
-func (self *QueryPlan) InvokeProcess(done func(*QueryResult, error)) {
-	start(&self.Reference, "QueryPlan.get_Process(CancellationToken)", []any{}, done)
+func (self *QueryPlan) InvokeProcess(ctx context.Context, done func(*QueryResult, error)) {
+	start(&self.Reference, "QueryPlan.get_Process(CancellationToken)", []any{}, ctx, done)
+}
+func (self *QueryPlan) WithConfidence(value float64) *QueryPlan {
+	return get[*QueryPlan](&self.Reference, "QueryPlan.set_Confidence(Double)", []any{value})
+}
+func (self *QueryPlan) WithProcess(value func(bool) *QueryResult) *QueryPlan {
+	return get[*QueryPlan](&self.Reference, "QueryPlan.set_Process(Func<CancellationToken,ValueTask<QueryResult>>)", []any{value})
+}
+func (self *QueryPlan) WithProcessAsync(process func(context.Context) (QueryBuilder, error)) *QueryPlan {
+	return get[*QueryPlan](&self.Reference, "QueryPlan.set_Process(Func<CancellationToken,ValueTask<QueryResult>>)", []any{func(_ bool) pendingCallback { return deferred(process) }})
 }
 
 type QueryPreview struct{ Reference }
@@ -1839,6 +2246,21 @@ func (self *QueryResult) InvokePreview(obj *DrawContext) {
 func (self *QueryResult) Title() string {
 	return get[string](&self.Reference, "QueryResult.get_Title()", []any{})
 }
+func (self *QueryResult) WithAction(value func(*IPaletteAction) bool) *QueryResult {
+	return get[*QueryResult](&self.Reference, "QueryResult.set_Action(Func<IPaletteAction,Boolean>)", []any{value})
+}
+func (self *QueryResult) WithActionLabel(value string) *QueryResult {
+	return get[*QueryResult](&self.Reference, "QueryResult.set_ActionLabel(String)", []any{value})
+}
+func (self *QueryResult) WithInput(value *QueryInput) *QueryResult {
+	return get[*QueryResult](&self.Reference, "QueryResult.set_Input(QueryInput)", []any{value})
+}
+func (self *QueryResult) WithPreview(value func(*DrawContext)) *QueryResult {
+	return get[*QueryResult](&self.Reference, "QueryResult.set_Preview(Action<DrawContext>)", []any{value})
+}
+func (self *QueryResult) WithTitle(value string) *QueryResult {
+	return get[*QueryResult](&self.Reference, "QueryResult.set_Title(String)", []any{value})
+}
 
 type QuerySession struct{ Reference }
 
@@ -1863,11 +2285,26 @@ type Rect struct{ Reference }
 func NewRect(x *PositionValue, y *PositionValue, width *SizeValue, height *SizeValue) *Rect {
 	return get[*Rect](nil, "Rect..ctor(PositionValue,PositionValue,SizeValue,SizeValue)", []any{x, y, width, height})
 }
+func RectFromValueTuple(tuple [4]any) *Rect {
+	return get[*Rect](nil, "Rect.op_Implicit(ValueTuple<Single,Single,Single,Single>)", []any{tuple})
+}
 func (self *Rect) Height() *SizeValue {
 	return get[*SizeValue](&self.Reference, "Rect.get_Height()", []any{})
 }
 func (self *Rect) Width() *SizeValue {
 	return get[*SizeValue](&self.Reference, "Rect.get_Width()", []any{})
+}
+func (self *Rect) WithHeight(value *SizeValue) *Rect {
+	return get[*Rect](&self.Reference, "Rect.set_Height(SizeValue)", []any{value})
+}
+func (self *Rect) WithWidth(value *SizeValue) *Rect {
+	return get[*Rect](&self.Reference, "Rect.set_Width(SizeValue)", []any{value})
+}
+func (self *Rect) WithX(value *PositionValue) *Rect {
+	return get[*Rect](&self.Reference, "Rect.set_X(PositionValue)", []any{value})
+}
+func (self *Rect) WithY(value *PositionValue) *Rect {
+	return get[*Rect](&self.Reference, "Rect.set_Y(PositionValue)", []any{value})
 }
 func (self *Rect) X() *PositionValue {
 	return get[*PositionValue](&self.Reference, "Rect.get_X()", []any{})
@@ -1884,11 +2321,11 @@ func (self *SettingsPage) Id() string {
 func (self *SettingsPage) Page(sharedId string) *SettingsPage {
 	return get[*SettingsPage](&self.Reference, "SettingsPage.Page(String,String)", []any{sharedId})
 }
-func (self *SettingsPage) PageWithOptions(sharedId string, title string) *SettingsPage {
+func (self *SettingsPage) PageWithOptions(sharedId string, title *string) *SettingsPage {
 	return get[*SettingsPage](&self.Reference, "SettingsPage.Page(String,String)", []any{sharedId, title})
 }
-func (self *SettingsPage) SharedId() string {
-	return get[string](&self.Reference, "SettingsPage.get_SharedId()", []any{})
+func (self *SettingsPage) SharedId() *string {
+	return get[*string](&self.Reference, "SettingsPage.get_SharedId()", []any{})
 }
 func (self *SettingsPage) Title() string {
 	return get[string](&self.Reference, "SettingsPage.get_Title()", []any{})
@@ -1920,6 +2357,18 @@ func (self *Shadow) Blur() float64 {
 func (self *Shadow) Color() *Color {
 	return get[*Color](&self.Reference, "Shadow.get_Color()", []any{})
 }
+func (self *Shadow) WithBlur(value float64) *Shadow {
+	return get[*Shadow](&self.Reference, "Shadow.set_Blur(Single)", []any{value})
+}
+func (self *Shadow) WithColor(value *Color) *Shadow {
+	return get[*Shadow](&self.Reference, "Shadow.set_Color(Color)", []any{value})
+}
+func (self *Shadow) WithX(value float64) *Shadow {
+	return get[*Shadow](&self.Reference, "Shadow.set_X(Single)", []any{value})
+}
+func (self *Shadow) WithY(value float64) *Shadow {
+	return get[*Shadow](&self.Reference, "Shadow.set_Y(Single)", []any{value})
+}
 func (self *Shadow) X() float64 {
 	return get[float64](&self.Reference, "Shadow.get_X()", []any{})
 }
@@ -1947,20 +2396,23 @@ type ShellLink struct{ Reference }
 func NewShellLink(name string, path string) *ShellLink {
 	return get[*ShellLink](nil, "ShellLink..ctor(String,String,String)", []any{name, path})
 }
-func NewShellLinkWithOptions(name string, path string, target string) *ShellLink {
+func NewShellLinkWithOptions(name string, path string, target *string) *ShellLink {
 	return get[*ShellLink](nil, "ShellLink..ctor(String,String,String)", []any{name, path, target})
 }
-func (self *ShellLink) Description() string {
-	return get[string](&self.Reference, "ShellLink.get_Description()", []any{})
+func (self *ShellLink) Description() *string {
+	return get[*string](&self.Reference, "ShellLink.get_Description()", []any{})
 }
 func (self *ShellLink) Icon() string {
 	return get[string](&self.Reference, "ShellLink.get_Icon()", []any{})
 }
+func (self *ShellLink) Installed() *string {
+	return get[*string](&self.Reference, "ShellLink.get_Installed()", []any{})
+}
 func (self *ShellLink) Launch() bool {
 	return get[bool](&self.Reference, "ShellLink.Launch()", []any{})
 }
-func (self *ShellLink) Logo() string {
-	return get[string](&self.Reference, "ShellLink.get_Logo()", []any{})
+func (self *ShellLink) Logo() *string {
+	return get[*string](&self.Reference, "ShellLink.get_Logo()", []any{})
 }
 func (self *ShellLink) Name() string {
 	return get[string](&self.Reference, "ShellLink.get_Name()", []any{})
@@ -1974,8 +2426,26 @@ func (self *ShellLink) Path() string {
 func (self *ShellLink) ShowProperties() bool {
 	return get[bool](&self.Reference, "ShellLink.ShowProperties()", []any{})
 }
-func (self *ShellLink) Target() string {
-	return get[string](&self.Reference, "ShellLink.get_Target()", []any{})
+func (self *ShellLink) Target() *string {
+	return get[*string](&self.Reference, "ShellLink.get_Target()", []any{})
+}
+func (self *ShellLink) WithDescription(value *string) *ShellLink {
+	return get[*ShellLink](&self.Reference, "ShellLink.set_Description(String)", []any{value})
+}
+func (self *ShellLink) WithInstalled(value *string) *ShellLink {
+	return get[*ShellLink](&self.Reference, "ShellLink.set_Installed(Nullable<DateOnly>)", []any{value})
+}
+func (self *ShellLink) WithLogo(value *string) *ShellLink {
+	return get[*ShellLink](&self.Reference, "ShellLink.set_Logo(String)", []any{value})
+}
+func (self *ShellLink) WithName(value string) *ShellLink {
+	return get[*ShellLink](&self.Reference, "ShellLink.set_Name(String)", []any{value})
+}
+func (self *ShellLink) WithPath(value string) *ShellLink {
+	return get[*ShellLink](&self.Reference, "ShellLink.set_Path(String)", []any{value})
+}
+func (self *ShellLink) WithTarget(value *string) *ShellLink {
+	return get[*ShellLink](&self.Reference, "ShellLink.set_Target(String)", []any{value})
 }
 func ShellLinksIcon(parsingName string) string {
 	return get[string](nil, "ShellLinks.Icon(String)", []any{parsingName})
@@ -1983,23 +2453,23 @@ func ShellLinksIcon(parsingName string) string {
 func ShellLinksPrograms() []*ShellLink {
 	return get[[]*ShellLink](nil, "ShellLinks.Programs()", []any{})
 }
-func ShellLinksRecentStartAsync(done func([]*ShellLink, error)) {
-	start(nil, "ShellLinks.RecentStartAsync(Int32,CancellationToken)", []any{}, done)
+func ShellLinksRecentStartAsync(ctx context.Context, done func([]*ShellLink, error)) {
+	start(nil, "ShellLinks.RecentStartAsync(Int32,CancellationToken)", []any{}, ctx, done)
 }
-func ShellLinksRecentStartAsyncWithOptions(count int, done func([]*ShellLink, error)) {
-	start(nil, "ShellLinks.RecentStartAsync(Int32,CancellationToken)", []any{count}, done)
+func ShellLinksRecentStartAsyncWithOptions(ctx context.Context, count int, done func([]*ShellLink, error)) {
+	start(nil, "ShellLinks.RecentStartAsync(Int32,CancellationToken)", []any{count}, ctx, done)
 }
-func ShellLinksStartAsync(done func(*StartApps, error)) {
-	start(nil, "ShellLinks.StartAsync(CancellationToken)", []any{}, done)
+func ShellLinksStartAsync(ctx context.Context, done func(*StartApps, error)) {
+	start(nil, "ShellLinks.StartAsync(CancellationToken)", []any{}, ctx, done)
 }
-func ShellLinksStartUsageAsync(done func([]*StartUsage, error)) {
-	start(nil, "ShellLinks.StartUsageAsync(CancellationToken)", []any{}, done)
+func ShellLinksStartUsageAsync(ctx context.Context, done func([]*StartUsage, error)) {
+	start(nil, "ShellLinks.StartUsageAsync(CancellationToken)", []any{}, ctx, done)
 }
 func ShellLinksTaskbarPins() []*ShellLink {
 	return get[[]*ShellLink](nil, "ShellLinks.TaskbarPins()", []any{})
 }
-func ShellLinksWaitForChangeAsync(done func(error)) {
-	start(nil, "ShellLinks.WaitForChangeAsync(CancellationToken)", []any{}, done)
+func ShellLinksWaitForChangeAsync(ctx context.Context, done func(error)) {
+	start(nil, "ShellLinks.WaitForChangeAsync(CancellationToken)", []any{}, ctx, done)
 }
 
 type Signal struct{ Reference }
@@ -2028,6 +2498,12 @@ func (self *Size) Height() *SizeValue {
 func (self *Size) Width() *SizeValue {
 	return get[*SizeValue](&self.Reference, "Size.get_Width()", []any{})
 }
+func (self *Size) WithHeight(value *SizeValue) *Size {
+	return get[*Size](&self.Reference, "Size.set_Height(SizeValue)", []any{value})
+}
+func (self *Size) WithWidth(value *SizeValue) *Size {
+	return get[*Size](&self.Reference, "Size.set_Width(SizeValue)", []any{value})
+}
 
 type SizeUnit int
 
@@ -2051,6 +2527,12 @@ func (self *SizeValue) Unit() SizeUnit {
 }
 func (self *SizeValue) Value() float64 {
 	return get[float64](&self.Reference, "SizeValue.get_Value()", []any{})
+}
+func (self *SizeValue) WithUnit(value SizeUnit) *SizeValue {
+	return get[*SizeValue](&self.Reference, "SizeValue.set_Unit(SizeUnit)", []any{value})
+}
+func (self *SizeValue) WithValue(value float64) *SizeValue {
+	return get[*SizeValue](&self.Reference, "SizeValue.set_Value(Single)", []any{value})
 }
 
 type StartAnchor int
@@ -2097,6 +2579,15 @@ func (self *StartUsage) Launches() int {
 func (self *StartUsage) Link() *ShellLink {
 	return get[*ShellLink](&self.Reference, "StartUsage.get_Link()", []any{})
 }
+func (self *StartUsage) WithLastLaunchFileTime(value int) *StartUsage {
+	return get[*StartUsage](&self.Reference, "StartUsage.set_LastLaunchFileTime(Int64)", []any{value})
+}
+func (self *StartUsage) WithLaunches(value int) *StartUsage {
+	return get[*StartUsage](&self.Reference, "StartUsage.set_Launches(UInt32)", []any{value})
+}
+func (self *StartUsage) WithLink(value *ShellLink) *StartUsage {
+	return get[*StartUsage](&self.Reference, "StartUsage.set_Link(ShellLink)", []any{value})
+}
 
 type StrokeLine struct{ Reference }
 
@@ -2114,6 +2605,18 @@ func (self *StrokeLine) Start() *PixelPoint {
 }
 func (self *StrokeLine) Thickness() float64 {
 	return get[float64](&self.Reference, "StrokeLine.get_Thickness()", []any{})
+}
+func (self *StrokeLine) WithColor(value *Paint) *StrokeLine {
+	return get[*StrokeLine](&self.Reference, "StrokeLine.set_Color(Paint)", []any{value})
+}
+func (self *StrokeLine) WithEnd(value *PixelPoint) *StrokeLine {
+	return get[*StrokeLine](&self.Reference, "StrokeLine.set_End(PixelPoint)", []any{value})
+}
+func (self *StrokeLine) WithStart(value *PixelPoint) *StrokeLine {
+	return get[*StrokeLine](&self.Reference, "StrokeLine.set_Start(PixelPoint)", []any{value})
+}
+func (self *StrokeLine) WithThickness(value float64) *StrokeLine {
+	return get[*StrokeLine](&self.Reference, "StrokeLine.set_Thickness(Single)", []any{value})
 }
 func TaskbarApplications() string {
 	return get[string](nil, "Taskbar.Applications()", []any{})
@@ -2184,6 +2687,36 @@ func (self *Theme) Surface() *Color {
 func (self *Theme) Tile() *Color {
 	return get[*Color](&self.Reference, "Theme.get_Tile()", []any{})
 }
+func (self *Theme) WithAccent(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Accent(Color)", []any{value})
+}
+func (self *Theme) WithBackground(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Background(Color)", []any{value})
+}
+func (self *Theme) WithBorder(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Border(Color)", []any{value})
+}
+func (self *Theme) WithDivider(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Divider(Color)", []any{value})
+}
+func (self *Theme) WithForeground(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Foreground(Color)", []any{value})
+}
+func (self *Theme) WithMuted(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Muted(Color)", []any{value})
+}
+func (self *Theme) WithPressed(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Pressed(Color)", []any{value})
+}
+func (self *Theme) WithSelection(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Selection(Color)", []any{value})
+}
+func (self *Theme) WithSurface(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Surface(Color)", []any{value})
+}
+func (self *Theme) WithTile(value *Color) *Theme {
+	return get[*Theme](&self.Reference, "Theme.set_Tile(Color)", []any{value})
+}
 
 type ThemeInfo struct{ Reference }
 
@@ -2198,6 +2731,21 @@ func (self *ThemeInfo) Name() string {
 }
 func (self *ThemeInfo) Owner() *PluginMetadata {
 	return get[*PluginMetadata](&self.Reference, "ThemeInfo.get_Owner()", []any{})
+}
+func (self *ThemeInfo) WithId(value string) *ThemeInfo {
+	return get[*ThemeInfo](&self.Reference, "ThemeInfo.set_Id(String)", []any{value})
+}
+func (self *ThemeInfo) WithName(value string) *ThemeInfo {
+	return get[*ThemeInfo](&self.Reference, "ThemeInfo.set_Name(String)", []any{value})
+}
+func (self *ThemeInfo) WithOwner(value *PluginMetadata) *ThemeInfo {
+	return get[*ThemeInfo](&self.Reference, "ThemeInfo.set_Owner(PluginMetadata)", []any{value})
+}
+
+type ThemeListSignal struct{ Reference }
+
+func (self *ThemeListSignal) Value() []*ThemeInfo {
+	return get[[]*ThemeInfo](&self.Reference, "ThemeListSignal.get_Value()", []any{})
 }
 
 type Typeface struct{ Reference }
@@ -2219,6 +2767,15 @@ func (self *Typeface) Italic() bool {
 }
 func (self *Typeface) Weight() int {
 	return get[int](&self.Reference, "Typeface.get_Weight()", []any{})
+}
+func (self *Typeface) WithFamily(value string) *Typeface {
+	return get[*Typeface](&self.Reference, "Typeface.set_Family(String)", []any{value})
+}
+func (self *Typeface) WithItalic(value bool) *Typeface {
+	return get[*Typeface](&self.Reference, "Typeface.set_Italic(Boolean)", []any{value})
+}
+func (self *Typeface) WithWeight(value int) *Typeface {
+	return get[*Typeface](&self.Reference, "Typeface.set_Weight(Int32)", []any{value})
 }
 func Auto() *Length {
 	return get[*Length](nil, "UI.get_Auto()", []any{})
@@ -2294,6 +2851,9 @@ func IconDynamic(source func() string) *UiNode {
 }
 func IconDynamicWithOptions(source func() string, onHover func(bool), inHover func(bool), onPressed func(bool), inPressed func(bool), animation *Motion) *UiNode {
 	return get[*UiNode](nil, "UI.Icon(Func<String>,Action<Boolean>,Action<Boolean>,Action<Boolean>,Action<Boolean>,Motion)", []any{source, onHover, inHover, onPressed, inPressed, animation})
+}
+func OnDemand(load func(context.Context) (UiBuilder, error), placeholder *UiNode) *UiNode {
+	return get[*UiNode](nil, "UI.OnDemand(Func<CancellationToken,Task<UiNode>>,UiNode)", []any{func(_ bool) pendingCallback { return deferred(load) }, placeholder})
 }
 func Percent(value float64) *Length {
 	return get[*Length](nil, "UI.Percent(Single)", []any{value})
@@ -2477,4 +3037,10 @@ func (self *WidgetSizeRequest) Height() *SizeValue {
 }
 func (self *WidgetSizeRequest) Width() *SizeValue {
 	return get[*SizeValue](&self.Reference, "WidgetSizeRequest.get_Width()", []any{})
+}
+func (self *WidgetSizeRequest) WithHeight(value *SizeValue) *WidgetSizeRequest {
+	return get[*WidgetSizeRequest](&self.Reference, "WidgetSizeRequest.set_Height(Nullable<SizeValue>)", []any{value})
+}
+func (self *WidgetSizeRequest) WithWidth(value *SizeValue) *WidgetSizeRequest {
+	return get[*WidgetSizeRequest](&self.Reference, "WidgetSizeRequest.set_Width(Nullable<SizeValue>)", []any{value})
 }

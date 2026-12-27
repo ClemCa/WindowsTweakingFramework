@@ -31,6 +31,12 @@ jobs:
           node-version: '26'
           cache: npm
           cache-dependency-path: frameworks/ts/package-lock.json
+      - name: Verify generated SDKs
+        run: |
+          dotnet run --project frameworks/generate
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gofmt -w frameworks/go/api.go
+          git diff --exit-code -- frameworks/go/api.go frameworks/ts/src/api.ts
       - name: Build Go counter and probe
         run: |
           go -C frameworks/go test ./...
@@ -45,6 +51,8 @@ jobs:
           npm.cmd --prefix frameworks/ts run build
       - name: Build tests
         run: dotnet build tests/Core.Tests -c Release
+      - name: Test packaged desktop plugins
+        run: ./frameworks/desktop/test.ps1
       - name: Run process security tests as a standard user
         run: ./.github/scripts/test-process.ps1
       - name: Run core and binding tests

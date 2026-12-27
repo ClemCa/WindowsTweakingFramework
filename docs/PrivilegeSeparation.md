@@ -38,7 +38,9 @@ public sealed class Example : DesktopPlugin
 
 Run `TaskbarHost.exe register Example.dll` or register a [single executable](ExecutablePlugins.md). The host reads DLL metadata without loading the assembly. It asks an EXE to describe itself at low integrity. Both use the same permission check and consent dialog. Review the source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
 
-The supervisor checks the private copy against the approved SHA-256 before launching one process per plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTweakingFramework\DesktopPlugins`.
+The supervisor checks the private copy against the approved SHA-256 before launching each desktop plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTweakingFramework\DesktopPlugins`.
+
+For [Go and TypeScript desktop plugins](Bindings.md#desktop-plugins), approval covers the package DLL, including its embedded entry file and any embedded SDK modules. `TaskbarDesktop` extracts them into the build directory and starts a job-managed child with the same standard-user permissions. Node itself comes from the machine’s installation. Ordinary display plugins continue to run at low integrity.
 
 `TaskbarDesktop.exe` supplies an STA thread and a Windows Forms message loop. `DesktopPlugin.TrayIcon` takes a tooltip, embedded PNG resource name or null, a menu callback evaluated on each opening, and an optional left-click callback. Ordinary display plugins can also use `Plugin.TrayIcon` with an icon path at low integrity.
 

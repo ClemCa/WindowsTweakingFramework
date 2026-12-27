@@ -44,9 +44,57 @@ func main() {
 			}
 		})
 		bus := p.Bus()
+		if _, err := time.Parse(time.RFC3339Nano, p.Clock().Value()); err != nil {
+			panic(err)
+		}
+		theme := p.Themes().Add("probe", "Probe", tb.NewTheme())
+		theme.Update(func(t *tb.Theme) *tb.Theme { return t.WithAccent(tb.NewColor(1, 2, 3)) })
+		if len(p.Themes().Available().Value()) == 0 || theme.Theme().Accent().R() != 1 {
+			panic("theme update failed")
+		}
+		entry := tb.NewMenuEntryAction("test", func() {})
+		p.Menu("probe.menu", func() []*tb.MenuEntry { return []*tb.MenuEntry{entry} })
+		if p.MenuEntries("probe.menu")[0].Label() != "test" {
+			panic("menu callback failed")
+		}
+		id := "id"
+		if entry.WithId(&id).WithConfidence(.75).Confidence() != .75 || entry.Id() != nil {
+			panic("menu copy failed")
+		}
+		installed := "2026-03-01"
+		if *tb.NewShellLink("test", "test").WithInstalled(&installed).Installed() != installed {
+			panic("date failed")
+		}
+		mark := func(name string) { bus.Set(tb.NewBusContract(name, tb.BusShapeBoolean()), true) }
+		ctx, cancel := context.WithCancel(context.Background())
+		tb.ShellLinksWaitForChangeAsync(ctx, func(err error) {
+			if errors.Is(err, context.Canceled) {
+				mark("aborted")
+			}
+		})
+		cancel()
+		p.Config().PerMonitor().SignalWithStatus("status", true, func(err *string) {
+			if err != nil {
+				panic(*err)
+			}
+			mark("restored")
+		})
+		var timer *tb.IDisposable
+		timer = p.Every(10, func(ctx context.Context) error {
+			tb.Post(func() { timer.Dispose() })
+			<-ctx.Done()
+			tb.Post(func() { mark("cancelled") })
+			return nil
+		})
+		p.Settings().Widget("lazy", tb.OnDemand(func(ctx context.Context) (tb.UiBuilder, error) {
+			return func() *tb.UiNode {
+				mark("loaded")
+				return tb.Text("ready")
+			}, nil
+		}, nil))
 		tb.NewQueryPlanAsync(1, func(context.Context) (tb.QueryBuilder, error) {
 			return nil, errors.New("lookup failed")
-		}).InvokeProcess(func(_ *tb.QueryResult, err error) {
+		}).InvokeProcess(context.Background(), func(_ *tb.QueryResult, err error) {
 			if err != nil {
 				bus.Set(tb.NewBusContract("failure", tb.BusShapeString()), err.Error())
 			}
@@ -68,7 +116,7 @@ func main() {
 				return func() *tb.QueryResult { return tb.NewQueryResult(owner + ":" + text) }, nil
 			})
 		})
-		p.RunAsync(func() (any, error) { return 9, nil }, func(value any) {
+		p.RunAsync(func(context.Context) (any, error) { return 9, nil }, func(value any) {
 			bus.Set(tb.NewBusContract("computed", tb.BusShapeInteger()), value)
 		}, func(err error) {
 			if err != nil {
@@ -80,11 +128,16 @@ func main() {
 		bus.Handle(request, reply, func(data any) any {
 			return map[string]any{"owner": p.Id(), "payload": data}
 		})
+		bus.SendAsync(request, reply, "async", func(value any, err error) {
+			if err == nil && value.(map[string]any)["payload"] == "async" {
+				mark("sent")
+			}
+		})
 		p.Desktop().WhenAvailable("bar", func(bar *tb.IBar) {
 			bar.SetOrder(42)
 			bus.Set(reply, bus.Send(request, reply, []any{"nested", 1}))
 		})
-		p.Config().ReadAsync("test", 7, func(value any, err error) {
+		p.Config().ReadAsync(context.Background(), "test", 7, func(value any, err error) {
 			if err != nil {
 				panic(err)
 			}

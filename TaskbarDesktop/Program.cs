@@ -38,7 +38,8 @@ internal static class Program
             using var surfaces = plugin.Surfaces;
             using var context = new WindowsFormsSynchronizationContext();
             SynchronizationContext.SetSynchronizationContext(context);
-            plugin.Initialize();
+            using var binding = DesktopBinding.Open(assembly, plugin);
+            if (binding == null) plugin.Initialize();
             ready.WriteLine("READY");
             ready.Flush();
             Application.Run();

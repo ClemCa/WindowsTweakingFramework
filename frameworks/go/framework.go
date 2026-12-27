@@ -2,6 +2,7 @@
 package tweakingframework
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -111,6 +112,15 @@ func Run(metadata Metadata, initialize func(*Plugin)) {
 		}{metadata, ApiVersion})
 		return
 	}
+	listen(initialize)
+}
+
+// RunDesktop initializes one desktop instance inside an approved SDK package.
+func RunDesktop(initialize func(*DesktopPlugin)) {
+	listen(initialize)
+}
+
+func listen(initialize any) {
 	callbacks[0] = reflect.ValueOf(initialize)
 	send(map[string]int{"apiVersion": ApiVersion})
 	for {
@@ -173,15 +183,25 @@ func invoke(target *Reference, name string, args []any) json.RawMessage {
 	return request(target, name, args, 0)
 }
 
-func start(target *Reference, name string, args []any, done any) {
+func start(target *Reference, name string, args []any, ctx context.Context, done any) {
 	fn := reflect.ValueOf(done)
 	var id int
-	id = save(func(value json.RawMessage, failure *string) {
+	var stop func() bool
+	var cancel context.CancelFunc
+	finish := func(value json.RawMessage, failure *string) {
+		if stop != nil {
+			stop()
+		}
+		if cancel != nil {
+			cancel()
+		}
 		mu.Lock()
 		delete(callbacks, id)
 		mu.Unlock()
 		var err error
-		if failure != nil {
+		if ctx.Err() != nil && failure != nil {
+			err = ctx.Err()
+		} else if failure != nil {
 			err = errors.New(*failure)
 		}
 		values := []reflect.Value{reflect.ValueOf(&err).Elem()}
@@ -191,16 +211,25 @@ func start(target *Reference, name string, args []any, done any) {
 			values = append([]reflect.Value{v.Elem()}, values...)
 		}
 		fn.Call(values)
-	})
+	}
+	id = save(finish)
+	if ctx.Err() != nil {
+		message := ctx.Err().Error()
+		finish(json.RawMessage("null"), &message)
+		return
+	}
 	if len(args) > 0 {
-		if fn, ok := args[0].(func() (any, error)); ok {
+		if fn, ok := args[0].(func(context.Context) (any, error)); ok {
 			args[0] = id
 			request(target, name, args, id)
-			go computeAsync(id, fn)
+			var worker context.Context
+			worker, cancel = context.WithCancel(ctx)
+			go computeAsync(id, func() (any, error) { return fn(worker) })
 			return
 		}
 	}
 	request(target, name, args, id)
+	stop = context.AfterFunc(ctx, func() { send(map[string]int{"cancel": id}) })
 }
 
 func computeAsync(id int, compute func() (any, error)) {

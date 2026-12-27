@@ -71,7 +71,7 @@ function dispatch(message: any) {
   } catch (error) { return { error: String(error) }; }
 }
 
-export function call(target: number, name: string, args: unknown[], async = false): any {
+export function call(target: number, name: string, args: unknown[], async = false, signal?: AbortSignal): any {
   if (!active) throw new Error('Use post() to call the framework outside a screen callback.');
   while (args.length && args.at(-1) === undefined) args.pop();
   function invoke(complete?: number) {
@@ -85,15 +85,25 @@ export function call(target: number, name: string, args: unknown[], async = fals
   }
   if (!async) return invoke();
   return new Promise((resolve, reject) => {
-    const id = save((value: unknown, error: string | null) => error ? reject(new Error(error)) : resolve(value), true);
-    if (name.includes('.RunAsync(')) {
-      const compute = args[0] as () => Promise<unknown>;
-      args[0] = id;
-      invoke(id);
-      setImmediate(() => Promise.resolve().then(compute)
-        .then(value => send({ computed: id, value: value ?? null }))
-        .catch(error => send({ computed: id, error: String(error) })));
-    } else invoke(id);
+    signal?.throwIfAborted();
+    const worker = name.includes('.RunAsync(') ? new AbortController() : undefined;
+    const cancel = () => send({ cancel: id });
+    const id = save((value: unknown, error: string | null) => {
+      signal?.removeEventListener('abort', cancel);
+      if (error !== null) {
+        worker?.abort();
+        reject(signal?.aborted ? signal.reason : new Error(error));
+      } else resolve(value);
+    }, true);
+    const compute = args[0] as (signal: AbortSignal) => Promise<unknown>;
+    if (worker) args[0] = id;
+    try { invoke(id); }
+    catch (error) { callbacks.delete(id); throw error; }
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener('abort', cancel, { once: true });
+    if (worker) setImmediate(() => Promise.resolve().then(() => compute(worker.signal))
+      .then(value => send({ computed: id, value: value ?? null }))
+      .catch(error => send({ computed: id, error: String(error) })));
   });
 }
 
@@ -108,9 +118,9 @@ export function postAsync<T>(action: () => T): Promise<T> {
   }));
 }
 
-export function asyncQuery<T extends Remote>(
+export function deferred<T extends Remote | void>(
   process: (signal: AbortSignal) => Promise<string | T | (() => T)>,
-  text: (value: string) => T,
+  text?: (value: string) => T,
 ) {
   const controller = new AbortController();
   let build: () => T | { error: string };
@@ -123,10 +133,10 @@ export function asyncQuery<T extends Remote>(
     if (controller.signal.aborted) return;
     try {
       const result = await process(controller.signal);
-      build = () => typeof result === 'string' ? text(result) :
+      build = () => typeof result === 'string' ? text!(result) :
         typeof result === 'function' ? result() : result;
     } catch (error) { build = () => ({ error: String(error) }); }
-    if (!controller.signal.aborted) send({ queryReady: pending });
+    if (!controller.signal.aborted) send({ ready: pending });
   });
   return { pending };
 }
