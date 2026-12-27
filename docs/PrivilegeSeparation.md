@@ -42,6 +42,8 @@ The supervisor checks the private copy against the approved SHA-256 before launc
 
 `TaskbarDesktop.exe` supplies an STA thread and a Windows Forms message loop. `DesktopPlugin.TrayIcon` takes a tooltip, embedded PNG resource name or null, a menu callback evaluated on each opening, and an optional left-click callback. Ordinary display plugins can also use `Plugin.TrayIcon` with an icon path at low integrity.
 
+Both tray menus use the framework’s default menu styling and respect Windows contrast themes. Plugin menus show just the actions, with the tooltip as the accessible name. Return an empty list to skip opening the menu.
+
 `Keyboard.Hotkey(Key.K, ToggleSearch, Modifiers.Win | Modifiers.Ctrl)` registers a desktop shortcut. Check the returned handle's `IsRegistered` for conflicts and dispose it to release the shortcut early. `Keyboard.Listen` observes key transitions only in the plugin's focused windows. Both registrations belong to the plugin's UI thread.
 
 On a bar, `bar.Hotkey(Key.A, () => widget.ShowMenu("actions"))` is active during hover or keyboard focus and pauses during a popup. The supervisor handles plain **A** because Windows can suppress low-integrity shortcuts while a desktop app has focus. It checks the runtime's window ownership and hover or focus before registration and delivery, and releases the key independently if the pointer leaves. Other bar shortcuts register directly in the runtime and can be subject to Windows integrity restrictions. `bar.Listen` only observes focused input.

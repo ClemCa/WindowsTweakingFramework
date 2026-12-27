@@ -66,6 +66,7 @@ internal sealed class Engine
     public static IReadOnlyList<PluginRegistration> BuiltInPlugins { get; } =
     [
         new(typeof(TaskbarPlugin)) { EnabledByDefault = false },
+        new(typeof(StartClockPlugin)) { EnabledByDefault = false },
         new(typeof(ManagePluginsPlugin)),
         new(typeof(CalculatorPlugin)),
         new(typeof(GraphPlugin))

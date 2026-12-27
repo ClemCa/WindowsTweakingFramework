@@ -9,7 +9,7 @@ public class SettingsTests
     public sealed class Preferences : Plugin
     {
         internal static Preferences Instance = null!;
-        internal SettingsPage Page => SettingsPage("preferences", "Preferences");
+        internal SettingsPage Page => Settings.Page("preferences", "Preferences");
         internal SettingsPage Private => Settings;
         internal int Clicks;
         internal int Builds;
@@ -30,7 +30,7 @@ public class SettingsTests
     {
         public override void Initialize()
         {
-            SettingsPage("preferences").Widget("action", Text("Shared"), order: -1);
+            Settings.Page("preferences").Widget("action", Text("Shared"), order: -1);
             Desktop.WhenAvailable("target", _ => Settings.Widget("attached", Text("Attached")));
         }
     }

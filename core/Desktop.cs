@@ -30,6 +30,21 @@ internal sealed partial class Desktop(Action<string, Exception> report)
     private sealed partial class Scope(Desktop desktop, Plugin caller, bool isRoot = false) : IDesktop, IDisposable
     {
         private List<Bar> LiveBars { get { Verify(); return desktop.bars; } }
+        public MonitorContext Monitor => caller.Monitor;
+        public IReadOnlyList<Windows.ApplicationWindow> Applications
+        {
+            get { Verify(); return caller.Screen.Applications; }
+        }
+        public nint ForegroundWindow
+        {
+            get { Verify(); return caller.Screen.ForegroundWindow; }
+        }
+        public bool TaskbarReplaced => Rendering.ExplorerTaskbar.IsReplaced;
+        public event Action? Changed
+        {
+            add { Verify(); caller.DesktopChanged += value; }
+            remove { Verify(); caller.DesktopChanged -= value; }
+        }
         public IReadOnlyList<IBar> Bars => LiveBars.Select(b => new BarHandle(b, Current)).ToArray();
         public IBar? FindBar(string id)
         {
@@ -577,7 +592,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
         protected Widget Widget => item.Widget;
         protected Item Placement => item;
         public IRegion Region => Read(() => new RegionHandle(item.Parent, Context));
-        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+        public void ShowPalette(Func<string, IReadOnlyList<MenuEntry>> search, PaletteTheme? theme = null,
             PalettePreview? preview = null, QuerySession? queries = null)
         {
             Verify();
@@ -590,7 +605,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
             Verify();
             item.Root.Window.ShowMenu(item.Widget, id);
         }
-        public void ShowMenu(IReadOnlyList<LauncherEntry> entries)
+        public void ShowMenu(IReadOnlyList<MenuEntry> entries)
         {
             Verify();
             item.Root.Window.ShowMenu(item.Widget, entries);
@@ -602,10 +617,10 @@ internal sealed partial class Desktop(Action<string, Exception> report)
             item.Root.Window.ShowMenu(item.Widget, menu, Caller,
                 close => lifetime.Cleanup.Add(close), close => lifetime.Cleanup.Remove(close));
         }
-        public void ShowStartMenu(string id = IStartMenu.DefaultId)
+        public void ShowNativeStartMenu()
         {
             Verify();
-            item.Root.Window.ShowStartMenu(item.Widget, id, nativeFallback: id == IStartMenu.DefaultId);
+            item.Root.Window.ShowNativeStartMenu();
         }
     }
 

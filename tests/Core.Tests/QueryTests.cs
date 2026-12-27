@@ -9,7 +9,7 @@ public class QueryTests
     public sealed class Reader : Plugin
     {
         public static QuerySession Search = null!;
-        public override void Initialize() => Search = Queries(["group", "first", Taskbar.Queries], maxResults: 2);
+        public override void Initialize() => Search = Query(["group", "first", Taskbar.Queries], maxResults: 2);
     }
 
     [Plugin("provider")]
@@ -22,17 +22,17 @@ public class QueryTests
         {
             Calls = 0;
             Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            QueryProcessor("low", _ => .1, _ => throw new Exception("Unselected processor ran")).ContributeTo("group");
-            QueryProcessor("first", text => Match(.9, () =>
+            QueryProcessor("low", _ => new(.1, () => throw new Exception("Unselected processor ran"))).ContributeTo("group");
+            QueryProcessor("first", text => new(.9, () =>
             {
                 Calls++;
                 return new QueryResult(text, _ => { });
             })).ContributeTo("group");
-            QueryProcessor("second", _ => .9, (text, token) =>
+            QueryProcessor("second", text => new(.9, token =>
             {
                 Token = token;
                 return text == "slow" ? new(Pending.Task) : new(new QueryResult("second", _ => { }));
-            }).ContributeTo("group");
+            })).ContributeTo("group");
         }
     }
 

@@ -45,6 +45,33 @@ export class Alignment extends Remote {
   }
 }
 register('Alignment', Alignment);
+export class AppMenu extends Remote {
+  static create(name: string, icon: string, description: string | null, lastLaunch: string, launches: string, installed: string | null, actions: Array<MenuEntry>): AppMenu {
+    return call(0, 'AppMenu..ctor(String,String,String,String,String,String,IReadOnlyList<MenuEntry>)', [name, icon, description, lastLaunch, launches, installed, actions]);
+  }
+  actions(): Array<MenuEntry> {
+    return call(this.ref, 'AppMenu.get_Actions()', []);
+  }
+  description(): string | null {
+    return call(this.ref, 'AppMenu.get_Description()', []);
+  }
+  icon(): string {
+    return call(this.ref, 'AppMenu.get_Icon()', []);
+  }
+  installed(): string | null {
+    return call(this.ref, 'AppMenu.get_Installed()', []);
+  }
+  lastLaunch(): string {
+    return call(this.ref, 'AppMenu.get_LastLaunch()', []);
+  }
+  launches(): string {
+    return call(this.ref, 'AppMenu.get_Launches()', []);
+  }
+  name(): string {
+    return call(this.ref, 'AppMenu.get_Name()', []);
+  }
+}
+register('AppMenu', AppMenu);
 export class ApplicationWindow extends Remote {
   static create(handle: number, processId: number, title: string, monitorId: string | null, minimized: boolean): ApplicationWindow {
     return call(0, 'ApplicationWindow..ctor(IntPtr,UInt32,String,String,Boolean)', [handle, processId, title, monitorId, minimized]);
@@ -174,6 +201,33 @@ export class Contributions extends Remote {
   }
 }
 register('Contributions', Contributions);
+export class DesktopDisplay extends Remote {
+  static create(id: string, x: number, y: number, width: number, height: number, scale: number, primary: boolean): DesktopDisplay {
+    return call(0, 'DesktopDisplay..ctor(String,Int32,Int32,Int32,Int32,Single,Boolean)', [id, x, y, width, height, scale, primary]);
+  }
+  height(): number {
+    return call(this.ref, 'DesktopDisplay.get_Height()', []);
+  }
+  id(): string {
+    return call(this.ref, 'DesktopDisplay.get_Id()', []);
+  }
+  primary(): boolean {
+    return call(this.ref, 'DesktopDisplay.get_Primary()', []);
+  }
+  scale(): number {
+    return call(this.ref, 'DesktopDisplay.get_Scale()', []);
+  }
+  width(): number {
+    return call(this.ref, 'DesktopDisplay.get_Width()', []);
+  }
+  x(): number {
+    return call(this.ref, 'DesktopDisplay.get_X()', []);
+  }
+  y(): number {
+    return call(this.ref, 'DesktopDisplay.get_Y()', []);
+  }
+}
+register('DesktopDisplay', DesktopDisplay);
 export class DrawBatch extends Remote {
   static create(bounds: PixelRect, commands: Array<DrawCommand>): DrawBatch {
     return call(0, 'DrawBatch..ctor(PixelRect,IReadOnlyList<DrawCommand>)', [bounds, commands]);
@@ -465,6 +519,15 @@ export class Gradient extends Remote {
   }
 }
 register('Gradient', Gradient);
+export class Hotkey extends Remote {
+  dispose(): void {
+    return call(this.ref, 'Hotkey.Dispose()', []);
+  }
+  isRegistered(): boolean {
+    return call(this.ref, 'Hotkey.get_IsRegistered()', []);
+  }
+}
+register('Hotkey', Hotkey);
 export class IBar extends Remote {
   autoHide(): boolean | null {
     return call(this.ref, 'IBar.get_AutoHide()', []);
@@ -475,6 +538,9 @@ export class IBar extends Remote {
   chain(): DrawChain {
     return call(this.ref, 'IBar.get_Chain()', []);
   }
+  contextMenuId(): string | null {
+    return call(this.ref, 'IBar.get_ContextMenuId()', []);
+  }
   edge(): Edge {
     return call(this.ref, 'IBar.get_Edge()', []);
   }
@@ -484,6 +550,9 @@ export class IBar extends Remote {
   getRegion(id: string): IRegion {
     return call(this.ref, 'IBar.GetRegion(String)', [id]);
   }
+  hotkey(key: Key, press: (() => void), modifiers?: Modifiers): IDisposable {
+    return call(this.ref, 'IBar.Hotkey(Key,Action,Modifiers)', [key, press, modifiers]);
+  }
   id(): string {
     return call(this.ref, 'IBar.get_Id()', []);
   }
@@ -492,6 +561,9 @@ export class IBar extends Remote {
   }
   isVisibleOn(monitor: MonitorContext): boolean {
     return call(this.ref, 'IBar.IsVisibleOn(MonitorContext)', [monitor]);
+  }
+  listen(listener: ((a0: KeyEvent) => void)): IDisposable {
+    return call(this.ref, 'IBar.Listen(Action<KeyEvent>)', [listener]);
   }
   monitorId(): string {
     return call(this.ref, 'IBar.get_MonitorId()', []);
@@ -523,6 +595,9 @@ export class IBar extends Remote {
   setBackground(value: Color): void {
     return call(this.ref, 'IBar.set_Background(Color)', [value]);
   }
+  setContextMenuId(value: string | null): void {
+    return call(this.ref, 'IBar.set_ContextMenuId(String)', [value]);
+  }
   setEdge(value: Edge): void {
     return call(this.ref, 'IBar.set_Edge(Edge)', [value]);
   }
@@ -550,6 +625,9 @@ export class IBar extends Remote {
 }
 register('IBar', IBar);
 export class IDesktop extends Remote {
+  applications(): Array<ApplicationWindow> {
+    return call(this.ref, 'IDesktop.get_Applications()', []);
+  }
   bar(id: string, edge: Edge, thickness: number, monitorId?: string | null): IBar {
     return call(this.ref, 'IDesktop.Bar(String,Edge,Single,String)', [id, edge, thickness, monitorId]);
   }
@@ -559,8 +637,20 @@ export class IDesktop extends Remote {
   findBar(id: string): IBar | null {
     return call(this.ref, 'IDesktop.FindBar(String)', [id]);
   }
+  foregroundWindow(): number {
+    return call(this.ref, 'IDesktop.get_ForegroundWindow()', []);
+  }
   getBar(id: string): IBar {
     return call(this.ref, 'IDesktop.GetBar(String)', [id]);
+  }
+  monitor(): MonitorContext {
+    return call(this.ref, 'IDesktop.get_Monitor()', []);
+  }
+  onChanged(value: (() => void) | null): IDisposable {
+    return call(this.ref, 'IDesktop.add_Changed(Action)', [value]);
+  }
+  taskbarReplaced(): boolean {
+    return call(this.ref, 'IDesktop.get_TaskbarReplaced()', []);
   }
   whenAvailable(barId: string, apply: ((a0: IBar) => void)): IDisposable {
     return call(this.ref, 'IDesktop.WhenAvailable(String,Action<IBar>)', [barId, apply]);
@@ -610,17 +700,20 @@ export class IIcon extends Remote {
   setVisibleWhen(value: ((a0: MonitorContext) => boolean) | null): void {
     return call(this.ref, 'IIcon.set_VisibleWhen(Func<MonitorContext,Boolean>)', [value]);
   }
-  showMenu(entries: Array<LauncherEntry>): void {
-    return call(this.ref, 'IIcon.ShowMenu(IReadOnlyList<LauncherEntry>)', [entries]);
+  showAppMenu(menu: AppMenu): void {
+    return call(this.ref, 'IIcon.ShowMenu(AppMenu)', [menu]);
   }
-  showMenuWithId(id: string): void {
+  showMenuItems(entries: Array<MenuEntry>): void {
+    return call(this.ref, 'IIcon.ShowMenu(IReadOnlyList<MenuEntry>)', [entries]);
+  }
+  showMenu(id: string): void {
     return call(this.ref, 'IIcon.ShowMenu(String)', [id]);
   }
-  showPalette(search: ((a0: string) => Array<PaletteEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
-    return call(this.ref, 'IIcon.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
+  showNativeStartMenu(): void {
+    return call(this.ref, 'IIcon.ShowNativeStartMenu()', []);
   }
-  showStartMenu(id?: string): void {
-    return call(this.ref, 'IIcon.ShowStartMenu(String)', [id]);
+  showPalette(search: ((a0: string) => Array<MenuEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
+    return call(this.ref, 'IIcon.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
   }
   visible(): boolean {
     return call(this.ref, 'IIcon.get_Visible()', []);
@@ -661,41 +754,68 @@ export class IItem extends Remote {
   setVisibleWhen(value: ((a0: MonitorContext) => boolean) | null): void {
     return call(this.ref, 'IItem.set_VisibleWhen(Func<MonitorContext,Boolean>)', [value]);
   }
-  showMenu(entries: Array<LauncherEntry>): void {
-    return call(this.ref, 'IItem.ShowMenu(IReadOnlyList<LauncherEntry>)', [entries]);
+  showAppMenu(menu: AppMenu): void {
+    return call(this.ref, 'IItem.ShowMenu(AppMenu)', [menu]);
   }
-  showMenuWithId(id: string): void {
+  showMenuItems(entries: Array<MenuEntry>): void {
+    return call(this.ref, 'IItem.ShowMenu(IReadOnlyList<MenuEntry>)', [entries]);
+  }
+  showMenu(id: string): void {
     return call(this.ref, 'IItem.ShowMenu(String)', [id]);
   }
-  showPalette(search: ((a0: string) => Array<PaletteEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
-    return call(this.ref, 'IItem.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
+  showNativeStartMenu(): void {
+    return call(this.ref, 'IItem.ShowNativeStartMenu()', []);
   }
-  showStartMenu(id?: string): void {
-    return call(this.ref, 'IItem.ShowStartMenu(String)', [id]);
+  showPalette(search: ((a0: string) => Array<MenuEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
+    return call(this.ref, 'IItem.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
   }
   visible(): boolean {
     return call(this.ref, 'IItem.get_Visible()', []);
   }
 }
 register('IItem', IItem);
-export class IMenuHost extends Remote {
-  entries(): Array<LauncherEntry> {
-    return call(this.ref, 'IMenuHost.get_Entries()', []);
+export class IMenu extends Remote {
+  dispose(): void {
+    return call(this.ref, 'IMenu.Dispose()', []);
   }
+  id(): string {
+    return call(this.ref, 'IMenu.get_Id()', []);
+  }
+  order(): number {
+    return call(this.ref, 'IMenu.get_Order()', []);
+  }
+  owner(): PluginMetadata {
+    return call(this.ref, 'IMenu.get_Owner()', []);
+  }
+  setOrder(value: number): void {
+    return call(this.ref, 'IMenu.set_Order(Int32)', [value]);
+  }
+  setVisible(value: boolean): void {
+    return call(this.ref, 'IMenu.set_Visible(Boolean)', [value]);
+  }
+  visible(): boolean {
+    return call(this.ref, 'IMenu.get_Visible()', []);
+  }
+}
+register('IMenu', IMenu);
+export class IMenuHost extends Remote {
   id(): string {
     return call(this.ref, 'IMenuHost.get_Id()', []);
   }
-  showMenu(entries: Array<LauncherEntry>): void {
-    return call(this.ref, 'IMenuHost.ShowMenu(IReadOnlyList<LauncherEntry>)', [entries]);
+  items(): Array<MenuEntry> {
+    return call(this.ref, 'IMenuHost.get_Items()', []);
+  }
+  showMenuItems(entries: Array<MenuEntry>): void {
+    return call(this.ref, 'IMenuHost.ShowMenu(IReadOnlyList<MenuEntry>)', [entries]);
+  }
+  showMenu(id: string): void {
+    return call(this.ref, 'IMenuHost.ShowMenu(String)', [id]);
   }
   showNativeStartMenu(): void {
     return call(this.ref, 'IMenuHost.ShowNativeStartMenu()', []);
   }
-  showPalette(search: ((a0: string) => Array<PaletteEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
-    return call(this.ref, 'IMenuHost.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
-  }
-  showStartMenu(id?: string): void {
-    return call(this.ref, 'IMenuHost.ShowStartMenu(String)', [id]);
+  showPalette(search: ((a0: string) => Array<MenuEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
+    return call(this.ref, 'IMenuHost.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
   }
 }
 register('IMenuHost', IMenuHost);
@@ -843,33 +963,30 @@ export class IRegistration extends Remote {
   }
 }
 register('IRegistration', IRegistration);
-export class IStartMenu extends Remote {
-  static defaultId(): string {
-    return call(0, 'IStartMenu.DefaultId()', []);
-  }
+export class IThemeContribution extends Remote {
   dispose(): void {
-    return call(this.ref, 'IStartMenu.Dispose()', []);
+    return call(this.ref, 'IThemeContribution.Dispose()', []);
   }
-  id(): string {
-    return call(this.ref, 'IStartMenu.get_Id()', []);
+  theme(): Theme {
+    return call(this.ref, 'IThemeContribution.get_Theme()', []);
   }
-  order(): number {
-    return call(this.ref, 'IStartMenu.get_Order()', []);
-  }
-  owner(): PluginMetadata {
-    return call(this.ref, 'IStartMenu.get_Owner()', []);
-  }
-  setOrder(value: number): void {
-    return call(this.ref, 'IStartMenu.set_Order(Int32)', [value]);
-  }
-  setVisible(value: boolean): void {
-    return call(this.ref, 'IStartMenu.set_Visible(Boolean)', [value]);
-  }
-  visible(): boolean {
-    return call(this.ref, 'IStartMenu.get_Visible()', []);
+  update(update: ((a0: Theme) => Theme)): void {
+    return call(this.ref, 'IThemeContribution.Update(Func<Theme,Theme>)', [update]);
   }
 }
-register('IStartMenu', IStartMenu);
+register('IThemeContribution', IThemeContribution);
+export class IThemes extends Remote {
+  add(id: string, name: string, theme: Theme): IThemeContribution {
+    return call(this.ref, 'IThemes.Add(String,String,Theme)', [id, name, theme]);
+  }
+  get(id: string): Theme {
+    return call(this.ref, 'IThemes.Get(String)', [id]);
+  }
+  getDynamic(id: (() => string)): Theme {
+    return call(this.ref, 'IThemes.Get(Func<String>)', [id]);
+  }
+}
+register('IThemes', IThemes);
 export class IWidget extends Remote {
   chain(): DrawChain {
     return call(this.ref, 'IWidget.get_Chain()', []);
@@ -922,17 +1039,20 @@ export class IWidget extends Remote {
   setVisibleWhen(value: ((a0: MonitorContext) => boolean) | null): void {
     return call(this.ref, 'IWidget.set_VisibleWhen(Func<MonitorContext,Boolean>)', [value]);
   }
-  showMenu(entries: Array<LauncherEntry>): void {
-    return call(this.ref, 'IWidget.ShowMenu(IReadOnlyList<LauncherEntry>)', [entries]);
+  showAppMenu(menu: AppMenu): void {
+    return call(this.ref, 'IWidget.ShowMenu(AppMenu)', [menu]);
   }
-  showMenuWithId(id: string): void {
+  showMenuItems(entries: Array<MenuEntry>): void {
+    return call(this.ref, 'IWidget.ShowMenu(IReadOnlyList<MenuEntry>)', [entries]);
+  }
+  showMenu(id: string): void {
     return call(this.ref, 'IWidget.ShowMenu(String)', [id]);
   }
-  showPalette(search: ((a0: string) => Array<PaletteEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
-    return call(this.ref, 'IWidget.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
+  showNativeStartMenu(): void {
+    return call(this.ref, 'IWidget.ShowNativeStartMenu()', []);
   }
-  showStartMenu(id?: string): void {
-    return call(this.ref, 'IWidget.ShowStartMenu(String)', [id]);
+  showPalette(search: ((a0: string) => Array<MenuEntry>), theme?: PaletteTheme | null, preview?: ((a0: string, a1: DrawContext) => PaletteResult | null) | null, queries?: QuerySession | null): void {
+    return call(this.ref, 'IWidget.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)', [search, theme, preview, queries]);
   }
   stopping(): boolean {
     return call(this.ref, 'IWidget.get_Stopping()', []);
@@ -948,18 +1068,108 @@ export class IWidget extends Remote {
   }
 }
 register('IWidget', IWidget);
-export class LauncherEntry extends Remote {
-  static create(label: string, launch: (() => void)): LauncherEntry {
-    return call(0, 'LauncherEntry..ctor(String,Action)', [label, launch]);
+export enum Key {
+  Backspace = 8,
+  Tab = 9,
+  Enter = 13,
+  Escape = 27,
+  Space = 32,
+  PageUp = 33,
+  PageDown = 34,
+  End = 35,
+  Home = 36,
+  Left = 37,
+  Up = 38,
+  Right = 39,
+  Down = 40,
+  Insert = 45,
+  Delete = 46,
+  D0 = 48,
+  D1 = 49,
+  D2 = 50,
+  D3 = 51,
+  D4 = 52,
+  D5 = 53,
+  D6 = 54,
+  D7 = 55,
+  D8 = 56,
+  D9 = 57,
+  A = 65,
+  B = 66,
+  C = 67,
+  D = 68,
+  E = 69,
+  F = 70,
+  G = 71,
+  H = 72,
+  I = 73,
+  J = 74,
+  K = 75,
+  L = 76,
+  M = 77,
+  N = 78,
+  O = 79,
+  P = 80,
+  Q = 81,
+  R = 82,
+  S = 83,
+  T = 84,
+  U = 85,
+  V = 86,
+  W = 87,
+  X = 88,
+  Y = 89,
+  Z = 90,
+  Numpad0 = 96,
+  Numpad1 = 97,
+  Numpad2 = 98,
+  Numpad3 = 99,
+  Numpad4 = 100,
+  Numpad5 = 101,
+  Numpad6 = 102,
+  Numpad7 = 103,
+  Numpad8 = 104,
+  Numpad9 = 105,
+  F1 = 112,
+  F2 = 113,
+  F3 = 114,
+  F4 = 115,
+  F5 = 116,
+  F6 = 117,
+  F7 = 118,
+  F8 = 119,
+  F9 = 120,
+  F10 = 121,
+  F11 = 122,
+  F12 = 123,
+}
+export class KeyEvent extends Remote {
+  static create(key: Key, modifiers: Modifiers, isDown: boolean, isRepeat: boolean): KeyEvent {
+    return call(0, 'KeyEvent..ctor(Key,Modifiers,Boolean,Boolean)', [key, modifiers, isDown, isRepeat]);
   }
-  invokeLaunch(): void {
-    return call(this.ref, 'LauncherEntry.get_Launch()', []);
+  isDown(): boolean {
+    return call(this.ref, 'KeyEvent.get_IsDown()', []);
   }
-  label(): string {
-    return call(this.ref, 'LauncherEntry.get_Label()', []);
+  isRepeat(): boolean {
+    return call(this.ref, 'KeyEvent.get_IsRepeat()', []);
+  }
+  key(): Key {
+    return call(this.ref, 'KeyEvent.get_Key()', []);
+  }
+  modifiers(): Modifiers {
+    return call(this.ref, 'KeyEvent.get_Modifiers()', []);
   }
 }
-register('LauncherEntry', LauncherEntry);
+register('KeyEvent', KeyEvent);
+export class KeyboardBindings extends Remote {
+  hotkey(key: Key, press: (() => void), modifiers?: Modifiers): Hotkey {
+    return call(this.ref, 'KeyboardBindings.Hotkey(Key,Action,Modifiers)', [key, press, modifiers]);
+  }
+  listen(listener: ((a0: KeyEvent) => void)): IDisposable {
+    return call(this.ref, 'KeyboardBindings.Listen(Action<KeyEvent>)', [listener]);
+  }
+}
+register('KeyboardBindings', KeyboardBindings);
 export class Layout extends Remote {
   height(): number {
     return call(this.ref, 'Layout.get_Height()', []);
@@ -987,6 +1197,43 @@ export class Length extends Remote {
   }
 }
 register('Length', Length);
+export class MenuEntry extends Remote {
+  static createAction(label: string, run: (() => void)): MenuEntry {
+    return call(0, 'MenuEntry..ctor(String,Action)', [label, run]);
+  }
+  static create(label: string, category: string, run: (() => void), glyph?: string): MenuEntry {
+    return call(0, 'MenuEntry..ctor(String,String,Action,String)', [label, category, run, glyph]);
+  }
+  category(): string {
+    return call(this.ref, 'MenuEntry.get_Category()', []);
+  }
+  confidence(): number {
+    return call(this.ref, 'MenuEntry.get_Confidence()', []);
+  }
+  glyph(): string {
+    return call(this.ref, 'MenuEntry.get_Glyph()', []);
+  }
+  icon(): string | null {
+    return call(this.ref, 'MenuEntry.get_Icon()', []);
+  }
+  id(): string | null {
+    return call(this.ref, 'MenuEntry.get_Id()', []);
+  }
+  invokeRun(): void {
+    return call(this.ref, 'MenuEntry.get_Run()', []);
+  }
+  label(): string {
+    return call(this.ref, 'MenuEntry.get_Label()', []);
+  }
+}
+register('MenuEntry', MenuEntry);
+export enum Modifiers {
+  None = 0,
+  Alt = 1,
+  Ctrl = 2,
+  Shift = 4,
+  Win = 8,
+}
 export class MonitorContext extends Remote {
   id(): string {
     return call(this.ref, 'MonitorContext.get_Id()', []);
@@ -1002,6 +1249,12 @@ export class MonitorContext extends Remote {
   }
 }
 register('MonitorContext', MonitorContext);
+export class MonitorPreferences extends Remote {
+  signal(key: string, fallback: unknown): Signal {
+    return call(this.ref, 'MonitorPreferences.Signal(String,JsonElement)', [key, fallback]);
+  }
+}
+register('MonitorPreferences', MonitorPreferences);
 export class Motion extends Remote {
   static create(rest?: number, whileHover?: number | null, whilePressed?: number | null, durationMs?: number, linear?: boolean): Motion {
     return call(0, 'Motion..ctor(Single,Nullable<Single>,Nullable<Single>,Int32,Boolean)', [rest, whileHover, whilePressed, durationMs, linear]);
@@ -1033,27 +1286,6 @@ export class Paint extends Remote {
   }
 }
 register('Paint', Paint);
-export class PaletteEntry extends Remote {
-  static create(label: string, category: string, run: (() => void), glyph?: string): PaletteEntry {
-    return call(0, 'PaletteEntry..ctor(String,String,Action,String)', [label, category, run, glyph]);
-  }
-  category(): string {
-    return call(this.ref, 'PaletteEntry.get_Category()', []);
-  }
-  confidence(): number {
-    return call(this.ref, 'PaletteEntry.get_Confidence()', []);
-  }
-  glyph(): string {
-    return call(this.ref, 'PaletteEntry.get_Glyph()', []);
-  }
-  invokeRun(): void {
-    return call(this.ref, 'PaletteEntry.get_Run()', []);
-  }
-  label(): string {
-    return call(this.ref, 'PaletteEntry.get_Label()', []);
-  }
-}
-register('PaletteEntry', PaletteEntry);
 export class PaletteResult extends Remote {
   static create(heading: string, run?: ((a0: IPaletteAction) => boolean) | null, actionLabel?: string, confidence?: number, rightDrag?: ((a0: DrawContext, a1: number, a2: number) => void) | null, scroll?: ((a0: DrawContext, a1: number) => void) | null, inputHint?: string | null): PaletteResult {
     return call(0, 'PaletteResult..ctor(String,Func<IPaletteAction,Boolean>,String,Double,Action<DrawContext,Single,Single>,Action<DrawContext,Single>,String)', [heading, run, actionLabel, confidence, rightDrag, scroll, inputHint]);
@@ -1088,11 +1320,20 @@ export class PaletteTheme extends Remote {
   accent(): Color {
     return call(this.ref, 'PaletteTheme.get_Accent()', []);
   }
+  backdrop(color: Color): PaletteTheme {
+    return call(this.ref, 'PaletteTheme.Backdrop(Color)', [color]);
+  }
   background(): Color {
     return call(this.ref, 'PaletteTheme.get_Background()', []);
   }
   static default(): PaletteTheme {
     return call(0, 'PaletteTheme.get_Default()', []);
+  }
+  foreground(): Color {
+    return call(this.ref, 'PaletteTheme.get_Foreground()', []);
+  }
+  highlightMatches(): boolean {
+    return call(this.ref, 'PaletteTheme.get_HighlightMatches()', []);
   }
   input(): Color {
     return call(this.ref, 'PaletteTheme.get_Input()', []);
@@ -1100,8 +1341,29 @@ export class PaletteTheme extends Remote {
   muted(): Color {
     return call(this.ref, 'PaletteTheme.get_Muted()', []);
   }
+  results(fill: Paint, font: Typeface, fontSize: number, rowHeight: number, gap?: number): PaletteTheme {
+    return call(this.ref, 'PaletteTheme.Results(Paint,Typeface,Single,Int32,Single)', [fill, font, fontSize, rowHeight, gap]);
+  }
+  searchBox(width: number, height: number, fill: Paint, font: Typeface, fontSize: number, radius?: number): PaletteTheme {
+    return call(this.ref, 'PaletteTheme.SearchBox(Single,Single,Paint,Typeface,Single,Single)', [width, height, fill, font, fontSize, radius]);
+  }
+  searchHint(): string | null {
+    return call(this.ref, 'PaletteTheme.get_SearchHint()', []);
+  }
   selection(): Paint {
     return call(this.ref, 'PaletteTheme.get_Selection()', []);
+  }
+  tabToConfirm(): boolean {
+    return call(this.ref, 'PaletteTheme.get_TabToConfirm()', []);
+  }
+  textColors(text: Color, matches: Color, selection: Paint): PaletteTheme {
+    return call(this.ref, 'PaletteTheme.TextColors(Color,Color,Paint)', [text, matches, selection]);
+  }
+  title(): string | null {
+    return call(this.ref, 'PaletteTheme.get_Title()', []);
+  }
+  unstyled(): PaletteTheme {
+    return call(this.ref, 'PaletteTheme.Unstyled()', []);
   }
 }
 register('PaletteTheme', PaletteTheme);
@@ -1181,9 +1443,6 @@ export class PixelSize extends Remote {
 }
 register('PixelSize', PixelSize);
 export class Plugin extends Remote {
-  applications(): Array<ApplicationWindow> {
-    return call(this.ref, 'Plugin.get_Applications()', []);
-  }
   bus(): PluginBus {
     return call(this.ref, 'Plugin.get_Bus()', []);
   }
@@ -1199,35 +1458,23 @@ export class Plugin extends Remote {
   desktop(): IDesktop {
     return call(this.ref, 'Plugin.get_Desktop()', []);
   }
-  foregroundWindow(): number {
-    return call(this.ref, 'Plugin.get_ForegroundWindow()', []);
-  }
-  getStartMenuEntries(id?: string): Array<LauncherEntry> {
-    return call(this.ref, 'Plugin.GetStartMenuEntries(String)', [id]);
-  }
   id(): string {
     return call(this.ref, 'Plugin.get_Id()', []);
   }
   isDebug(): boolean {
     return call(this.ref, 'Plugin.get_IsDebug()', []);
   }
-  static match(confidence: number, process: ((a0: boolean) => QueryResult)): QueryMatch {
-    return call(0, 'Plugin.Match(Double,Func<CancellationToken,ValueTask<QueryResult>>)', [confidence, process]);
+  menuPresenter(id: string, open: ((a0: IMenuHost) => void), order?: number): IMenu {
+    return call(this.ref, 'Plugin.Menu(String,Action<IMenuHost>,Int32)', [id, open, order]);
   }
-  static matchAsync(confidence: number, process: (signal: AbortSignal) => Promise<string | QueryResult | (() => QueryResult)>): QueryMatch {
-    return call(0, 'Plugin.Match(Double,Func<CancellationToken,ValueTask<QueryResult>>)', [confidence, () => asyncQuery(process, QueryResult.create)]);
+  menu(id: string, entries: (() => Array<MenuEntry>), order?: number): IMenu {
+    return call(this.ref, 'Plugin.Menu(String,Func<IReadOnlyList<MenuEntry>>,Int32)', [id, entries, order]);
   }
-  static matchDynamic(confidence: number, process: (() => QueryResult)): QueryMatch {
-    return call(0, 'Plugin.Match(Double,Func<QueryResult>)', [confidence, process]);
+  menuEntries(id: string): Array<MenuEntry> {
+    return call(this.ref, 'Plugin.MenuEntries(String)', [id]);
   }
   metadata(): PluginMetadata {
     return call(this.ref, 'Plugin.get_Metadata()', []);
-  }
-  monitor(): MonitorContext {
-    return call(this.ref, 'Plugin.get_Monitor()', []);
-  }
-  onDesktopChanged(value: (() => void) | null): IDisposable {
-    return call(this.ref, 'Plugin.add_DesktopChanged(Action)', [value]);
   }
   pluginDirectory(): string {
     return call(this.ref, 'Plugin.get_PluginDirectory()', []);
@@ -1235,23 +1482,14 @@ export class Plugin extends Remote {
   plugins(): IPluginManager {
     return call(this.ref, 'Plugin.get_Plugins()', []);
   }
-  queries(ids: Array<string>, maxResults?: number): QuerySession {
-    return call(this.ref, 'Plugin.Queries(IEnumerable<String>,Int32)', [ids, maxResults]);
+  queryMany(ids: Array<string>, maxResults?: number): QuerySession {
+    return call(this.ref, 'Plugin.Query(IEnumerable<String>,Int32)', [ids, maxResults]);
   }
-  queriesWithId(id: string, maxResults?: number): QuerySession {
-    return call(this.ref, 'Plugin.Queries(String,Int32)', [id, maxResults]);
+  query(id: string, maxResults?: number): QuerySession {
+    return call(this.ref, 'Plugin.Query(String,Int32)', [id, maxResults]);
   }
-  queryProcessor(id: string, match: ((a0: string) => QueryMatch | null)): QueryProcessor {
-    return call(this.ref, 'Plugin.QueryProcessor(String,Func<String,QueryMatch>)', [id, match]);
-  }
-  queryProcessorWithCancellation(id: string, confidence: ((a0: string) => number), process: ((a0: string, a1: boolean) => QueryResult)): QueryProcessor {
-    return call(this.ref, 'Plugin.QueryProcessor(String,Func<String,Double>,Func<String,CancellationToken,ValueTask<QueryResult>>)', [id, confidence, process]);
-  }
-  queryProcessorAsync(id: string, confidence: (text: string) => number, process: (text: string, signal: AbortSignal) => Promise<string | QueryResult | (() => QueryResult)>): QueryProcessor {
-    return call(this.ref, 'Plugin.QueryProcessor(String,Func<String,Double>,Func<String,CancellationToken,ValueTask<QueryResult>>)', [id, confidence, (text: string) => asyncQuery(signal => process(text, signal), QueryResult.create)]);
-  }
-  queryProcessorWithScore(id: string, confidence: ((a0: string) => number), process: ((a0: string) => QueryResult)): QueryProcessor {
-    return call(this.ref, 'Plugin.QueryProcessor(String,Func<String,Double>,Func<String,QueryResult>)', [id, confidence, process]);
+  queryProcessor(id: string, prepare: ((a0: string) => QueryPlan | null)): QueryProcessor {
+    return call(this.ref, 'Plugin.QueryProcessor(String,Func<String,QueryPlan>)', [id, prepare]);
   }
   runAsync(compute: () => Promise<unknown>, apply: ((a0: unknown) => void)): Promise<void> {
     return call(this.ref, 'Plugin.RunAsync(Func<CancellationToken,Task<JsonElement>>,Action<JsonElement>)', [compute, apply], true);
@@ -1259,23 +1497,20 @@ export class Plugin extends Remote {
   settings(): SettingsPage {
     return call(this.ref, 'Plugin.get_Settings()', []);
   }
-  settingsPage(sharedId?: string | null, title?: string | null): SettingsPage {
-    return call(this.ref, 'Plugin.SettingsPage(String,String)', [sharedId, title]);
-  }
   shared(): PluginData {
     return call(this.ref, 'Plugin.get_Shared()', []);
   }
-  standaloneMenu(id: string, open: ((a0: IMenuHost) => void), order?: number): IStartMenu {
-    return call(this.ref, 'Plugin.StandaloneMenu(String,Action<IMenuHost>,Int32)', [id, open, order]);
-  }
-  startMenu(entries: (() => Array<LauncherEntry>), id?: string, order?: number): IStartMenu {
-    return call(this.ref, 'Plugin.StartMenu(Func<IReadOnlyList<LauncherEntry>>,String,Int32)', [entries, id, order]);
+  startMenu(content: UiNode, anchor?: StartAnchor): IDisposable {
+    return call(this.ref, 'Plugin.StartMenu(UiNode,StartAnchor)', [content, anchor]);
   }
   stopping(): boolean {
     return call(this.ref, 'Plugin.get_Stopping()', []);
   }
-  taskbarReplaced(): boolean {
-    return call(this.ref, 'Plugin.get_TaskbarReplaced()', []);
+  themes(): IThemes {
+    return call(this.ref, 'Plugin.get_Themes()', []);
+  }
+  trayIcon(tooltip: string, icon: string | null, menu: (() => Array<MenuEntry>), click?: (() => void) | null): void {
+    return call(this.ref, 'Plugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)', [tooltip, icon, menu, click]);
   }
 }
 register('Plugin', Plugin);
@@ -1301,11 +1536,17 @@ export class PluginBus extends Remote {
 }
 register('PluginBus', PluginBus);
 export class PluginConfig extends Remote {
+  perMonitor(): MonitorPreferences {
+    return call(this.ref, 'PluginConfig.get_PerMonitor()', []);
+  }
   readAsync(key: string, fallback: unknown): Promise<unknown> {
     return call(this.ref, 'PluginConfig.ReadAsync(String,JsonElement,CancellationToken)', [key, fallback], true);
   }
   removeAsync(key: string): Promise<void> {
     return call(this.ref, 'PluginConfig.RemoveAsync(String,CancellationToken)', [key], true);
+  }
+  signal(key: string, fallback: unknown): Signal {
+    return call(this.ref, 'PluginConfig.Signal(String,JsonElement)', [key, fallback]);
   }
   writeAsync(key: string, value: unknown): Promise<void> {
     return call(this.ref, 'PluginConfig.WriteAsync(String,JsonElement,CancellationToken)', [key, value], true);
@@ -1403,21 +1644,24 @@ export class QueryInput extends Remote {
   }
 }
 register('QueryInput', QueryInput);
-export class QueryMatch extends Remote {
-  static create(confidence: number, process: ((a0: boolean) => QueryResult)): QueryMatch {
-    return call(0, 'QueryMatch..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)', [confidence, process]);
+export class QueryPlan extends Remote {
+  static createWithCancellation(confidence: number, process: ((a0: boolean) => QueryResult)): QueryPlan {
+    return call(0, 'QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)', [confidence, process]);
   }
-  static createAsync(confidence: number, process: (signal: AbortSignal) => Promise<string | QueryResult | (() => QueryResult)>): QueryMatch {
-    return call(0, 'QueryMatch..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)', [confidence, () => asyncQuery(process, QueryResult.create)]);
+  static createAsync(confidence: number, process: (signal: AbortSignal) => Promise<string | QueryResult | (() => QueryResult)>): QueryPlan {
+    return call(0, 'QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)', [confidence, () => asyncQuery(process, QueryResult.create)]);
+  }
+  static create(confidence: number, process: (() => QueryResult)): QueryPlan {
+    return call(0, 'QueryPlan..ctor(Double,Func<QueryResult>)', [confidence, process]);
   }
   confidence(): number {
-    return call(this.ref, 'QueryMatch.get_Confidence()', []);
+    return call(this.ref, 'QueryPlan.get_Confidence()', []);
   }
   invokeProcess(): Promise<QueryResult> {
-    return call(this.ref, 'QueryMatch.get_Process(CancellationToken)', [], true);
+    return call(this.ref, 'QueryPlan.get_Process(CancellationToken)', [], true);
   }
 }
-register('QueryMatch', QueryMatch);
+register('QueryPlan', QueryPlan);
 export class QueryPreview extends Remote {
   confidence(): number {
     return call(this.ref, 'QueryPreview.get_Confidence()', []);
@@ -1509,6 +1753,9 @@ export class SettingsPage extends Remote {
   id(): string {
     return call(this.ref, 'SettingsPage.get_Id()', []);
   }
+  page(sharedId: string, title?: string | null): SettingsPage {
+    return call(this.ref, 'SettingsPage.Page(String,String)', [sharedId, title]);
+  }
   sharedId(): string | null {
     return call(this.ref, 'SettingsPage.get_SharedId()', []);
   }
@@ -1563,17 +1810,29 @@ export class ShellLink extends Remote {
   static create(name: string, path: string, target?: string | null): ShellLink {
     return call(0, 'ShellLink..ctor(String,String,String)', [name, path, target]);
   }
+  description(): string | null {
+    return call(this.ref, 'ShellLink.get_Description()', []);
+  }
   icon(): string {
     return call(this.ref, 'ShellLink.get_Icon()', []);
   }
   launch(): boolean {
     return call(this.ref, 'ShellLink.Launch()', []);
   }
+  logo(): string | null {
+    return call(this.ref, 'ShellLink.get_Logo()', []);
+  }
   name(): string {
     return call(this.ref, 'ShellLink.get_Name()', []);
   }
+  openFileLocation(): boolean {
+    return call(this.ref, 'ShellLink.OpenFileLocation()', []);
+  }
   path(): string {
     return call(this.ref, 'ShellLink.get_Path()', []);
+  }
+  showProperties(): boolean {
+    return call(this.ref, 'ShellLink.ShowProperties()', []);
   }
   target(): string | null {
     return call(this.ref, 'ShellLink.get_Target()', []);
@@ -1589,6 +1848,9 @@ export class ShellLinks extends Remote {
   }
   static recentStartAsync(count?: number): Promise<Array<ShellLink>> {
     return call(0, 'ShellLinks.RecentStartAsync(Int32,CancellationToken)', [count], true);
+  }
+  static startAsync(): Promise<StartApps> {
+    return call(0, 'ShellLinks.StartAsync(CancellationToken)', [], true);
   }
   static startUsageAsync(): Promise<Array<StartUsage>> {
     return call(0, 'ShellLinks.StartUsageAsync(CancellationToken)', [], true);
@@ -1651,6 +1913,35 @@ export class SizeValue extends Remote {
   }
 }
 register('SizeValue', SizeValue);
+export enum StartAnchor {
+  Above = 0,
+  Below = 1,
+  Left = 2,
+  Right = 3,
+  ScreenTopLeft = 4,
+  ScreenTop = 5,
+  ScreenTopRight = 6,
+  ScreenLeft = 7,
+  ScreenRight = 8,
+  ScreenBottomLeft = 9,
+  ScreenBottom = 10,
+  ScreenBottomRight = 11,
+}
+export class StartApps extends Remote {
+  pinned(): Array<ShellLink> {
+    return call(this.ref, 'StartApps.get_Pinned()', []);
+  }
+  popular(): Array<ShellLink> {
+    return call(this.ref, 'StartApps.get_Popular()', []);
+  }
+  recent(): Array<ShellLink> {
+    return call(this.ref, 'StartApps.get_Recent()', []);
+  }
+  usage(): Array<StartUsage> {
+    return call(this.ref, 'StartApps.get_Usage()', []);
+  }
+}
+register('StartApps', StartApps);
 export class StartUsage extends Remote {
   static create(link: ShellLink, launches: number, lastLaunchFileTime: number): StartUsage {
     return call(0, 'StartUsage..ctor(ShellLink,UInt32,Int64)', [link, launches, lastLaunchFileTime]);
@@ -1691,6 +1982,12 @@ export class Taskbar extends Remote {
   static bar(): string {
     return call(0, 'Taskbar.Bar()', []);
   }
+  static currentTheme(): string {
+    return call(0, 'Taskbar.CurrentTheme()', []);
+  }
+  static defaultTheme(): string {
+    return call(0, 'Taskbar.DefaultTheme()', []);
+  }
   static id(): string {
     return call(0, 'Taskbar.Id()', []);
   }
@@ -1708,6 +2005,63 @@ export class Taskbar extends Remote {
   }
 }
 register('Taskbar', Taskbar);
+export class Theme extends Remote {
+  static create(): Theme {
+    return call(0, 'Theme..ctor()', []);
+  }
+  accent(): Color {
+    return call(this.ref, 'Theme.get_Accent()', []);
+  }
+  background(): Color {
+    return call(this.ref, 'Theme.get_Background()', []);
+  }
+  border(): Color {
+    return call(this.ref, 'Theme.get_Border()', []);
+  }
+  static default(): Theme {
+    return call(0, 'Theme.get_Default()', []);
+  }
+  divider(): Color {
+    return call(this.ref, 'Theme.get_Divider()', []);
+  }
+  foreground(): Color {
+    return call(this.ref, 'Theme.get_Foreground()', []);
+  }
+  muted(): Color {
+    return call(this.ref, 'Theme.get_Muted()', []);
+  }
+  palette(): PaletteTheme {
+    return call(this.ref, 'Theme.Palette()', []);
+  }
+  pressed(): Color {
+    return call(this.ref, 'Theme.get_Pressed()', []);
+  }
+  selection(): Color {
+    return call(this.ref, 'Theme.get_Selection()', []);
+  }
+  surface(): Color {
+    return call(this.ref, 'Theme.get_Surface()', []);
+  }
+  tile(): Color {
+    return call(this.ref, 'Theme.get_Tile()', []);
+  }
+}
+register('Theme', Theme);
+export class ThemeInfo extends Remote {
+  static create(id: string, name: string, owner: PluginMetadata): ThemeInfo {
+    return call(0, 'ThemeInfo..ctor(String,String,PluginMetadata)', [id, name, owner]);
+  }
+  id(): string {
+    return call(this.ref, 'ThemeInfo.get_Id()', []);
+  }
+  name(): string {
+    return call(this.ref, 'ThemeInfo.get_Name()', []);
+  }
+  owner(): PluginMetadata {
+    return call(this.ref, 'ThemeInfo.get_Owner()', []);
+  }
+}
+register('ThemeInfo', ThemeInfo);
 export class Typeface extends Remote {
   static create(family?: string, weight?: number, italic?: boolean): Typeface {
     return call(0, 'Typeface..ctor(String,Int32,Boolean)', [family, weight, italic]);

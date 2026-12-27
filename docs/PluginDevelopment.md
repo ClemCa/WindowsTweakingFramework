@@ -55,7 +55,7 @@ Add this line of code after `region.Widget("greeting", ...)` in `Initialize`:
 
 ```csharp
 region.Widget("change", Button(Text("Greet me"),
-    () => message.Value = $"Hello from {Monitor.Id}").Padding(8));
+    () => message.Value = $"Hello from {Desktop.Monitor.Id}").Padding(8));
 ```
 
 Run `dotnet build examples/PluginServices/Greeting -c Release` again.

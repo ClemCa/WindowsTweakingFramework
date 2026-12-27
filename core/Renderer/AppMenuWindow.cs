@@ -6,28 +6,23 @@ using static WindowsTweakingFramework.Rendering.Chrome;
 namespace WindowsTweakingFramework.Rendering;
 
 // Modeless, like the palette, with mouse capture for dismissal even over non-activating windows.
-internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu menu,
-    Action<AppMenuWindow> closed, Action<Exception> failed, bool launcher = false) : IDisposable
+internal sealed class AppMenuWindow(MonitorContext monitorContext, Action<Action> post, Widget? owner, AppMenu menu,
+    Action<AppMenuWindow> closed, Action<Exception> failed, bool launcher = false, bool branded = false) : IDisposable
 {
     private const int Width = 316, Pad = 14, TitleY = 12, TitleHeight = 38,
         DetailHeight = 21, RowHeight = 34, BottomPad = 8;
-    internal static AppMenu Launcher(IReadOnlyList<LauncherEntry> entries) =>
-        new("Windows Tweaking Framework", "", null, "", "", null,
-            entries.Select(e => new PaletteEntry(e.Label, "", e.Launch, e.Label switch
-            {
-                "Settings" => "\uE713",
-                "Manage Plugins" => "\uEA86",
-                _ => "\uE8A7"
-            })).ToArray());
+    internal static AppMenu Launcher(IReadOnlyList<MenuEntry> entries, string title = "Windows Tweaking Framework") =>
+        new(title, "", null, "", "", null, entries);
 
-    private readonly PaletteEntry[] actions = menu.Actions.ToArray();
+    private readonly MenuEntry[] actions = menu.Actions.ToArray();
     private readonly string? description = string.IsNullOrWhiteSpace(menu.Description) ? null :
         string.Join(' ', menu.Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     private readonly (string Label, string Value)[] details = launcher ? [] : string.IsNullOrWhiteSpace(menu.Installed)
         ? [("Last launched", menu.LastLaunch), ("Launch count", menu.Launches)]
         : [("Last launched", menu.LastLaunch), ("Launch count", menu.Launches), ("Installed", menu.Installed)];
     private int DetailsY => description == null ? 61 : 79;
-    private int ActionsY => DetailsY + details.Length * DetailHeight + 10;
+    private bool ShowHeader => !launcher || branded;
+    private int ActionsY => ShowHeader ? DetailsY + details.Length * DetailHeight + 10 : BottomPad;
 
     private NativeWindow.Procedure callback = null!;
     private nint window, previousWindow;
@@ -44,11 +39,17 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu 
     internal Widget? Owner => owner;
     private int Px(float value) => (int)MathF.Round(value * scale);
 
-    internal void Open(nint bar, Edge edge, int x, int y, bool keyboard)
+    internal void Open(nint bar, Edge edge, int x, int y, bool keyboard, nint display = 0, float displayScale = 1)
     {
-        var (monitor, dpi) = NativeWindow.Monitor(bar);
-        scale = dpi;
-        if (!GetWindowRect(bar, out var barBounds)) throw new Win32Exception();
+        MonitorInfo monitor;
+        if (display == 0) (monitor, scale) = NativeWindow.Monitor(bar);
+        else
+        {
+            if (!TryGetMonitorInfo(display, out monitor)) throw new Win32Exception();
+            scale = displayScale;
+        }
+        WindowRect barBounds = default;
+        if (owner != null && !GetWindowRect(bar, out barBounds)) throw new Win32Exception();
         int gap = Px(7);
         int left = monitor.WorkLeft + gap, top = monitor.WorkTop + gap;
         int right = monitor.WorkRight - gap, bottom = monitor.WorkBottom - gap;
@@ -62,7 +63,7 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu 
         x = Math.Clamp(anchor.X + (edge == Edge.Left ? gap : edge == Edge.Right ? -width - gap : 0), left, right - width);
         y = Math.Clamp(anchor.Y + (edge == Edge.Top ? gap : edge == Edge.Bottom ? -height - gap : 0), top, bottom - height);
 
-        canvas = new(screen.Monitor, width / scale, height / scale, scale);
+        canvas = new(monitorContext, width / scale, height / scale, scale);
         callback = Message;
         // WS_EX_NOREDIRECTIONBITMAP | TOOLWINDOW | TOPMOST, WS_POPUP.
         window = NativeWindow.CreateWindowExW(0x00200088, "STATIC", menu.Name, 0x80000000,
@@ -97,12 +98,12 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu 
         var line = contrast?.Text ?? Divider;
         c.Rectangle(.5f, .5f, width - 1, c.Height - 1, contrast?.Background ?? Navy,
             contrast?.Text ?? Border, cornerRadius: 12);
-        if (launcher)
+        if (branded)
         {
             Mark(c, Pad + 3, TitleY + 5, 28);
             Label(c, menu.Name, Pad + 43, TitleY, width - 2 * Pad - 43, TitleHeight, 14, text, Semibold);
         }
-        else
+        else if (!launcher)
         {
             c.Rectangle(Pad, TitleY, TitleHeight, TitleHeight, contrast?.Background ?? Tile,
                 contrast?.Text ?? Border, cornerRadius: 8);
@@ -122,7 +123,7 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu 
             Label(c, label, Pad, y, 92, DetailHeight, 12, muted);
             Label(c, value, Pad + 94, y, width - 2 * Pad - 94, DetailHeight, 12, text, alignment: Alignment.Right);
         }
-        if (rows > 0) c.Line(Pad, ActionsY - 5, width - Pad, ActionsY - 5, line);
+        if (ShowHeader && rows > 0) c.Line(Pad, ActionsY - 5, width - Pad, ActionsY - 5, line);
         header = c.Finish();
         Draw();
     }
@@ -246,7 +247,7 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu 
         actions[index].Run();
     }
 
-    private void Queue(Action action) => screen.PostWindowAction(() =>
+    private void Queue(Action action) => post(() =>
     {
         if (disposed) return;
         try { action(); }

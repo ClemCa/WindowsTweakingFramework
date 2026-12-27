@@ -1,5 +1,5 @@
 import { existsSync, writeSync } from 'node:fs';
-import { run, post, postAsync, BusContract, BusShape, QueryMatch, QueryResult, Color } from './dist/index.js';
+import { run, post, postAsync, BusContract, BusShape, QueryPlan, QueryResult, Color } from './dist/index.js';
 
 const wait = new Int32Array(new SharedArrayBuffer(4));
 run({ id: 'probe' }, plugin => {
@@ -11,21 +11,21 @@ run({ id: 'probe' }, plugin => {
     registerFailureProbe(plugin);
     return;
   }
-  plugin.queryProcessorWithCancellation('probe.query', () => 1, text =>
+  plugin.queryProcessor('probe.query', text => QueryPlan.create(1, () =>
     QueryResult.createDynamic(text, area => {
       area.pixels(canvas => canvas.setPixel(0, 0, Color.create(1, 2, 3)));
-    }));
+    })));
   plugin.contribute('echo', value => value);
   plugin.contributionType('echo').get()[0].tryInvoke(echo => {
     if (echo('test') !== 'test') throw new Error('echo failed');
   });
   const bus = plugin.bus();
-  QueryMatch.createAsync(1, async () => { throw new Error('lookup failed'); })
+  QueryPlan.createAsync(1, async () => { throw new Error('lookup failed'); })
     .invokeProcess().catch(error => post(() =>
       bus.set(BusContract.create('failure', BusShape.string()), error.message)));
   let cancel;
   const cancelled = new Promise(resolve => { cancel = resolve; });
-  plugin.queryProcessorAsync('probe.async', () => 1, async (text, signal) => {
+  plugin.queryProcessor('probe.async', text => QueryPlan.createAsync(1, async signal => {
     if (text === 'old') {
       signal.addEventListener('abort', () => cancel(), { once: true });
       post(() => bus.set(BusContract.create('started', BusShape.boolean()), true));
@@ -35,7 +35,7 @@ run({ id: 'probe' }, plugin => {
     await cancelled;
     const owner = await postAsync(() => plugin.id());
     return () => QueryResult.create(`${owner}:${text}`);
-  });
+  }));
   void plugin.runAsync(async () => 9, value =>
     bus.set(BusContract.create('computed', BusShape.integer()), value));
   const request = BusContract.create('request', BusShape.any());

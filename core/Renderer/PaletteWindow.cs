@@ -7,12 +7,12 @@ namespace WindowsTweakingFramework.Rendering;
 
 // Modeless: the regular screen pump continues to service the bar and plugin lifetime.
 internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action> post, Widget? owner, PaletteTheme theme,
-    Func<string, IReadOnlyList<PaletteEntry>> search, PalettePreview? preview, QuerySession? queries,
+    Func<string, IReadOnlyList<MenuEntry>> search, PalettePreview? preview, QuerySession? queries,
     Action closed, Action<Exception> failed, string title = "Quick actions", string? searchHint = null,
     bool keepOpen = false) : IDisposable
 {
     internal PaletteWindow(ScreenThread screen, Widget? owner, PaletteTheme theme,
-        Func<string, IReadOnlyList<PaletteEntry>> search, PalettePreview? preview, QuerySession? queries,
+        Func<string, IReadOnlyList<MenuEntry>> search, PalettePreview? preview, QuerySession? queries,
         Action closed, Action<Exception> failed, string title = "Quick actions", string? searchHint = null,
         bool keepOpen = false) : this(screen.Monitor, screen.PostWindowAction, owner, theme, search, preview,
             queries, closed, failed, title, searchHint, keepOpen) { }
@@ -48,7 +48,7 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
         internal DrawBatch Drawing = drawing;
     }
 
-    private readonly List<(PaletteEntry? Entry, Preview? Preview)> items = [];
+    private readonly List<(MenuEntry? Entry, Preview? Preview)> items = [];
     private int Count => items.Count;
     private Preview? At(int index) => index >= 0 && index < Count ? items[index].Preview : null;
     private bool Expanded => Count == 1 && At(0) != null;

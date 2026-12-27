@@ -12,7 +12,7 @@ metadata includes `Name`, `Author`, `Description`, `Version`, and `Website`.
 `ApiVersion` selects the [framework API](Compatibility.md) the plugin requires. It defaults to 1.
 
 The host creates one plugin instance per display. Use `Initialize` for work
-that needs `Desktop`, `Monitor` or other plugin services. They become available
+that needs `Desktop`, `Config` or other plugin services. They become available
 after the constructor returns. Override `Dispose` to release resources you
 acquired yourself, such as timers and subscriptions to external events.
 
@@ -110,6 +110,29 @@ stop listening. Removing the target ends the current attachment; unloading
 your plugin also ends the subscription. The host attributes callback failures
 to the plugin that registered the callback.
 
+Read `Desktop.Monitor`, `Desktop.Applications`, `Desktop.ForegroundWindow` and `Desktop.TaskbarReplaced` for the current desktop state. Subscribe to `Desktop.Changed` to refresh derived state. The subscription ends with its attachment or plugin.
+
+## Clocks and recurring work (C#)
+
+```csharp
+var now = Clock(seconds: 1);
+StartMenu(Text(() => now.Value.ToString("T")).Padding(10));
+
+Clock.Every(minutes: 5, async token =>
+{
+    weather.Value = await FetchWeather(token);
+});
+```
+
+`Clock()` is a read-only signal of local time. It refreshes on minute boundaries
+by default. Pass `seconds:`, `minutes:`, `hours:` or a `TimeSpan` to change the interval.
+`Clock.Every` starts immediately on the screen thread, waits for completion,
+then waits one interval before running again. For seconds or hours, put the callback
+first: `Clock.Every(RefreshAsync, seconds: 30)`. `Clock.Every(RefreshAsync)` uses
+one minute and emits compiler warning `WTF001`. Both clocks and recurring work
+stop when their attachment ends or the plugin unloads. Dispose the registration
+returned by `Every` to cancel earlier. Pass the token through to any pending work.
+
 ## Async and cancellation
 
 Change signals and UI on the display’s screen thread. A normal `await` in
@@ -118,7 +141,7 @@ and check cancellation before applying a result. For example, inside an
 async method:
 
 ```csharp
-var key = $"compact/{Monitor.Id}";
+var key = $"compact/{Desktop.Monitor.Id}";
 var saved = await Config.ReadAsync(key, false, Stopping);
 Stopping.ThrowIfCancellationRequested();
 compact.Value = saved;
@@ -183,22 +206,24 @@ processor contributes to the built-in taskbar’s query group and shows the
 local time when you type `time`:
 
 ```csharp
-QueryProcessor("acme.time",
-    text => text.Equals("time", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-    _ => new("Local time", area =>
-        area.Text(DateTime.Now.ToString("T"), 24, Colors.White)))
-    .ContributeTo(Taskbar.Queries);
+QueryProcessor("acme.time", text =>
+{
+    if (!text.Equals("time", StringComparison.OrdinalIgnoreCase)) return null;
+    return new(1, () => new("Local time", area =>
+        area.Text(DateTime.Now.ToString("T"), 24, Colors.White)));
+}).ContributeTo(Taskbar.Queries);
 ```
 
-Return zero to skip a query or a confidence score above zero and up to one
+Return `null` to skip a query or a plan with confidence above zero and up to one
 to compete for a result. Ties follow group order, then registration order.
 Keep scoring cheap: it runs on the screen thread for every search.
 
-If scoring requires parsing, use the overload that returns `null` or
-`Match(score, ...)`. The processing callback can then reuse the parsed value.
-Async processors receive a cancellation token.
+Parse once in the outer callback. `return new(confidence, Calculate);` can
+capture that input in a local `QueryResult Calculate()` function. For an
+asynchronous calculation use `new(confidence, async token => ...)`. The
+session cancels the token when the query changes.
 
-To run a search, create a session with `Queries(Taskbar.Queries, maxResults: 2)`
+To run a search, create a session with `Query(Taskbar.Queries, maxResults: 2)`
 and call `session.Search(text)` on the screen thread. Read `session.Results`
 or subscribe to `session.Changed` for results that arrive asynchronously.
 Repeating the same search reuses its results. Changing the text or providers,
@@ -222,11 +247,11 @@ supply a title:
 
 ```csharp
 // In the app plugin:
-SettingsPage("acme", "Acme").Widget("account",
+Settings.Page("acme", "Acme").Widget("account",
     Text(() => $"Account: {account.Value}"));
 
 // In the companion plugin:
-SettingsPage("acme").Widget("sync", Button(Text("Sync now"), Sync));
+Settings.Page("acme").Widget("sync", Button(Text("Sync now"), Sync));
 ```
 
 The title from the plugin whose ID matches the page ID takes precedence.
@@ -235,12 +260,23 @@ Your own page stays separate even if its ID matches a shared page.
 
 ## Saving preferences
 
-`Config.ReadAsync(key, fallback)`, `WriteAsync(key, value)` and
+```csharp
+var compact = Config.PerMonitor.Signal("compact", false);
+Settings.Widget("height", Button(Text(() => compact.Value ? "Compact" : "Standard"),
+    () => compact.Value = !compact.Value));
+```
+
+The signal starts with the fallback and restores the saved value asynchronously.
+Assigning `Value` before restore completes wins, even if you assign the fallback.
+Each signal queues its writes in order. An optional third argument receives
+the latest error, or `null` on success. Pending work is cancelled at plugin unload.
+`Config.Signal` shares the storage key across displays. Each instance reads it
+once; changes are local until another instance reloads. `Config.PerMonitor.Signal`
+uses the existing `key/{Desktop.Monitor.Id}` convention.
+
+For explicit storage operations, `Config.ReadAsync(key, fallback)`, `WriteAsync(key, value)` and
 `RemoveAsync(key)` accept an optional cancellation token. The framework
 stores JSON values under your plugin ID. Keys never become file paths.
-All displays share the same keys, so include `Monitor.Id` for per-display
-preferences. If several edits can arrive during a write, queue the saves as
-[Plugin Services](../examples/PluginServices/PluginServices.cs) does.
 
 ## Plugin bus
 

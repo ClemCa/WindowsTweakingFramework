@@ -6,7 +6,7 @@ public sealed class Probe : Plugin
 {
     public override void Initialize()
     {
-        if (!Monitor.IsMain || Environment.GetEnvironmentVariable("WTF_VERIFY_RUNTIME") != "1") return;
+        if (!Desktop.Monitor.IsMain || Environment.GetEnvironmentVariable("WTF_VERIFY_RUNTIME") != "1") return;
         var bar = Desktop.Bar(Id, Edge.Top, 32);
         bar.AutoHide = false;
         bar.Region("probe", Fill).Widget("label", Text("Checking Explorer recovery"));
@@ -24,7 +24,7 @@ public sealed class Probe : Plugin
             {
                 await using var guard = await bar.ReplaceExplorerAsync(Stopping);
                 await Task.Delay(300, Stopping);
-                if (!TaskbarReplaced) throw new InvalidOperationException("Guard exited early");
+                if (!Desktop.TaskbarReplaced) throw new InvalidOperationException("Guard exited early");
             }
             await Config.WriteAsync(key, previous + 1);
         }

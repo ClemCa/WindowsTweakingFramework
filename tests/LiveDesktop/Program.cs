@@ -307,7 +307,7 @@ static async Task CheckBar(ScreenThread screen, bool show = false, bool speech =
             using var timeout = new System.Threading.Timer(_ => PostMessageW(bar.Handle, 0x1F, 0, 0),
                 null, 3000, Timeout.Infinite);
             screen.OpenMenu(bar.Handle, () => NativeMenu.Open(bar.Handle, Edge.Top, 96, 0,
-                [new LauncherEntry("Select", () => menus++)]));
+                [new MenuEntry("Select", () => menus++)]));
         }
         var widget = new Widget(_ => UI.Row(
             UI.Button(UI.Text("First"), () => clicks++).Width(96),
@@ -421,9 +421,9 @@ public sealed class Probe : Plugin
     public override void Initialize()
     {
         var count = UI.Signal(0);
-        SettingsPage(Taskbar.Id).Widget("probe",
+        Settings.Page(Taskbar.Id).Widget("probe",
             UI.Button(UI.Text(() => $"Count {count.Value}"), () => count.Value++).ContextMenu(() => Menus++).Size(UI.Fill));
-        var page = SettingsPage("test", "Test");
+        var page = Settings.Page("test", "Test");
         page.Widget("remove", UI.Button(UI.Text("×"), () => { }).Size(UI.Fill).Label("Remove item"));
         for (int i = 0; i < 10; i++) page.Widget($"row{i}", UI.Text($"Row {i}"));
         page.Widget("last", UI.Text("Last row"));

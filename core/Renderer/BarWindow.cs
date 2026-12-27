@@ -20,7 +20,7 @@ internal sealed partial class BarWindow : IDisposable
     internal KeyboardBindings? Input { get; init; }
     private void UpdateHotkeys() => Input?.Activate(visible && shown && !Collapsed && !PopupOpen &&
         (keyboard && GetFocus() == Handle || tracking && NativeWindow.UnderPointer() == Handle) ? Handle : 0);
-    private IStartMenu? presenter;
+    private IMenu? presenter;
     private (int X, int Y)? pointer;
     private (int X, int Y)? contextPoint;
     private readonly List<DrawBatch> batches = [];
@@ -325,7 +325,7 @@ internal sealed partial class BarWindow : IDisposable
     }
 
     /// <summary>Open a launcher at the inner edge of the bar, aligned to the last rendered item.</summary>
-    public void ShowStartMenu(Widget button, string id = IStartMenu.DefaultId, bool nativeFallback = false)
+    public void ShowMenu(Widget button, string id)
     {
         Verify();
         if (!shown || !hits.Any(h => h.Widget == button)) return;
@@ -336,24 +336,19 @@ internal sealed partial class BarWindow : IDisposable
             return;
         }
         if (screen.TryOpenMenu(id, this, button)) return;
-        var entries = screen.GetStartMenuEntries(id);
-        if (entries.Count == 0 && nativeFallback)
-        {
-            ShowNativeStartMenu();
-            return;
-        }
+        var entries = screen.GetMenuEntries(id);
         if (id == BuiltIn.Taskbar.StartContext && entries.Count > 0)
             OpenAppMenu(button, AppMenuWindow.Launcher(entries), null, null, null, launcher: true);
         else ShowMenu(button, entries);
     }
 
-    internal void ClosePalette(IStartMenu menu)
+    internal void ClosePalette(IMenu menu)
     {
         if (presenter == menu) palette?.Dispose();
     }
 
-    internal void ShowPalette(Widget button, Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme,
-        PalettePreview? preview, IStartMenu? menu, QuerySession? queries, Plugin? caller = null,
+    internal void ShowPalette(Widget button, Func<string, IReadOnlyList<MenuEntry>> search, PaletteTheme? theme,
+        PalettePreview? preview, IMenu? menu, QuerySession? queries, Plugin? caller = null,
         Action<Action>? track = null, Action<Action>? untrack = null)
     {
         Verify();
@@ -393,9 +388,7 @@ internal sealed partial class BarWindow : IDisposable
         catch { popup.Dispose(); throw; }
     }
 
-    public void ShowMenu(Widget button, string id) => ShowStartMenu(button, id);
-
-    public void ShowMenu(Widget button, IReadOnlyList<LauncherEntry> entries)
+    public void ShowMenu(Widget button, IReadOnlyList<MenuEntry> entries)
     {
         Verify();
         var index = hits.FindIndex(hit => hit.Widget == button);
@@ -433,11 +426,11 @@ internal sealed partial class BarWindow : IDisposable
         var (x, y) = MenuPoint(button, index, center: true);
         palette?.Dispose();
         appMenu?.Dispose();
-        var popup = new AppMenuWindow(screen, button, menu, Closed, error =>
+        var popup = new AppMenuWindow(screen.Monitor, screen.PostWindowAction, button, menu, Closed, error =>
         {
             if (caller != null && screen.ReportFailure != null) screen.ReportFailure(caller.Id, error);
             else ItemFailed?.Invoke(button, error);
-        }, launcher);
+        }, launcher, branded: launcher);
         appMenu = popup;
         UpdateHotkeys();
         track?.Invoke(popup.Dispose);
@@ -818,7 +811,7 @@ internal sealed partial class BarWindow : IDisposable
                 bool handled = false;
                 Dispatch(next, (w, p) => handled = w.OpenContextMenu(p), local);
                 if (!handled && ContextMenuId is { } id && hits.Count > 0)
-                    Dispatch(next ?? hits[0].Widget, (w, _) => ShowStartMenu(w, id));
+                    Dispatch(next ?? hits[0].Widget, (w, _) => ShowMenu(w, id));
             }
             finally { contextPoint = null; }
         }

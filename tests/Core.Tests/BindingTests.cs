@@ -81,8 +81,8 @@ public class BindingTests
         public override void Initialize()
         {
             Messages = Bus;
-            Session = Queries("probe.query");
-            AsyncSession = Queries("probe.async");
+            Session = Query("probe.query");
+            AsyncSession = Query("probe.async");
             Bar = Desktop.Bar("bar", Edge.Bottom, 40);
             Bar.Visible = false;
             var taskbar = Desktop.Bar("taskbar", Edge.Bottom, 40);

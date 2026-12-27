@@ -31,8 +31,8 @@ internal static class Program
                 throw new InvalidDataException("Expected a concrete DesktopPlugin with desktop permissions.");
             Framework.Require(metadata.Id, metadata.ApiVersion);
 
-            using var tray = new PluginTrayIcon(assembly);
             using var plugin = (DesktopPlugin)Activator.CreateInstance(type)!;
+            using var tray = new PluginTrayIcon(assembly, plugin.Surfaces);
             plugin.Attach(metadata.Id, tray.Set);
             using var keyboard = new PluginKeyboard(plugin.Input);
             using var surfaces = plugin.Surfaces;

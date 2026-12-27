@@ -42,6 +42,24 @@ internal sealed partial class Widget : IDisposable
     }
 
     public WidgetSizeRequest RequestedSize { get; private set; }
+
+    // Measure without drawing a provisional frame or invoking canvas callbacks.
+    internal PixelSize MeasureNatural(DrawChain available)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (rendering || notifying) throw new InvalidOperationException("Recursive measurement is unsupported.");
+        rendering = true;
+        try
+        {
+            itemChain = available;
+            currentOrientation = Orientation.Horizontal;
+            layoutDirty = true;
+            frame++;
+            if (root.W() != UI.Auto) root.Size(UI.Auto);
+            return Measure(root, available.GetSize())!.Desired;
+        }
+        finally { rendering = false; }
+    }
     /// <summary>Queue a container layout pass after this render. Do not render recursively.</summary>
     public event Action<WidgetSizeRequest>? SizeRequested;
 

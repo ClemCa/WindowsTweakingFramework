@@ -11,7 +11,7 @@ public class AllAppsTests
     {
         internal static QuerySession Session = null!;
 
-        public override void Initialize() => Session = Queries(Taskbar.Queries);
+        public override void Initialize() => Session = Query(Taskbar.Queries);
     }
 
     [Fact]
@@ -51,15 +51,15 @@ public class AllAppsTests
     private sealed class MenuHost : IMenuHost
     {
         public string Id => "test.all-apps";
-        public IReadOnlyList<LauncherEntry> Entries => [];
-        internal Func<string, IReadOnlyList<PaletteEntry>> Search { get; private set; } = null!;
+        public IReadOnlyList<MenuEntry> Items => [];
+        internal Func<string, IReadOnlyList<MenuEntry>> Search { get; private set; } = null!;
         internal string? OpenedMenu { get; private set; }
 
-        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+        public void ShowPalette(Func<string, IReadOnlyList<MenuEntry>> search, PaletteTheme? theme = null,
             PalettePreview? preview = null, QuerySession? queries = null) => Search = search;
 
-        public void ShowStartMenu(string id = IStartMenu.DefaultId) => OpenedMenu = id;
-        public void ShowMenu(IReadOnlyList<LauncherEntry> entries) => throw new NotSupportedException();
+        public void ShowMenu(string id) => OpenedMenu = id;
+        public void ShowMenu(IReadOnlyList<MenuEntry> entries) => throw new NotSupportedException();
         public void ShowNativeStartMenu() => throw new NotSupportedException();
     }
 }

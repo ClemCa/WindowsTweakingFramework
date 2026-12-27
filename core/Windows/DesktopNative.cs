@@ -98,6 +98,39 @@ internal static class DesktopNative
         return DwmGetWindowAttribute(hwnd, 14, out var cloaked, 4) != 0 || cloaked == 0;
     }
 
+    internal static bool IsStartHost(nint hwnd)
+    {
+        var type = new StringBuilder(64);
+        return GetClassNameW(hwnd, type, type.Capacity) != 0 && type.ToString() == "Windows.UI.Core.CoreWindow";
+    }
+
+    private static string? ProcessName(nint hwnd)
+    {
+        if (hwnd == 0) return null;
+        GetWindowThreadProcessId(hwnd, out var pid);
+        return Path.GetFileName(Executable(pid));
+    }
+
+    // On recent Windows builds Search owns the foreground panel and Start owns
+    // a monitor-sized backdrop. Search alone must not trigger Start contributions.
+    internal static bool StartVisible(nint foreground)
+    {
+        static bool Visible(nint hwnd) => IsWindowVisible(hwnd) && !IsIconic(hwnd) &&
+            DwmGetWindowAttribute(hwnd, 14, out var cloaked, 4) == 0 && cloaked == 0;
+
+        if (!Visible(foreground)) return false;
+        if (string.Equals(ProcessName(foreground), "StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase)) return true;
+        var monitor = MonitorFromWindow(foreground, 0);
+        for (nint h = 0; (h = FindWindowExW(0, h, "Windows.UI.Core.CoreWindow", null)) != 0;)
+            if (Visible(h) && MonitorFromWindow(h, 0) == monitor &&
+                string.Equals(ProcessName(h), "StartMenuExperienceHost.exe", StringComparison.OrdinalIgnoreCase))
+                return true;
+        return false;
+    }
+
+    [DllImport("user32", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint FindWindowExW(nint parent, nint after, string cls, string? title);
+
     internal static string? Executable(uint pid)
     {
         using var process = OpenProcess(0x1000, false, pid);

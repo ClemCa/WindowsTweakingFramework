@@ -2,18 +2,18 @@
 
 When you connect a display, the framework starts a thread for it and loads a fresh instance of each enabled plugin. Unplugging the display unloads those instances. The other displays keep running.
 
-Two parts of the runtime handle that work. [`WindowsHost`](../core/Windows/WindowsHost.cs) listens for changes to the desktop. Each `ScreenThread` owns the windows, plugin instances and input for one display. Plugin authors work with `Monitor`, `Desktop` and `DesktopChanged` through the [plugin API](Plugins.md).
+Two parts of the runtime handle that work. [`WindowsHost`](../core/Windows/WindowsHost.cs) listens for changes to the desktop. Each `ScreenThread` owns the windows, plugin instances and input for one display. Plugins read the current state through [`Desktop`](Plugins.md).
 
 ## From a Windows event to a plugin callback
 
-The desktop thread listens for display changes, power notifications and window events. It groups pending changes before updating the screen threads, so a `DesktopChanged` handler can see several changes at once. Read the current state in the handler instead of counting events.
+The desktop thread listens for display changes, power notifications and window events. It groups pending changes before updating the screen threads, so a `Desktop.Changed` handler can see several changes at once. Read the current state in the handler instead of counting events.
 
-`Monitor.IsMain` identifies the primary display, `Monitor.IsActive` the one containing the foreground window and `Monitor.IsPerceived` the one under the pointer. A launcher that follows the pointer can use `IsPerceived` even when the foreground window stays on another display.
+`Desktop.Monitor.IsMain` identifies the primary display, `Desktop.Monitor.IsActive` the one containing the foreground window and `Desktop.Monitor.IsPerceived` the one under the pointer. A launcher that follows the pointer can use `IsPerceived` even when the foreground window stays on another display.
 
-`Applications` covers the whole desktop. To list windows on just the current display, filter by `Monitor.Id` as the [built-in taskbar](../core/Default/Taskbar/Plugin.cs) does:
+`Desktop.Applications` covers the whole desktop. To list windows on just the current display, filter by `Desktop.Monitor.Id` as the [built-in taskbar](../core/Default/Taskbar/Plugin.cs) does:
 
 ```csharp
-var localWindows = Applications.Where(window => window.MonitorId == Monitor.Id).ToArray();
+var localWindows = Desktop.Applications.Where(window => window.MonitorId == Desktop.Monitor.Id).ToArray();
 ```
 
 The list excludes hidden, cloaked and untitled windows, the host’s own windows and most tool and owned windows. `ApplicationWindow.Activate()` asks Windows to restore a window and bring it to the foreground. Windows can deny the request.
@@ -24,7 +24,7 @@ Windows reports display bounds in physical pixels. The framework divides the wid
 
 The host places bars behind a fullscreen foreground window on its display. A maximized window with a resizable frame still counts as a desktop window even if its client area fills the display. On resume, the host checks the connected displays again and refreshes the shell state on surviving screens.
 
-Display IDs come from Windows and can change after reconnection. A preference keyed by `Monitor.Id` may therefore fall back to its default after a display moves to another port.
+Display IDs come from Windows and can change after reconnection. A preference keyed by `Desktop.Monitor.Id` may therefore fall back to its default after a display moves to another port.
 
 ## Startup and shutdown
 

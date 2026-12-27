@@ -5,11 +5,7 @@ namespace WindowsTweakingFramework;
 public abstract partial class Plugin
 {
     /// <summary>This plugin's settings page on the current screen.</summary>
-    protected SettingsPage Settings => field ??= SettingsPage();
-
-    /// <summary>Omit sharedId for this plugin's own page. Only the contributor naming a shared page needs a title.</summary>
-    protected SettingsPage SettingsPage(string? sharedId = null, string? title = null) =>
-        new(this, sharedId, title);
+    protected SettingsPage Settings => field ??= new(this, null, null);
 }
 
 public sealed class SettingsPage
@@ -27,6 +23,8 @@ public sealed class SettingsPage
     }
     internal (bool Shared, string Id) Key => (SharedId != null, Id);
     internal string? Caption { get; }
+
+    public SettingsPage Page(string sharedId, string? title = null) => new(owner, sharedId, title);
 
     internal SettingsPage(Plugin owner, string? sharedId, string? title)
     {

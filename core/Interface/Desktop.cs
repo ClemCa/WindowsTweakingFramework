@@ -6,6 +6,11 @@ namespace WindowsTweakingFramework;
 /// </summary>
 public interface IDesktop
 {
+    MonitorContext Monitor { get; }
+    IReadOnlyList<Windows.ApplicationWindow> Applications { get; }
+    nint ForegroundWindow { get; }
+    bool TaskbarReplaced { get; }
+    event Action? Changed;
     IReadOnlyList<IBar> Bars { get; }
 
     IBar Bar(string id, Edge edge, float thickness, string? monitorId = null);

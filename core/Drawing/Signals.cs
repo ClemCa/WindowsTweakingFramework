@@ -15,6 +15,18 @@ public sealed class Signal<T>(T initial) : IReadOnlySignal<T>
             throw new InvalidOperationException("Use the thread that created the signal.");
     }
     private readonly Dependency dependency = new();
+    internal Action<T>? Edited { get; set; }
+    internal void Restore(T saved) => Set(saved, false);
+
+    private void Set(T next, bool edit)
+    {
+        Verify();
+        bool changed = !EqualityComparer<T>.Default.Equals(value, next);
+        if (!changed && Edited == null) return;
+        value = next;
+        if (edit) Edited?.Invoke(next);
+        if (changed) dependency.Notify();
+    }
 
     public T Value
     {
@@ -24,13 +36,7 @@ public sealed class Signal<T>(T initial) : IReadOnlySignal<T>
             Dependency.Read(dependency);
             return value;
         }
-        set
-        {
-            Verify();
-            if (EqualityComparer<T>.Default.Equals(this.value, value)) return;
-            this.value = value;
-            dependency.Notify();
-        }
+        set => Set(value, true);
     }
 }
 

@@ -20,8 +20,6 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
     internal override Task ConfidenceReady => tail;
     private Task initialization = Task.CompletedTask;
     internal override Task Initialization => initialization;
-    internal QueryProcessor RegisterProcessor(string id, Func<string, double> score,
-        Func<string, CancellationToken, ValueTask<QueryResult>> process) => QueryProcessor(id, score, process);
     private CancellationTokenSource? exchange;
     private volatile bool stopped;
     private readonly Channel<JsonElement> messages = Channel.CreateBounded<JsonElement>(8);

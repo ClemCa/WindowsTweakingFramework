@@ -6,7 +6,7 @@ To put a bar at the top of each display, add this to your plugin’s `Initialize
 var bar = Desktop.Bar(Id, Edge.Top, 36);
 bar.AutoHide = false;
 var region = bar.Region("main", Fill);
-region.Widget("display", Text(Monitor.Id).Padding(8));
+region.Widget("display", Text(Desktop.Monitor.Id).Padding(8));
 ```
 
 The bar reserves 36 logical pixels at the top of the display. Its one region takes the full width. Add more regions with `Fill` to divide the available space equally, or use `Flex(2)` for a region that takes twice the share of a `Fill` region. On a left or right edge, regions divide the height.
@@ -29,34 +29,52 @@ See [Drawing and layout](Drawing.md) for sizing widgets and [the plugin API](Plu
 
 ## Menus
 
-`StartMenu` adds commands to a named menu. The button below opens a menu called `tools`. `BuildProject` is the action you want to run.
+`Menu` adds commands to a named menu. The button below opens a menu called `tools`. `BuildProject` is the action you want to run.
 
 ```csharp
-StartMenu(() => [new LauncherEntry("Build", BuildProject)], id: "tools");
+Menu("tools", () => [new MenuEntry("Build", "Tool", BuildProject)]);
 region.Widget("tools", item =>
     Button(Text("Tools"), () => item.ShowMenu("tools")));
 ```
 
-Several plugins can contribute to the same menu. When it opens, the framework asks each provider for entries in ascending `order`. Dispose the returned `IStartMenu` to withdraw a section early.
+Several plugins can contribute to the same menu. When it opens, the framework asks each provider for entries in ascending `order`. Dispose the returned `IMenu` to withdraw a section early.
 
-The default menu ID is `start`. Call `item.ShowStartMenu()` to open it. If there are no entries and no plugin handles the request, Windows opens its own Start menu.
+### Windows Start
+
+```csharp
+var now = Clock(seconds: 1);
+StartMenu(Text(() => now.Value.ToString("T")).Padding(10));
+StartMenu(Text("Work").Padding(8), StartAnchor.ScreenTopRight);
+```
+
+`StartMenu` takes a UI node and an optional preferred anchor. The host measures
+content when Windows Start opens and again when a signal changes. `Above`
+is the default; `Below`, `Left` and `Right` also follow Start. `Screen…`
+anchors refer to the current display’s work area.
+
+The host places panels in registration order. It avoids native Start, visible
+framework bars and earlier panels. If the preferred position is occupied, the
+host finds the nearest space that fits, constrains oversized content, and hides
+a panel if no space remains. Panels are display-only and leave focus with
+Windows. They disappear when Start closes. Dispose a registration to remove it early.
+
+See [Start clock](../core/Default/StartClockPlugin.cs), disabled by default. A replacement Start button can request Windows Start with `item.ShowNativeStartMenu()`. No button or taskbar plugin is required for the drawing.
 
 ### Show a menu as a searchable palette
 
-`StandaloneMenu` lets a plugin decide how a named menu opens. This example filters the **Tools** entries as you type:
+The presenter overload of `Menu` lets a plugin decide how a named menu opens. This example filters the **Tools** entries as you type:
 
 ```csharp
-StandaloneMenu("tools", host =>
+Menu("tools", host =>
 {
-    var entries = host.Entries;
+    var entries = host.Items;
     host.ShowPalette(query => entries
         .Where(e => e.Label.Contains(query, StringComparison.OrdinalIgnoreCase))
-        .Select(e => new PaletteEntry(e.Label, "Tool", e.Launch))
         .ToArray());
 });
 ```
 
-The first visible presenter by `Order` handles the request. Ties follow registration order. `host.Entries` collects the entries on first access. A presenter can also call `host.ShowMenu(entries)` for a popup or `host.ShowNativeStartMenu()` for Windows Start.
+The first visible presenter by `Order` handles the request. Ties follow registration order. `host.Items` returns the menu’s `MenuEntry` objects. A presenter can call `host.ShowMenu(entries)` for a popup or `host.ShowMenu(id)` for another named menu.
 
 ## Replacing Explorer’s taskbar
 

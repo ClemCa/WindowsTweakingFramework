@@ -9,7 +9,7 @@ internal static class BindingApi
     internal static readonly Type[] Types = [.. typeof(Plugin).Assembly.GetExportedTypes()
         .Where(t => !t.IsGenericType && !t.IsByRefLike && t != typeof(PluginAttribute) && t != typeof(WindowsTweakingFramework.Hosting.PluginLauncher)
             && t != typeof(PluginExecutable) && t != typeof(DesktopPlugin) && t != typeof(PluginPermissions)
-            && !t.IsAssignableTo(typeof(Delegate))),
+            && t != typeof(ClockExtensions) && !t.IsAssignableTo(typeof(Delegate))),
         typeof(PixelCanvas), typeof(IDisposable), typeof(Signal<JsonElement>), typeof(Contributions<Func<JsonElement, JsonElement>>),
         typeof(Contribution<Func<JsonElement, JsonElement>>)];
 
@@ -60,6 +60,8 @@ internal static class BindingApi
     {
         if (System.Nullable.GetUnderlyingType(t) is { } value) return Supported(value);
         t = WireType(t);
+        // The local clock uses DateTime signals and .NET task callbacks.
+        if (t == typeof(ClockSource)) return false;
         if (Element(t) is { } element) return Supported(element);
         if (t.IsAssignableTo(typeof(Delegate)) || IsTask(t) ||
             t.IsGenericType && t.GetGenericTypeDefinition() == typeof(ValueTuple<,>))
@@ -84,6 +86,8 @@ internal static class BindingApi
                 member.Name.StartsWith("op_") && member.Name != "op_Implicit" ||
                 t == typeof(Plugin) && member.Name is "Dispose" or "PostAsync" ||
                 t == typeof(PluginBus) && member.Name is "SendAsync" or "InvokeAsync" ||
+                // The wire protocol cannot return a deferred UI handle from a callback.
+                t == typeof(UI) && member.Name == nameof(UI.OnDemand) ||
                 member.Name.StartsWith("remove_")) continue;
             var m = member;
             if (m is MethodInfo setter && setter.ReturnParameter.GetRequiredCustomModifiers()

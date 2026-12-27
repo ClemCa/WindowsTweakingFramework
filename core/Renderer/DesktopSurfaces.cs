@@ -7,11 +7,31 @@ namespace WindowsTweakingFramework.Rendering;
 internal sealed class DesktopSurfaces : IDisposable
 {
     private PaletteWindow? palette;
+    private AppMenuWindow? tray;
     private readonly List<Layer> backdrops = [];
     private readonly List<Layer> layers = [];
     private CancellationTokenSource? expiry;
 
-    internal void TogglePalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme theme)
+    internal void ShowTray(string title, IReadOnlyList<MenuEntry> entries, int x, int y)
+    {
+        tray?.Dispose();
+        if (entries.Count == 0) return;
+        var context = SynchronizationContext.Current ?? throw new InvalidOperationException("Requires a UI thread.");
+        var displays = DesktopNative.Displays();
+        var display = displays.FirstOrDefault(pair =>
+        {
+            var d = pair.Value;
+            return x >= d.X && x < d.X + d.Width && y >= d.Y && y < d.Y + d.Height;
+        });
+        if (display.Key == 0) display = displays.First(pair => pair.Value.Primary);
+        var popup = new AppMenuWindow(Monitor(displays, display.Value), action => context.Post(_ => action(), null),
+            null, AppMenuWindow.Launcher(entries, title), _ => tray = null, Console.Error.WriteLine, launcher: true);
+        tray = popup;
+        try { popup.Open(0, Edge.Bottom, x, y, false, display.Key, display.Value.Scale); }
+        catch { popup.Dispose(); throw; }
+    }
+
+    internal void TogglePalette(Func<string, IReadOnlyList<MenuEntry>> search, PaletteTheme theme)
     {
         if (palette != null) { palette.Dispose(); return; }
         var context = SynchronizationContext.Current ?? throw new InvalidOperationException("Requires a UI thread.");
@@ -86,6 +106,7 @@ internal sealed class DesktopSurfaces : IDisposable
 
     public void Dispose()
     {
+        tray?.Dispose();
         palette?.Dispose();
         HideOverlay();
     }

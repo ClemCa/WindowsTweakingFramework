@@ -59,7 +59,7 @@ The C# core owns the widgets, layout, drawing, settings, bus and plugin lifecycl
 
 The host queues initialization, events, query processing and rendering in order for each child. The display keeps processing input and paints while the child works. SDK calls inside a callback can still return a value directly. A successful load starts initialization; registrations become visible as the child makes them. Dynamic UI bindings initially use placeholders and invalidate when their values or drawing commands arrive.
 
-Only query confidence (including `QueryMatch` selection) requires an immediate reply. Keep scoring local and short: the host allows 50 ms including nested calls. If a provider is busy, the search waits asynchronously for it before ranking. A regular exchange has a five-second timeout, including initialization and the handshake. A timeout or a backlog exceeding 256 callbacks unloads that child on its display.
+Only query preparation (`QueryPlan` and its confidence) requires an immediate reply. Keep scoring local and short: the host allows 50 ms including nested calls. If a provider is busy, the search waits asynchronously for it before ranking. A regular exchange has a five-second timeout, including initialization and the handshake. A timeout or a backlog exceeding 256 callbacks unloads that child on its display.
 
 In C#, use `await bus.SendAsync(request, reply, data)` for requests that may reach an external plugin, and `await PluginBus.InvokeAsync(handler, data)` for JSON contributions. Synchronous `Send` and direct delegate invocation only support managed handlers.
 
@@ -72,23 +72,23 @@ Go methods for host tasks take a completion callback. TypeScript methods return 
 The palette asks for a confidence score immediately. It can keep accepting input while the selected processors look up results. Pass the context or abort signal to your lookup so it can stop when the query changes.
 
 ```go
-p.QueryProcessorAsync("places", score, func(ctx context.Context, text string) (tb.QueryBuilder, error) {
-    title, err := lookup(ctx, text)
-    if err != nil {
-        return nil, err
-    }
-    return tb.QueryText(title), nil
+p.QueryProcessor("places", func(text string) *tb.QueryPlan {
+    return tb.NewQueryPlanAsync(score(text), func(ctx context.Context) (tb.QueryBuilder, error) {
+        title, err := lookup(ctx, text)
+        if err != nil {
+            return nil, err
+        }
+        return tb.QueryText(title), nil
+    })
 })
 ```
 
 ```ts
-plugin.queryProcessorAsync('places', score, async (text, signal) => {
-  const title = await lookup(text, signal);
-  return title;
-});
+plugin.queryProcessor('places', text =>
+  QueryPlan.createAsync(score(text), signal => lookup(text, signal)));
 ```
 
-For a custom preview, return a function that creates a `QueryResult`. The framework calls it on the display where the search started. If you supply your own match function, use `tb.PluginMatchAsync` or `Plugin.matchAsync` to defer processing until the palette selects the match.
+For a custom preview, return a function that creates a `QueryResult`. The framework calls it on the display where the search started. Return `nil` or `null` during preparation to skip a query.
 
 ## Regenerating the bindings
 

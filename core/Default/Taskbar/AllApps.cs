@@ -17,5 +17,5 @@ internal static class AllApps
             theme with { Title = Label, SearchHint = "Search installed apps" });
     }
 
-    internal static PaletteEntry Entry(ShellLink app) => new(app.Name, "App", () => app.Launch(), Glyph) { Icon = app.Icon };
+    internal static MenuEntry Entry(ShellLink app) => new(app.Name, "App", () => app.Launch(), Glyph) { Icon = app.Icon };
 }

@@ -21,7 +21,7 @@ public abstract partial class Plugin
         PluginDirectory = registration.Directory ?? AppContext.BaseDirectory;
         IsDebug = registration.Debug;
         Stopping = lifetime.Token;
-        Config = new PluginConfig(Id, Stopping);
+        Config = new PluginConfig(Id, Stopping) { Owner = this };
         screen.DesktopChanged += PublishDesktop;
         Rendering.ExplorerTaskbar.Changed += OnReplacementChanged;
     }
@@ -33,17 +33,9 @@ public abstract partial class Plugin
     internal Action? Cleanup { get; set; }
     internal HashSet<Action> CurrentCleanup => WindowsTweakingFramework.Desktop.CurrentCleanup(Desktop);
     internal Desktop.CallbackScope CaptureScope() => new(Desktop);
-    protected internal MonitorContext Monitor => screen.Monitor;
-    protected IReadOnlyList<ApplicationWindow> Applications
-    {
-        get { ContributionRegistry.VerifyThread(this); return screen.Applications; }
-    }
-    protected nint ForegroundWindow
-    {
-        get { ContributionRegistry.VerifyThread(this); return screen.ForegroundWindow; }
-    }
+    internal MonitorContext Monitor => screen.Monitor;
     private (Desktop.CallbackScope Scope, Action Handler, Action Remove)[] desktopHandlers = [];
-    protected event Action? DesktopChanged
+    internal event Action? DesktopChanged
     {
         add
         {
@@ -68,9 +60,6 @@ public abstract partial class Plugin
                 }
         }
     }
-    protected bool TaskbarReplaced => Rendering.ExplorerTaskbar.IsReplaced;
-    protected IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId) =>
-        screen.GetStartMenuEntries(id);
     private void OnReplacementChanged() => _ = PostAsync(PublishDesktop);
     private void PublishDesktop()
     {
@@ -91,20 +80,24 @@ public abstract partial class Plugin
     protected PluginConfig Config { get; private set; } = null!;
     protected internal CancellationToken Stopping { get; private set; }
 
-    /// <summary>Join or create a screen-local menu. Entries are evaluated when it opens.</summary>
-    protected IStartMenu StartMenu(Func<IReadOnlyList<LauncherEntry>> entries,
-        string id = IStartMenu.DefaultId, int order = 0)
+    /// <summary>Show measured content while Windows Start is open on this display.</summary>
+    protected IDisposable StartMenu(UiNode content, StartAnchor anchor = StartAnchor.Above) =>
+        Rendering.StartMenuSurface.Attach(this, content, anchor);
+
+    protected IReadOnlyList<MenuEntry> MenuEntries(string id) => screen.GetMenuEntries(id);
+
+    protected IMenu Menu(string id, Func<IReadOnlyList<MenuEntry>> entries, int order = 0)
     {
         Stopping.ThrowIfCancellationRequested();
-        return screen.AddStartMenu(this, id, order, entries);
+        return screen.AddMenu(this, id, order, entries);
     }
 
     /// <summary>Take over presentation when a plugin opens this menu on this screen.</summary>
-    protected IStartMenu StandaloneMenu(string id, Action<IMenuHost> open, int order = 0)
+    protected IMenu Menu(string id, Action<IMenuHost> open, int order = 0)
     {
         Stopping.ThrowIfCancellationRequested();
         ArgumentNullException.ThrowIfNull(open);
-        return screen.AddStartMenu(this, id, order, static () => [], open);
+        return screen.AddMenu(this, id, order, static () => [], open);
     }
 
     /// <summary>Compute off the screen thread, then apply the result to local signals.</summary>
@@ -152,7 +145,7 @@ public abstract partial class Plugin
         finally
         {
             screen.Contributions.Remove(this);
-            screen.RemoveStartMenus(this);
+            screen.RemoveMenus(this);
             lifetime.Dispose();
             Cleanup?.Invoke();
         }

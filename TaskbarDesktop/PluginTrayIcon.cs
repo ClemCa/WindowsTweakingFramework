@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 using WindowsTweakingFramework;
+using WindowsTweakingFramework.Rendering;
 
 namespace TaskbarDesktop;
 
@@ -8,31 +9,26 @@ internal sealed class PluginTrayIcon : IDisposable
 {
     private readonly Assembly assembly;
     private readonly NotifyIcon notifyIcon = new();
-    private readonly ContextMenuStrip menu = new();
     private Icon? icon;
-    private Func<IReadOnlyList<LauncherEntry>>? entries;
+    private Func<IReadOnlyList<MenuEntry>>? entries;
     private Action? click;
 
-    internal PluginTrayIcon(Assembly assembly)
+    internal PluginTrayIcon(Assembly assembly, DesktopSurfaces surfaces)
     {
         this.assembly = assembly;
-        notifyIcon.ContextMenuStrip = menu;
-        menu.Opening += (_, e) =>
-        {
-            foreach (var item in menu.Items.Cast<ToolStripItem>().ToArray())
-                item.Dispose();
-            foreach (var entry in entries?.Invoke() ?? [])
-                menu.Items.Add(new ToolStripMenuItem(entry.Label.Replace("&", "&&"), null, (_, _) => entry.Launch()));
-            e.Cancel = menu.Items.Count == 0;
-        };
         notifyIcon.MouseClick += (_, e) =>
         {
             if (e.Button == MouseButtons.Left)
                 click?.Invoke();
+            else if (e.Button == MouseButtons.Right)
+            {
+                var point = Cursor.Position;
+                surfaces.ShowTray(notifyIcon.Text, entries?.Invoke() ?? [], point.X, point.Y);
+            }
         };
     }
 
-    internal void Set(string tooltip, string? resource, Func<IReadOnlyList<LauncherEntry>> menuEntries, Action? onClick)
+    internal void Set(string tooltip, string? resource, Func<IReadOnlyList<MenuEntry>> menuEntries, Action? onClick)
     {
         var next = resource == null ? null : LoadIcon(resource);
         try
@@ -69,7 +65,6 @@ internal sealed class PluginTrayIcon : IDisposable
     public void Dispose()
     {
         notifyIcon.Dispose();
-        menu.Dispose();
         icon?.Dispose();
     }
 

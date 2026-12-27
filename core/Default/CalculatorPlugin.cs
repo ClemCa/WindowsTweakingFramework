@@ -16,7 +16,9 @@ internal sealed class CalculatorPlugin : Plugin
             double confidence = query.StartsWith('=') ? 1 :
                 double.TryParse(query.Replace('−', '-'), NumberStyles.Float, CultureInfo.InvariantCulture, out _)
                     ? .2 : .9;
-            return Match(confidence, () =>
+            return new(confidence, Calculate);
+
+            QueryResult Calculate()
             {
                 double result = expression(0, 0);
                 var answer = double.IsFinite(result) ? result.ToString("G15", CultureInfo.InvariantCulture)
@@ -28,7 +30,7 @@ internal sealed class CalculatorPlugin : Plugin
                         action.Feedback = action.CopyText(answer) ? "Copied!" : "Couldn’t copy. Try again.";
                         return false;
                     }, "Copy result");
-            });
+            }
         }).ContributeTo(Taskbar.Queries);
     }
 

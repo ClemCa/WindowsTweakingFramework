@@ -7,6 +7,7 @@ namespace WindowsTweakingFramework.Rendering;
 internal sealed partial class BarRenderer
 {
     private readonly FrameCache<(string Text, float Size, Typeface Face), IDWriteTextLayout> layouts = new();
+    internal void FinishMeasurement() => layouts.EndFrame();
     private readonly FrameCache<(Gradient, PixelRect), ID2D1Brush> gradients = new();
 
     private static Vortice.Mathematics.Color4 Rgba(Color c) => new(c.R / 255f, c.G / 255f, c.B / 255f, c.A / 255f);

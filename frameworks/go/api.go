@@ -51,6 +51,33 @@ func (self *Alignment) Vertical() AlignAxis {
 	return get[AlignAxis](&self.Reference, "Alignment.get_Vertical()", []any{})
 }
 
+type AppMenu struct{ Reference }
+
+func NewAppMenu(name string, icon string, description string, lastLaunch string, launches string, installed string, actions []*MenuEntry) *AppMenu {
+	return get[*AppMenu](nil, "AppMenu..ctor(String,String,String,String,String,String,IReadOnlyList<MenuEntry>)", []any{name, icon, description, lastLaunch, launches, installed, actions})
+}
+func (self *AppMenu) Actions() []*MenuEntry {
+	return get[[]*MenuEntry](&self.Reference, "AppMenu.get_Actions()", []any{})
+}
+func (self *AppMenu) Description() string {
+	return get[string](&self.Reference, "AppMenu.get_Description()", []any{})
+}
+func (self *AppMenu) Icon() string {
+	return get[string](&self.Reference, "AppMenu.get_Icon()", []any{})
+}
+func (self *AppMenu) Installed() string {
+	return get[string](&self.Reference, "AppMenu.get_Installed()", []any{})
+}
+func (self *AppMenu) LastLaunch() string {
+	return get[string](&self.Reference, "AppMenu.get_LastLaunch()", []any{})
+}
+func (self *AppMenu) Launches() string {
+	return get[string](&self.Reference, "AppMenu.get_Launches()", []any{})
+}
+func (self *AppMenu) Name() string {
+	return get[string](&self.Reference, "AppMenu.get_Name()", []any{})
+}
+
 type ApplicationWindow struct{ Reference }
 
 func NewApplicationWindow(handle int, processId int, title string, monitorId string, minimized bool) *ApplicationWindow {
@@ -179,6 +206,33 @@ type Contributions struct{ Reference }
 
 func (self *Contributions) Get() []*Contribution {
 	return get[[]*Contribution](&self.Reference, "Contributions<Func<JsonElement,JsonElement>>.Get()", []any{})
+}
+
+type DesktopDisplay struct{ Reference }
+
+func NewDesktopDisplay(id string, x int, y int, width int, height int, scale float64, primary bool) *DesktopDisplay {
+	return get[*DesktopDisplay](nil, "DesktopDisplay..ctor(String,Int32,Int32,Int32,Int32,Single,Boolean)", []any{id, x, y, width, height, scale, primary})
+}
+func (self *DesktopDisplay) Height() int {
+	return get[int](&self.Reference, "DesktopDisplay.get_Height()", []any{})
+}
+func (self *DesktopDisplay) Id() string {
+	return get[string](&self.Reference, "DesktopDisplay.get_Id()", []any{})
+}
+func (self *DesktopDisplay) Primary() bool {
+	return get[bool](&self.Reference, "DesktopDisplay.get_Primary()", []any{})
+}
+func (self *DesktopDisplay) Scale() float64 {
+	return get[float64](&self.Reference, "DesktopDisplay.get_Scale()", []any{})
+}
+func (self *DesktopDisplay) Width() int {
+	return get[int](&self.Reference, "DesktopDisplay.get_Width()", []any{})
+}
+func (self *DesktopDisplay) X() int {
+	return get[int](&self.Reference, "DesktopDisplay.get_X()", []any{})
+}
+func (self *DesktopDisplay) Y() int {
+	return get[int](&self.Reference, "DesktopDisplay.get_Y()", []any{})
 }
 
 type DrawBatch struct{ Reference }
@@ -519,6 +573,15 @@ func (self *Gradient) Start() *Color {
 	return get[*Color](&self.Reference, "Gradient.get_Start()", []any{})
 }
 
+type Hotkey struct{ Reference }
+
+func (self *Hotkey) Dispose() {
+	invoke(&self.Reference, "Hotkey.Dispose()", []any{})
+}
+func (self *Hotkey) IsRegistered() bool {
+	return get[bool](&self.Reference, "Hotkey.get_IsRegistered()", []any{})
+}
+
 type IBar struct{ Reference }
 
 func (self *IBar) AutoHide() *bool {
@@ -530,6 +593,9 @@ func (self *IBar) Background() *Color {
 func (self *IBar) Chain() *DrawChain {
 	return get[*DrawChain](&self.Reference, "IBar.get_Chain()", []any{})
 }
+func (self *IBar) ContextMenuId() string {
+	return get[string](&self.Reference, "IBar.get_ContextMenuId()", []any{})
+}
 func (self *IBar) Edge() Edge {
 	return get[Edge](&self.Reference, "IBar.get_Edge()", []any{})
 }
@@ -539,6 +605,12 @@ func (self *IBar) FindRegion(id string) *IRegion {
 func (self *IBar) GetRegion(id string) *IRegion {
 	return get[*IRegion](&self.Reference, "IBar.GetRegion(String)", []any{id})
 }
+func (self *IBar) Hotkey(key Key, press func()) *IDisposable {
+	return get[*IDisposable](&self.Reference, "IBar.Hotkey(Key,Action,Modifiers)", []any{key, press})
+}
+func (self *IBar) HotkeyWithOptions(key Key, press func(), modifiers Modifiers) *IDisposable {
+	return get[*IDisposable](&self.Reference, "IBar.Hotkey(Key,Action,Modifiers)", []any{key, press, modifiers})
+}
 func (self *IBar) Id() string {
 	return get[string](&self.Reference, "IBar.get_Id()", []any{})
 }
@@ -547,6 +619,9 @@ func (self *IBar) InvokeVisibleWhen(arg *MonitorContext) bool {
 }
 func (self *IBar) IsVisibleOn(monitor *MonitorContext) bool {
 	return get[bool](&self.Reference, "IBar.IsVisibleOn(MonitorContext)", []any{monitor})
+}
+func (self *IBar) Listen(listener func(*KeyEvent)) *IDisposable {
+	return get[*IDisposable](&self.Reference, "IBar.Listen(Action<KeyEvent>)", []any{listener})
 }
 func (self *IBar) MonitorId() string {
 	return get[string](&self.Reference, "IBar.get_MonitorId()", []any{})
@@ -578,6 +653,9 @@ func (self *IBar) SetAutoHide(value *bool) {
 func (self *IBar) SetBackground(value *Color) {
 	invoke(&self.Reference, "IBar.set_Background(Color)", []any{value})
 }
+func (self *IBar) SetContextMenuId(value string) {
+	invoke(&self.Reference, "IBar.set_ContextMenuId(String)", []any{value})
+}
 func (self *IBar) SetEdge(value Edge) {
 	invoke(&self.Reference, "IBar.set_Edge(Edge)", []any{value})
 }
@@ -605,6 +683,9 @@ func (self *IBar) Visible() bool {
 
 type IDesktop struct{ Reference }
 
+func (self *IDesktop) Applications() []*ApplicationWindow {
+	return get[[]*ApplicationWindow](&self.Reference, "IDesktop.get_Applications()", []any{})
+}
 func (self *IDesktop) Bar(id string, edge Edge, thickness float64) *IBar {
 	return get[*IBar](&self.Reference, "IDesktop.Bar(String,Edge,Single,String)", []any{id, edge, thickness})
 }
@@ -617,8 +698,20 @@ func (self *IDesktop) Bars() []*IBar {
 func (self *IDesktop) FindBar(id string) *IBar {
 	return get[*IBar](&self.Reference, "IDesktop.FindBar(String)", []any{id})
 }
+func (self *IDesktop) ForegroundWindow() int {
+	return get[int](&self.Reference, "IDesktop.get_ForegroundWindow()", []any{})
+}
 func (self *IDesktop) GetBar(id string) *IBar {
 	return get[*IBar](&self.Reference, "IDesktop.GetBar(String)", []any{id})
+}
+func (self *IDesktop) Monitor() *MonitorContext {
+	return get[*MonitorContext](&self.Reference, "IDesktop.get_Monitor()", []any{})
+}
+func (self *IDesktop) OnChanged(value func()) *IDisposable {
+	return get[*IDisposable](&self.Reference, "IDesktop.add_Changed(Action)", []any{value})
+}
+func (self *IDesktop) TaskbarReplaced() bool {
+	return get[bool](&self.Reference, "IDesktop.get_TaskbarReplaced()", []any{})
 }
 func (self *IDesktop) WhenAvailable(barId string, apply func(*IBar)) *IDisposable {
 	return get[*IDisposable](&self.Reference, "IDesktop.WhenAvailable(String,Action<IBar>)", []any{barId, apply})
@@ -668,23 +761,23 @@ func (self *IIcon) SetVisible(value bool) {
 func (self *IIcon) SetVisibleWhen(value func(*MonitorContext) bool) {
 	invoke(&self.Reference, "IIcon.set_VisibleWhen(Func<MonitorContext,Boolean>)", []any{value})
 }
-func (self *IIcon) ShowMenu(entries []*LauncherEntry) {
-	invoke(&self.Reference, "IIcon.ShowMenu(IReadOnlyList<LauncherEntry>)", []any{entries})
+func (self *IIcon) ShowAppMenu(menu *AppMenu) {
+	invoke(&self.Reference, "IIcon.ShowMenu(AppMenu)", []any{menu})
 }
-func (self *IIcon) ShowMenuWithId(id string) {
+func (self *IIcon) ShowMenuItems(entries []*MenuEntry) {
+	invoke(&self.Reference, "IIcon.ShowMenu(IReadOnlyList<MenuEntry>)", []any{entries})
+}
+func (self *IIcon) ShowMenu(id string) {
 	invoke(&self.Reference, "IIcon.ShowMenu(String)", []any{id})
 }
-func (self *IIcon) ShowPalette(search func(string) []*PaletteEntry) {
-	invoke(&self.Reference, "IIcon.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
+func (self *IIcon) ShowNativeStartMenu() {
+	invoke(&self.Reference, "IIcon.ShowNativeStartMenu()", []any{})
 }
-func (self *IIcon) ShowPaletteWithOptions(search func(string) []*PaletteEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
-	invoke(&self.Reference, "IIcon.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
+func (self *IIcon) ShowPalette(search func(string) []*MenuEntry) {
+	invoke(&self.Reference, "IIcon.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
 }
-func (self *IIcon) ShowStartMenu() {
-	invoke(&self.Reference, "IIcon.ShowStartMenu(String)", []any{})
-}
-func (self *IIcon) ShowStartMenuWithOptions(id string) {
-	invoke(&self.Reference, "IIcon.ShowStartMenu(String)", []any{id})
+func (self *IIcon) ShowPaletteWithOptions(search func(string) []*MenuEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
+	invoke(&self.Reference, "IIcon.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
 }
 func (self *IIcon) Visible() bool {
 	return get[bool](&self.Reference, "IIcon.get_Visible()", []any{})
@@ -725,53 +818,74 @@ func (self *IItem) SetVisible(value bool) {
 func (self *IItem) SetVisibleWhen(value func(*MonitorContext) bool) {
 	invoke(&self.Reference, "IItem.set_VisibleWhen(Func<MonitorContext,Boolean>)", []any{value})
 }
-func (self *IItem) ShowMenu(entries []*LauncherEntry) {
-	invoke(&self.Reference, "IItem.ShowMenu(IReadOnlyList<LauncherEntry>)", []any{entries})
+func (self *IItem) ShowAppMenu(menu *AppMenu) {
+	invoke(&self.Reference, "IItem.ShowMenu(AppMenu)", []any{menu})
 }
-func (self *IItem) ShowMenuWithId(id string) {
+func (self *IItem) ShowMenuItems(entries []*MenuEntry) {
+	invoke(&self.Reference, "IItem.ShowMenu(IReadOnlyList<MenuEntry>)", []any{entries})
+}
+func (self *IItem) ShowMenu(id string) {
 	invoke(&self.Reference, "IItem.ShowMenu(String)", []any{id})
 }
-func (self *IItem) ShowPalette(search func(string) []*PaletteEntry) {
-	invoke(&self.Reference, "IItem.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
+func (self *IItem) ShowNativeStartMenu() {
+	invoke(&self.Reference, "IItem.ShowNativeStartMenu()", []any{})
 }
-func (self *IItem) ShowPaletteWithOptions(search func(string) []*PaletteEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
-	invoke(&self.Reference, "IItem.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
+func (self *IItem) ShowPalette(search func(string) []*MenuEntry) {
+	invoke(&self.Reference, "IItem.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
 }
-func (self *IItem) ShowStartMenu() {
-	invoke(&self.Reference, "IItem.ShowStartMenu(String)", []any{})
-}
-func (self *IItem) ShowStartMenuWithOptions(id string) {
-	invoke(&self.Reference, "IItem.ShowStartMenu(String)", []any{id})
+func (self *IItem) ShowPaletteWithOptions(search func(string) []*MenuEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
+	invoke(&self.Reference, "IItem.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
 }
 func (self *IItem) Visible() bool {
 	return get[bool](&self.Reference, "IItem.get_Visible()", []any{})
 }
 
+type IMenu struct{ Reference }
+
+func (self *IMenu) Dispose() {
+	invoke(&self.Reference, "IMenu.Dispose()", []any{})
+}
+func (self *IMenu) Id() string {
+	return get[string](&self.Reference, "IMenu.get_Id()", []any{})
+}
+func (self *IMenu) Order() int {
+	return get[int](&self.Reference, "IMenu.get_Order()", []any{})
+}
+func (self *IMenu) Owner() *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "IMenu.get_Owner()", []any{})
+}
+func (self *IMenu) SetOrder(value int) {
+	invoke(&self.Reference, "IMenu.set_Order(Int32)", []any{value})
+}
+func (self *IMenu) SetVisible(value bool) {
+	invoke(&self.Reference, "IMenu.set_Visible(Boolean)", []any{value})
+}
+func (self *IMenu) Visible() bool {
+	return get[bool](&self.Reference, "IMenu.get_Visible()", []any{})
+}
+
 type IMenuHost struct{ Reference }
 
-func (self *IMenuHost) Entries() []*LauncherEntry {
-	return get[[]*LauncherEntry](&self.Reference, "IMenuHost.get_Entries()", []any{})
-}
 func (self *IMenuHost) Id() string {
 	return get[string](&self.Reference, "IMenuHost.get_Id()", []any{})
 }
-func (self *IMenuHost) ShowMenu(entries []*LauncherEntry) {
-	invoke(&self.Reference, "IMenuHost.ShowMenu(IReadOnlyList<LauncherEntry>)", []any{entries})
+func (self *IMenuHost) Items() []*MenuEntry {
+	return get[[]*MenuEntry](&self.Reference, "IMenuHost.get_Items()", []any{})
+}
+func (self *IMenuHost) ShowMenuItems(entries []*MenuEntry) {
+	invoke(&self.Reference, "IMenuHost.ShowMenu(IReadOnlyList<MenuEntry>)", []any{entries})
+}
+func (self *IMenuHost) ShowMenu(id string) {
+	invoke(&self.Reference, "IMenuHost.ShowMenu(String)", []any{id})
 }
 func (self *IMenuHost) ShowNativeStartMenu() {
 	invoke(&self.Reference, "IMenuHost.ShowNativeStartMenu()", []any{})
 }
-func (self *IMenuHost) ShowPalette(search func(string) []*PaletteEntry) {
-	invoke(&self.Reference, "IMenuHost.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
+func (self *IMenuHost) ShowPalette(search func(string) []*MenuEntry) {
+	invoke(&self.Reference, "IMenuHost.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
 }
-func (self *IMenuHost) ShowPaletteWithOptions(search func(string) []*PaletteEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
-	invoke(&self.Reference, "IMenuHost.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
-}
-func (self *IMenuHost) ShowStartMenu() {
-	invoke(&self.Reference, "IMenuHost.ShowStartMenu(String)", []any{})
-}
-func (self *IMenuHost) ShowStartMenuWithOptions(id string) {
-	invoke(&self.Reference, "IMenuHost.ShowStartMenu(String)", []any{id})
+func (self *IMenuHost) ShowPaletteWithOptions(search func(string) []*MenuEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
+	invoke(&self.Reference, "IMenuHost.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
 }
 
 type IPaletteAction struct{ Reference }
@@ -921,31 +1035,28 @@ func (self *IRegistration) Visible() bool {
 	return get[bool](&self.Reference, "IRegistration.get_Visible()", []any{})
 }
 
-type IStartMenu struct{ Reference }
+type IThemeContribution struct{ Reference }
 
-func IStartMenuDefaultId() string {
-	return get[string](nil, "IStartMenu.DefaultId()", []any{})
+func (self *IThemeContribution) Dispose() {
+	invoke(&self.Reference, "IThemeContribution.Dispose()", []any{})
 }
-func (self *IStartMenu) Dispose() {
-	invoke(&self.Reference, "IStartMenu.Dispose()", []any{})
+func (self *IThemeContribution) Theme() *Theme {
+	return get[*Theme](&self.Reference, "IThemeContribution.get_Theme()", []any{})
 }
-func (self *IStartMenu) Id() string {
-	return get[string](&self.Reference, "IStartMenu.get_Id()", []any{})
+func (self *IThemeContribution) Update(update func(*Theme) *Theme) {
+	invoke(&self.Reference, "IThemeContribution.Update(Func<Theme,Theme>)", []any{update})
 }
-func (self *IStartMenu) Order() int {
-	return get[int](&self.Reference, "IStartMenu.get_Order()", []any{})
+
+type IThemes struct{ Reference }
+
+func (self *IThemes) Add(id string, name string, theme *Theme) *IThemeContribution {
+	return get[*IThemeContribution](&self.Reference, "IThemes.Add(String,String,Theme)", []any{id, name, theme})
 }
-func (self *IStartMenu) Owner() *PluginMetadata {
-	return get[*PluginMetadata](&self.Reference, "IStartMenu.get_Owner()", []any{})
+func (self *IThemes) Get(id string) *Theme {
+	return get[*Theme](&self.Reference, "IThemes.Get(String)", []any{id})
 }
-func (self *IStartMenu) SetOrder(value int) {
-	invoke(&self.Reference, "IStartMenu.set_Order(Int32)", []any{value})
-}
-func (self *IStartMenu) SetVisible(value bool) {
-	invoke(&self.Reference, "IStartMenu.set_Visible(Boolean)", []any{value})
-}
-func (self *IStartMenu) Visible() bool {
-	return get[bool](&self.Reference, "IStartMenu.get_Visible()", []any{})
+func (self *IThemes) GetDynamic(id func() string) *Theme {
+	return get[*Theme](&self.Reference, "IThemes.Get(Func<String>)", []any{id})
 }
 
 type IWidget struct{ Reference }
@@ -1001,23 +1112,23 @@ func (self *IWidget) SetVisible(value bool) {
 func (self *IWidget) SetVisibleWhen(value func(*MonitorContext) bool) {
 	invoke(&self.Reference, "IWidget.set_VisibleWhen(Func<MonitorContext,Boolean>)", []any{value})
 }
-func (self *IWidget) ShowMenu(entries []*LauncherEntry) {
-	invoke(&self.Reference, "IWidget.ShowMenu(IReadOnlyList<LauncherEntry>)", []any{entries})
+func (self *IWidget) ShowAppMenu(menu *AppMenu) {
+	invoke(&self.Reference, "IWidget.ShowMenu(AppMenu)", []any{menu})
 }
-func (self *IWidget) ShowMenuWithId(id string) {
+func (self *IWidget) ShowMenuItems(entries []*MenuEntry) {
+	invoke(&self.Reference, "IWidget.ShowMenu(IReadOnlyList<MenuEntry>)", []any{entries})
+}
+func (self *IWidget) ShowMenu(id string) {
 	invoke(&self.Reference, "IWidget.ShowMenu(String)", []any{id})
 }
-func (self *IWidget) ShowPalette(search func(string) []*PaletteEntry) {
-	invoke(&self.Reference, "IWidget.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
+func (self *IWidget) ShowNativeStartMenu() {
+	invoke(&self.Reference, "IWidget.ShowNativeStartMenu()", []any{})
 }
-func (self *IWidget) ShowPaletteWithOptions(search func(string) []*PaletteEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
-	invoke(&self.Reference, "IWidget.ShowPalette(Func<String,IReadOnlyList<PaletteEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
+func (self *IWidget) ShowPalette(search func(string) []*MenuEntry) {
+	invoke(&self.Reference, "IWidget.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search})
 }
-func (self *IWidget) ShowStartMenu() {
-	invoke(&self.Reference, "IWidget.ShowStartMenu(String)", []any{})
-}
-func (self *IWidget) ShowStartMenuWithOptions(id string) {
-	invoke(&self.Reference, "IWidget.ShowStartMenu(String)", []any{id})
+func (self *IWidget) ShowPaletteWithOptions(search func(string) []*MenuEntry, theme *PaletteTheme, preview func(string, *DrawContext) *PaletteResult, queries *QuerySession) {
+	invoke(&self.Reference, "IWidget.ShowPalette(Func<String,IReadOnlyList<MenuEntry>>,PaletteTheme,PalettePreview,QuerySession)", []any{search, theme, preview, queries})
 }
 func (self *IWidget) Stopping() bool {
 	return get[bool](&self.Reference, "IWidget.get_Stopping()", []any{})
@@ -1032,16 +1143,110 @@ func (self *IWidget) WidthDynamic(getArg func() *Length) *IWidget {
 	return get[*IWidget](&self.Reference, "IWidget.Width(Func<Length>)", []any{getArg})
 }
 
-type LauncherEntry struct{ Reference }
+type Key int
 
-func NewLauncherEntry(label string, launch func()) *LauncherEntry {
-	return get[*LauncherEntry](nil, "LauncherEntry..ctor(String,Action)", []any{label, launch})
+const KeyBackspace Key = 8
+const KeyTab Key = 9
+const KeyEnter Key = 13
+const KeyEscape Key = 27
+const KeySpace Key = 32
+const KeyPageUp Key = 33
+const KeyPageDown Key = 34
+const KeyEnd Key = 35
+const KeyHome Key = 36
+const KeyLeft Key = 37
+const KeyUp Key = 38
+const KeyRight Key = 39
+const KeyDown Key = 40
+const KeyInsert Key = 45
+const KeyDelete Key = 46
+const KeyD0 Key = 48
+const KeyD1 Key = 49
+const KeyD2 Key = 50
+const KeyD3 Key = 51
+const KeyD4 Key = 52
+const KeyD5 Key = 53
+const KeyD6 Key = 54
+const KeyD7 Key = 55
+const KeyD8 Key = 56
+const KeyD9 Key = 57
+const KeyA Key = 65
+const KeyB Key = 66
+const KeyC Key = 67
+const KeyD Key = 68
+const KeyE Key = 69
+const KeyF Key = 70
+const KeyG Key = 71
+const KeyH Key = 72
+const KeyI Key = 73
+const KeyJ Key = 74
+const KeyK Key = 75
+const KeyL Key = 76
+const KeyM Key = 77
+const KeyN Key = 78
+const KeyO Key = 79
+const KeyP Key = 80
+const KeyQ Key = 81
+const KeyR Key = 82
+const KeyS Key = 83
+const KeyT Key = 84
+const KeyU Key = 85
+const KeyV Key = 86
+const KeyW Key = 87
+const KeyX Key = 88
+const KeyY Key = 89
+const KeyZ Key = 90
+const KeyNumpad0 Key = 96
+const KeyNumpad1 Key = 97
+const KeyNumpad2 Key = 98
+const KeyNumpad3 Key = 99
+const KeyNumpad4 Key = 100
+const KeyNumpad5 Key = 101
+const KeyNumpad6 Key = 102
+const KeyNumpad7 Key = 103
+const KeyNumpad8 Key = 104
+const KeyNumpad9 Key = 105
+const KeyF1 Key = 112
+const KeyF2 Key = 113
+const KeyF3 Key = 114
+const KeyF4 Key = 115
+const KeyF5 Key = 116
+const KeyF6 Key = 117
+const KeyF7 Key = 118
+const KeyF8 Key = 119
+const KeyF9 Key = 120
+const KeyF10 Key = 121
+const KeyF11 Key = 122
+const KeyF12 Key = 123
+
+type KeyEvent struct{ Reference }
+
+func NewKeyEvent(key Key, modifiers Modifiers, isDown bool, isRepeat bool) *KeyEvent {
+	return get[*KeyEvent](nil, "KeyEvent..ctor(Key,Modifiers,Boolean,Boolean)", []any{key, modifiers, isDown, isRepeat})
 }
-func (self *LauncherEntry) InvokeLaunch() {
-	invoke(&self.Reference, "LauncherEntry.get_Launch()", []any{})
+func (self *KeyEvent) IsDown() bool {
+	return get[bool](&self.Reference, "KeyEvent.get_IsDown()", []any{})
 }
-func (self *LauncherEntry) Label() string {
-	return get[string](&self.Reference, "LauncherEntry.get_Label()", []any{})
+func (self *KeyEvent) IsRepeat() bool {
+	return get[bool](&self.Reference, "KeyEvent.get_IsRepeat()", []any{})
+}
+func (self *KeyEvent) Key() Key {
+	return get[Key](&self.Reference, "KeyEvent.get_Key()", []any{})
+}
+func (self *KeyEvent) Modifiers() Modifiers {
+	return get[Modifiers](&self.Reference, "KeyEvent.get_Modifiers()", []any{})
+}
+
+type KeyboardBindings struct{ Reference }
+
+func (self *KeyboardBindings) Hotkey(key Key, press func()) *Hotkey {
+	return get[*Hotkey](&self.Reference, "KeyboardBindings.Hotkey(Key,Action,Modifiers)", []any{key, press})
+}
+func (self *KeyboardBindings) HotkeyWithOptions(key Key, press func(), modifiers Modifiers) *Hotkey {
+	return get[*Hotkey](&self.Reference, "KeyboardBindings.Hotkey(Key,Action,Modifiers)", []any{key, press, modifiers})
+}
+func (self *KeyboardBindings) Listen(listener func(*KeyEvent)) *IDisposable {
+	return get[*IDisposable](&self.Reference, "KeyboardBindings.Listen(Action<KeyEvent>)", []any{listener})
 }
 
 type Layout struct{ Reference }
@@ -1071,6 +1276,47 @@ func LengthPixels(pixels float64) *Length {
 	return get[*Length](nil, "Length.op_Implicit(Single)", []any{pixels})
 }
 
+type MenuEntry struct{ Reference }
+
+func NewMenuEntryAction(label string, run func()) *MenuEntry {
+	return get[*MenuEntry](nil, "MenuEntry..ctor(String,Action)", []any{label, run})
+}
+func NewMenuEntry(label string, category string, run func()) *MenuEntry {
+	return get[*MenuEntry](nil, "MenuEntry..ctor(String,String,Action,String)", []any{label, category, run})
+}
+func NewMenuEntryWithOptions(label string, category string, run func(), glyph string) *MenuEntry {
+	return get[*MenuEntry](nil, "MenuEntry..ctor(String,String,Action,String)", []any{label, category, run, glyph})
+}
+func (self *MenuEntry) Category() string {
+	return get[string](&self.Reference, "MenuEntry.get_Category()", []any{})
+}
+func (self *MenuEntry) Confidence() float64 {
+	return get[float64](&self.Reference, "MenuEntry.get_Confidence()", []any{})
+}
+func (self *MenuEntry) Glyph() string {
+	return get[string](&self.Reference, "MenuEntry.get_Glyph()", []any{})
+}
+func (self *MenuEntry) Icon() string {
+	return get[string](&self.Reference, "MenuEntry.get_Icon()", []any{})
+}
+func (self *MenuEntry) Id() string {
+	return get[string](&self.Reference, "MenuEntry.get_Id()", []any{})
+}
+func (self *MenuEntry) InvokeRun() {
+	invoke(&self.Reference, "MenuEntry.get_Run()", []any{})
+}
+func (self *MenuEntry) Label() string {
+	return get[string](&self.Reference, "MenuEntry.get_Label()", []any{})
+}
+
+type Modifiers int
+
+const ModifiersNone Modifiers = 0
+const ModifiersAlt Modifiers = 1
+const ModifiersCtrl Modifiers = 2
+const ModifiersShift Modifiers = 4
+const ModifiersWin Modifiers = 8
+
 type MonitorContext struct{ Reference }
 
 func (self *MonitorContext) Id() string {
@@ -1084,6 +1330,12 @@ func (self *MonitorContext) IsMain() bool {
 }
 func (self *MonitorContext) IsPerceived() bool {
 	return get[bool](&self.Reference, "MonitorContext.get_IsPerceived()", []any{})
+}
+
+type MonitorPreferences struct{ Reference }
+
+func (self *MonitorPreferences) Signal(key string, fallback any) *Signal {
+	return get[*Signal](&self.Reference, "MonitorPreferences.Signal(String,JsonElement)", []any{key, fallback})
 }
 
 type Motion struct{ Reference }
@@ -1124,30 +1376,6 @@ func (self *Paint) Gradient() *Gradient {
 	return get[*Gradient](&self.Reference, "Paint.get_Gradient()", []any{})
 }
 
-type PaletteEntry struct{ Reference }
-
-func NewPaletteEntry(label string, category string, run func()) *PaletteEntry {
-	return get[*PaletteEntry](nil, "PaletteEntry..ctor(String,String,Action,String)", []any{label, category, run})
-}
-func NewPaletteEntryWithOptions(label string, category string, run func(), glyph string) *PaletteEntry {
-	return get[*PaletteEntry](nil, "PaletteEntry..ctor(String,String,Action,String)", []any{label, category, run, glyph})
-}
-func (self *PaletteEntry) Category() string {
-	return get[string](&self.Reference, "PaletteEntry.get_Category()", []any{})
-}
-func (self *PaletteEntry) Confidence() float64 {
-	return get[float64](&self.Reference, "PaletteEntry.get_Confidence()", []any{})
-}
-func (self *PaletteEntry) Glyph() string {
-	return get[string](&self.Reference, "PaletteEntry.get_Glyph()", []any{})
-}
-func (self *PaletteEntry) InvokeRun() {
-	invoke(&self.Reference, "PaletteEntry.get_Run()", []any{})
-}
-func (self *PaletteEntry) Label() string {
-	return get[string](&self.Reference, "PaletteEntry.get_Label()", []any{})
-}
-
 type PaletteResult struct{ Reference }
 
 func NewPaletteResult(heading string) *PaletteResult {
@@ -1186,11 +1414,20 @@ func NewPaletteTheme(background *Color, input *Color, accent *Color, muted *Colo
 func (self *PaletteTheme) Accent() *Color {
 	return get[*Color](&self.Reference, "PaletteTheme.get_Accent()", []any{})
 }
+func (self *PaletteTheme) Backdrop(color *Color) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Backdrop(Color)", []any{color})
+}
 func (self *PaletteTheme) Background() *Color {
 	return get[*Color](&self.Reference, "PaletteTheme.get_Background()", []any{})
 }
 func PaletteThemeDefault() *PaletteTheme {
 	return get[*PaletteTheme](nil, "PaletteTheme.get_Default()", []any{})
+}
+func (self *PaletteTheme) Foreground() *Color {
+	return get[*Color](&self.Reference, "PaletteTheme.get_Foreground()", []any{})
+}
+func (self *PaletteTheme) HighlightMatches() bool {
+	return get[bool](&self.Reference, "PaletteTheme.get_HighlightMatches()", []any{})
 }
 func (self *PaletteTheme) Input() *Color {
 	return get[*Color](&self.Reference, "PaletteTheme.get_Input()", []any{})
@@ -1198,8 +1435,35 @@ func (self *PaletteTheme) Input() *Color {
 func (self *PaletteTheme) Muted() *Color {
 	return get[*Color](&self.Reference, "PaletteTheme.get_Muted()", []any{})
 }
+func (self *PaletteTheme) Results(fill *Paint, font *Typeface, fontSize float64, rowHeight int) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Results(Paint,Typeface,Single,Int32,Single)", []any{fill, font, fontSize, rowHeight})
+}
+func (self *PaletteTheme) ResultsWithOptions(fill *Paint, font *Typeface, fontSize float64, rowHeight int, gap float64) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Results(Paint,Typeface,Single,Int32,Single)", []any{fill, font, fontSize, rowHeight, gap})
+}
+func (self *PaletteTheme) SearchBox(width float64, height float64, fill *Paint, font *Typeface, fontSize float64) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.SearchBox(Single,Single,Paint,Typeface,Single,Single)", []any{width, height, fill, font, fontSize})
+}
+func (self *PaletteTheme) SearchBoxWithOptions(width float64, height float64, fill *Paint, font *Typeface, fontSize float64, radius float64) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.SearchBox(Single,Single,Paint,Typeface,Single,Single)", []any{width, height, fill, font, fontSize, radius})
+}
+func (self *PaletteTheme) SearchHint() string {
+	return get[string](&self.Reference, "PaletteTheme.get_SearchHint()", []any{})
+}
 func (self *PaletteTheme) Selection() *Paint {
 	return get[*Paint](&self.Reference, "PaletteTheme.get_Selection()", []any{})
+}
+func (self *PaletteTheme) TabToConfirm() bool {
+	return get[bool](&self.Reference, "PaletteTheme.get_TabToConfirm()", []any{})
+}
+func (self *PaletteTheme) TextColors(text *Color, matches *Color, selection *Paint) *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.TextColors(Color,Color,Paint)", []any{text, matches, selection})
+}
+func (self *PaletteTheme) Title() string {
+	return get[string](&self.Reference, "PaletteTheme.get_Title()", []any{})
+}
+func (self *PaletteTheme) Unstyled() *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "PaletteTheme.Unstyled()", []any{})
 }
 
 type PixelCanvas struct{ Reference }
@@ -1282,9 +1546,6 @@ func (self *PixelSize) Width() float64 {
 
 type Plugin struct{ Reference }
 
-func (self *Plugin) Applications() []*ApplicationWindow {
-	return get[[]*ApplicationWindow](&self.Reference, "Plugin.get_Applications()", []any{})
-}
 func (self *Plugin) Bus() *PluginBus {
 	return get[*PluginBus](&self.Reference, "Plugin.get_Bus()", []any{})
 }
@@ -1300,38 +1561,29 @@ func (self *Plugin) ContributionType(id string) *Contributions {
 func (self *Plugin) Desktop() *IDesktop {
 	return get[*IDesktop](&self.Reference, "Plugin.get_Desktop()", []any{})
 }
-func (self *Plugin) ForegroundWindow() int {
-	return get[int](&self.Reference, "Plugin.get_ForegroundWindow()", []any{})
-}
-func (self *Plugin) GetStartMenuEntries() []*LauncherEntry {
-	return get[[]*LauncherEntry](&self.Reference, "Plugin.GetStartMenuEntries(String)", []any{})
-}
-func (self *Plugin) GetStartMenuEntriesWithOptions(id string) []*LauncherEntry {
-	return get[[]*LauncherEntry](&self.Reference, "Plugin.GetStartMenuEntries(String)", []any{id})
-}
 func (self *Plugin) Id() string {
 	return get[string](&self.Reference, "Plugin.get_Id()", []any{})
 }
 func (self *Plugin) IsDebug() bool {
 	return get[bool](&self.Reference, "Plugin.get_IsDebug()", []any{})
 }
-func PluginMatch(confidence float64, process func(bool) *QueryResult) *QueryMatch {
-	return get[*QueryMatch](nil, "Plugin.Match(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, process})
+func (self *Plugin) MenuPresenter(id string, open func(*IMenuHost)) *IMenu {
+	return get[*IMenu](&self.Reference, "Plugin.Menu(String,Action<IMenuHost>,Int32)", []any{id, open})
 }
-func PluginMatchAsync(confidence float64, process func(context.Context) (QueryBuilder, error)) *QueryMatch {
-	return get[*QueryMatch](nil, "Plugin.Match(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, func(_ bool) pendingQuery { return asyncQuery(process) }})
+func (self *Plugin) MenuPresenterWithOptions(id string, open func(*IMenuHost), order int) *IMenu {
+	return get[*IMenu](&self.Reference, "Plugin.Menu(String,Action<IMenuHost>,Int32)", []any{id, open, order})
 }
-func PluginMatchDynamic(confidence float64, process func() *QueryResult) *QueryMatch {
-	return get[*QueryMatch](nil, "Plugin.Match(Double,Func<QueryResult>)", []any{confidence, process})
+func (self *Plugin) Menu(id string, entries func() []*MenuEntry) *IMenu {
+	return get[*IMenu](&self.Reference, "Plugin.Menu(String,Func<IReadOnlyList<MenuEntry>>,Int32)", []any{id, entries})
+}
+func (self *Plugin) MenuWithOptions(id string, entries func() []*MenuEntry, order int) *IMenu {
+	return get[*IMenu](&self.Reference, "Plugin.Menu(String,Func<IReadOnlyList<MenuEntry>>,Int32)", []any{id, entries, order})
+}
+func (self *Plugin) MenuEntries(id string) []*MenuEntry {
+	return get[[]*MenuEntry](&self.Reference, "Plugin.MenuEntries(String)", []any{id})
 }
 func (self *Plugin) Metadata() *PluginMetadata {
 	return get[*PluginMetadata](&self.Reference, "Plugin.get_Metadata()", []any{})
-}
-func (self *Plugin) Monitor() *MonitorContext {
-	return get[*MonitorContext](&self.Reference, "Plugin.get_Monitor()", []any{})
-}
-func (self *Plugin) OnDesktopChanged(value func()) *IDisposable {
-	return get[*IDisposable](&self.Reference, "Plugin.add_DesktopChanged(Action)", []any{value})
 }
 func (self *Plugin) PluginDirectory() string {
 	return get[string](&self.Reference, "Plugin.get_PluginDirectory()", []any{})
@@ -1339,31 +1591,20 @@ func (self *Plugin) PluginDirectory() string {
 func (self *Plugin) Plugins() *IPluginManager {
 	return get[*IPluginManager](&self.Reference, "Plugin.get_Plugins()", []any{})
 }
-func (self *Plugin) Queries(ids []string) *QuerySession {
-	return get[*QuerySession](&self.Reference, "Plugin.Queries(IEnumerable<String>,Int32)", []any{ids})
+func (self *Plugin) QueryMany(ids []string) *QuerySession {
+	return get[*QuerySession](&self.Reference, "Plugin.Query(IEnumerable<String>,Int32)", []any{ids})
 }
-func (self *Plugin) QueriesWithOptions(ids []string, maxResults int) *QuerySession {
-	return get[*QuerySession](&self.Reference, "Plugin.Queries(IEnumerable<String>,Int32)", []any{ids, maxResults})
+func (self *Plugin) QueryManyWithOptions(ids []string, maxResults int) *QuerySession {
+	return get[*QuerySession](&self.Reference, "Plugin.Query(IEnumerable<String>,Int32)", []any{ids, maxResults})
 }
-func (self *Plugin) QueriesWithId(id string) *QuerySession {
-	return get[*QuerySession](&self.Reference, "Plugin.Queries(String,Int32)", []any{id})
+func (self *Plugin) Query(id string) *QuerySession {
+	return get[*QuerySession](&self.Reference, "Plugin.Query(String,Int32)", []any{id})
 }
-func (self *Plugin) QueriesWithIdWithOptions(id string, maxResults int) *QuerySession {
-	return get[*QuerySession](&self.Reference, "Plugin.Queries(String,Int32)", []any{id, maxResults})
+func (self *Plugin) QueryWithOptions(id string, maxResults int) *QuerySession {
+	return get[*QuerySession](&self.Reference, "Plugin.Query(String,Int32)", []any{id, maxResults})
 }
-func (self *Plugin) QueryProcessor(id string, match func(string) *QueryMatch) *QueryProcessor {
-	return get[*QueryProcessor](&self.Reference, "Plugin.QueryProcessor(String,Func<String,QueryMatch>)", []any{id, match})
-}
-func (self *Plugin) QueryProcessorWithCancellation(id string, confidence func(string) float64, process func(string, bool) *QueryResult) *QueryProcessor {
-	return get[*QueryProcessor](&self.Reference, "Plugin.QueryProcessor(String,Func<String,Double>,Func<String,CancellationToken,ValueTask<QueryResult>>)", []any{id, confidence, process})
-}
-func (self *Plugin) QueryProcessorAsync(id string, confidence func(string) float64, process func(context.Context, string) (QueryBuilder, error)) *QueryProcessor {
-	return get[*QueryProcessor](&self.Reference, "Plugin.QueryProcessor(String,Func<String,Double>,Func<String,CancellationToken,ValueTask<QueryResult>>)", []any{id, confidence, func(text string, _ bool) pendingQuery {
-		return asyncQuery(func(ctx context.Context) (QueryBuilder, error) { return process(ctx, text) })
-	}})
-}
-func (self *Plugin) QueryProcessorWithScore(id string, confidence func(string) float64, process func(string) *QueryResult) *QueryProcessor {
-	return get[*QueryProcessor](&self.Reference, "Plugin.QueryProcessor(String,Func<String,Double>,Func<String,QueryResult>)", []any{id, confidence, process})
+func (self *Plugin) QueryProcessor(id string, prepare func(string) *QueryPlan) *QueryProcessor {
+	return get[*QueryProcessor](&self.Reference, "Plugin.QueryProcessor(String,Func<String,QueryPlan>)", []any{id, prepare})
 }
 func (self *Plugin) RunAsync(compute func() (any, error), apply func(any), done func(error)) {
 	start(&self.Reference, "Plugin.RunAsync(Func<CancellationToken,Task<JsonElement>>,Action<JsonElement>)", []any{compute, apply}, done)
@@ -1371,32 +1612,26 @@ func (self *Plugin) RunAsync(compute func() (any, error), apply func(any), done 
 func (self *Plugin) Settings() *SettingsPage {
 	return get[*SettingsPage](&self.Reference, "Plugin.get_Settings()", []any{})
 }
-func (self *Plugin) SettingsPage() *SettingsPage {
-	return get[*SettingsPage](&self.Reference, "Plugin.SettingsPage(String,String)", []any{})
-}
-func (self *Plugin) SettingsPageWithOptions(sharedId string, title string) *SettingsPage {
-	return get[*SettingsPage](&self.Reference, "Plugin.SettingsPage(String,String)", []any{sharedId, title})
-}
 func (self *Plugin) Shared() *PluginData {
 	return get[*PluginData](&self.Reference, "Plugin.get_Shared()", []any{})
 }
-func (self *Plugin) StandaloneMenu(id string, open func(*IMenuHost)) *IStartMenu {
-	return get[*IStartMenu](&self.Reference, "Plugin.StandaloneMenu(String,Action<IMenuHost>,Int32)", []any{id, open})
+func (self *Plugin) StartMenu(content *UiNode) *IDisposable {
+	return get[*IDisposable](&self.Reference, "Plugin.StartMenu(UiNode,StartAnchor)", []any{content})
 }
-func (self *Plugin) StandaloneMenuWithOptions(id string, open func(*IMenuHost), order int) *IStartMenu {
-	return get[*IStartMenu](&self.Reference, "Plugin.StandaloneMenu(String,Action<IMenuHost>,Int32)", []any{id, open, order})
-}
-func (self *Plugin) StartMenu(entries func() []*LauncherEntry) *IStartMenu {
-	return get[*IStartMenu](&self.Reference, "Plugin.StartMenu(Func<IReadOnlyList<LauncherEntry>>,String,Int32)", []any{entries})
-}
-func (self *Plugin) StartMenuWithOptions(entries func() []*LauncherEntry, id string, order int) *IStartMenu {
-	return get[*IStartMenu](&self.Reference, "Plugin.StartMenu(Func<IReadOnlyList<LauncherEntry>>,String,Int32)", []any{entries, id, order})
+func (self *Plugin) StartMenuWithOptions(content *UiNode, anchor StartAnchor) *IDisposable {
+	return get[*IDisposable](&self.Reference, "Plugin.StartMenu(UiNode,StartAnchor)", []any{content, anchor})
 }
 func (self *Plugin) Stopping() bool {
 	return get[bool](&self.Reference, "Plugin.get_Stopping()", []any{})
 }
-func (self *Plugin) TaskbarReplaced() bool {
-	return get[bool](&self.Reference, "Plugin.get_TaskbarReplaced()", []any{})
+func (self *Plugin) Themes() *IThemes {
+	return get[*IThemes](&self.Reference, "Plugin.get_Themes()", []any{})
+}
+func (self *Plugin) TrayIcon(tooltip string, icon string, menu func() []*MenuEntry) {
+	invoke(&self.Reference, "Plugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)", []any{tooltip, icon, menu})
+}
+func (self *Plugin) TrayIconWithOptions(tooltip string, icon string, menu func() []*MenuEntry, click func()) {
+	invoke(&self.Reference, "Plugin.TrayIcon(String,String,Func<IReadOnlyList<MenuEntry>>,Action)", []any{tooltip, icon, menu, click})
 }
 
 type PluginBus struct{ Reference }
@@ -1422,11 +1657,17 @@ func (self *PluginBus) Subscribe(contract *BusContract, receive func(any)) *IDis
 
 type PluginConfig struct{ Reference }
 
+func (self *PluginConfig) PerMonitor() *MonitorPreferences {
+	return get[*MonitorPreferences](&self.Reference, "PluginConfig.get_PerMonitor()", []any{})
+}
 func (self *PluginConfig) ReadAsync(key string, fallback any, done func(any, error)) {
 	start(&self.Reference, "PluginConfig.ReadAsync(String,JsonElement,CancellationToken)", []any{key, fallback}, done)
 }
 func (self *PluginConfig) RemoveAsync(key string, done func(error)) {
 	start(&self.Reference, "PluginConfig.RemoveAsync(String,CancellationToken)", []any{key}, done)
+}
+func (self *PluginConfig) Signal(key string, fallback any) *Signal {
+	return get[*Signal](&self.Reference, "PluginConfig.Signal(String,JsonElement)", []any{key, fallback})
 }
 func (self *PluginConfig) WriteAsync(key string, value any, done func(error)) {
 	start(&self.Reference, "PluginConfig.WriteAsync(String,JsonElement,CancellationToken)", []any{key, value}, done)
@@ -1527,19 +1768,22 @@ func (self *QueryInput) InvokeScroll(obj float64) {
 	invoke(&self.Reference, "QueryInput.get_Scroll(Single)", []any{obj})
 }
 
-type QueryMatch struct{ Reference }
+type QueryPlan struct{ Reference }
 
-func NewQueryMatch(confidence float64, process func(bool) *QueryResult) *QueryMatch {
-	return get[*QueryMatch](nil, "QueryMatch..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, process})
+func NewQueryPlanWithCancellation(confidence float64, process func(bool) *QueryResult) *QueryPlan {
+	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, process})
 }
-func NewQueryMatchAsync(confidence float64, process func(context.Context) (QueryBuilder, error)) *QueryMatch {
-	return get[*QueryMatch](nil, "QueryMatch..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, func(_ bool) pendingQuery { return asyncQuery(process) }})
+func NewQueryPlanAsync(confidence float64, process func(context.Context) (QueryBuilder, error)) *QueryPlan {
+	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<CancellationToken,ValueTask<QueryResult>>)", []any{confidence, func(_ bool) pendingQuery { return asyncQuery(process) }})
 }
-func (self *QueryMatch) Confidence() float64 {
-	return get[float64](&self.Reference, "QueryMatch.get_Confidence()", []any{})
+func NewQueryPlan(confidence float64, process func() *QueryResult) *QueryPlan {
+	return get[*QueryPlan](nil, "QueryPlan..ctor(Double,Func<QueryResult>)", []any{confidence, process})
 }
-func (self *QueryMatch) InvokeProcess(done func(*QueryResult, error)) {
-	start(&self.Reference, "QueryMatch.get_Process(CancellationToken)", []any{}, done)
+func (self *QueryPlan) Confidence() float64 {
+	return get[float64](&self.Reference, "QueryPlan.get_Confidence()", []any{})
+}
+func (self *QueryPlan) InvokeProcess(done func(*QueryResult, error)) {
+	start(&self.Reference, "QueryPlan.get_Process(CancellationToken)", []any{}, done)
 }
 
 type QueryPreview struct{ Reference }
@@ -1637,6 +1881,12 @@ type SettingsPage struct{ Reference }
 func (self *SettingsPage) Id() string {
 	return get[string](&self.Reference, "SettingsPage.get_Id()", []any{})
 }
+func (self *SettingsPage) Page(sharedId string) *SettingsPage {
+	return get[*SettingsPage](&self.Reference, "SettingsPage.Page(String,String)", []any{sharedId})
+}
+func (self *SettingsPage) PageWithOptions(sharedId string, title string) *SettingsPage {
+	return get[*SettingsPage](&self.Reference, "SettingsPage.Page(String,String)", []any{sharedId, title})
+}
 func (self *SettingsPage) SharedId() string {
 	return get[string](&self.Reference, "SettingsPage.get_SharedId()", []any{})
 }
@@ -1700,17 +1950,29 @@ func NewShellLink(name string, path string) *ShellLink {
 func NewShellLinkWithOptions(name string, path string, target string) *ShellLink {
 	return get[*ShellLink](nil, "ShellLink..ctor(String,String,String)", []any{name, path, target})
 }
+func (self *ShellLink) Description() string {
+	return get[string](&self.Reference, "ShellLink.get_Description()", []any{})
+}
 func (self *ShellLink) Icon() string {
 	return get[string](&self.Reference, "ShellLink.get_Icon()", []any{})
 }
 func (self *ShellLink) Launch() bool {
 	return get[bool](&self.Reference, "ShellLink.Launch()", []any{})
 }
+func (self *ShellLink) Logo() string {
+	return get[string](&self.Reference, "ShellLink.get_Logo()", []any{})
+}
 func (self *ShellLink) Name() string {
 	return get[string](&self.Reference, "ShellLink.get_Name()", []any{})
 }
+func (self *ShellLink) OpenFileLocation() bool {
+	return get[bool](&self.Reference, "ShellLink.OpenFileLocation()", []any{})
+}
 func (self *ShellLink) Path() string {
 	return get[string](&self.Reference, "ShellLink.get_Path()", []any{})
+}
+func (self *ShellLink) ShowProperties() bool {
+	return get[bool](&self.Reference, "ShellLink.ShowProperties()", []any{})
 }
 func (self *ShellLink) Target() string {
 	return get[string](&self.Reference, "ShellLink.get_Target()", []any{})
@@ -1726,6 +1988,9 @@ func ShellLinksRecentStartAsync(done func([]*ShellLink, error)) {
 }
 func ShellLinksRecentStartAsyncWithOptions(count int, done func([]*ShellLink, error)) {
 	start(nil, "ShellLinks.RecentStartAsync(Int32,CancellationToken)", []any{count}, done)
+}
+func ShellLinksStartAsync(done func(*StartApps, error)) {
+	start(nil, "ShellLinks.StartAsync(CancellationToken)", []any{}, done)
 }
 func ShellLinksStartUsageAsync(done func([]*StartUsage, error)) {
 	start(nil, "ShellLinks.StartUsageAsync(CancellationToken)", []any{}, done)
@@ -1788,6 +2053,36 @@ func (self *SizeValue) Value() float64 {
 	return get[float64](&self.Reference, "SizeValue.get_Value()", []any{})
 }
 
+type StartAnchor int
+
+const StartAnchorAbove StartAnchor = 0
+const StartAnchorBelow StartAnchor = 1
+const StartAnchorLeft StartAnchor = 2
+const StartAnchorRight StartAnchor = 3
+const StartAnchorScreenTopLeft StartAnchor = 4
+const StartAnchorScreenTop StartAnchor = 5
+const StartAnchorScreenTopRight StartAnchor = 6
+const StartAnchorScreenLeft StartAnchor = 7
+const StartAnchorScreenRight StartAnchor = 8
+const StartAnchorScreenBottomLeft StartAnchor = 9
+const StartAnchorScreenBottom StartAnchor = 10
+const StartAnchorScreenBottomRight StartAnchor = 11
+
+type StartApps struct{ Reference }
+
+func (self *StartApps) Pinned() []*ShellLink {
+	return get[[]*ShellLink](&self.Reference, "StartApps.get_Pinned()", []any{})
+}
+func (self *StartApps) Popular() []*ShellLink {
+	return get[[]*ShellLink](&self.Reference, "StartApps.get_Popular()", []any{})
+}
+func (self *StartApps) Recent() []*ShellLink {
+	return get[[]*ShellLink](&self.Reference, "StartApps.get_Recent()", []any{})
+}
+func (self *StartApps) Usage() []*StartUsage {
+	return get[[]*StartUsage](&self.Reference, "StartApps.get_Usage()", []any{})
+}
+
 type StartUsage struct{ Reference }
 
 func NewStartUsage(link *ShellLink, launches int, lastLaunchFileTime int) *StartUsage {
@@ -1826,6 +2121,12 @@ func TaskbarApplications() string {
 func TaskbarBar() string {
 	return get[string](nil, "Taskbar.Bar()", []any{})
 }
+func TaskbarCurrentTheme() string {
+	return get[string](nil, "Taskbar.CurrentTheme()", []any{})
+}
+func TaskbarDefaultTheme() string {
+	return get[string](nil, "Taskbar.DefaultTheme()", []any{})
+}
 func TaskbarId() string {
 	return get[string](nil, "Taskbar.Id()", []any{})
 }
@@ -1840,6 +2141,63 @@ func TaskbarStartContext() string {
 }
 func TaskbarTray() string {
 	return get[string](nil, "Taskbar.Tray()", []any{})
+}
+
+type Theme struct{ Reference }
+
+func NewTheme() *Theme {
+	return get[*Theme](nil, "Theme..ctor()", []any{})
+}
+func (self *Theme) Accent() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Accent()", []any{})
+}
+func (self *Theme) Background() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Background()", []any{})
+}
+func (self *Theme) Border() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Border()", []any{})
+}
+func ThemeDefault() *Theme {
+	return get[*Theme](nil, "Theme.get_Default()", []any{})
+}
+func (self *Theme) Divider() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Divider()", []any{})
+}
+func (self *Theme) Foreground() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Foreground()", []any{})
+}
+func (self *Theme) Muted() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Muted()", []any{})
+}
+func (self *Theme) Palette() *PaletteTheme {
+	return get[*PaletteTheme](&self.Reference, "Theme.Palette()", []any{})
+}
+func (self *Theme) Pressed() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Pressed()", []any{})
+}
+func (self *Theme) Selection() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Selection()", []any{})
+}
+func (self *Theme) Surface() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Surface()", []any{})
+}
+func (self *Theme) Tile() *Color {
+	return get[*Color](&self.Reference, "Theme.get_Tile()", []any{})
+}
+
+type ThemeInfo struct{ Reference }
+
+func NewThemeInfo(id string, name string, owner *PluginMetadata) *ThemeInfo {
+	return get[*ThemeInfo](nil, "ThemeInfo..ctor(String,String,PluginMetadata)", []any{id, name, owner})
+}
+func (self *ThemeInfo) Id() string {
+	return get[string](&self.Reference, "ThemeInfo.get_Id()", []any{})
+}
+func (self *ThemeInfo) Name() string {
+	return get[string](&self.Reference, "ThemeInfo.get_Name()", []any{})
+}
+func (self *ThemeInfo) Owner() *PluginMetadata {
+	return get[*PluginMetadata](&self.Reference, "ThemeInfo.get_Owner()", []any{})
 }
 
 type Typeface struct{ Reference }

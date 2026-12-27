@@ -6,7 +6,8 @@ internal sealed class TrayMenu : IDisposable
 {
     private const uint Callback = 0x8002;
     private readonly ScreenThread screen;
-    private readonly Func<IReadOnlyList<LauncherEntry>> entries;
+    private readonly string pluginId;
+    private readonly Func<IReadOnlyList<MenuEntry>> entries;
     private readonly NativeWindow.Procedure procedure;
     private readonly Action? click;
     private readonly nint ownedIcon;
@@ -14,10 +15,11 @@ internal sealed class TrayMenu : IDisposable
     private AppMenuWindow? popup;
     private readonly bool framework;
 
-    internal TrayMenu(ScreenThread screen, Func<IReadOnlyList<LauncherEntry>> entries,
+    internal TrayMenu(ScreenThread screen, string pluginId, Func<IReadOnlyList<MenuEntry>> entries,
         string tip = "Windows Tweaking Framework", string? icon = null, Action? click = null, bool framework = false)
     {
         this.screen = screen;
+        this.pluginId = pluginId;
         this.framework = framework;
         this.entries = entries;
         procedure = Message;
@@ -62,16 +64,17 @@ internal sealed class TrayMenu : IDisposable
             {
                 if (data.Window == 0) return;
                 if ((ushort)l != 0x007B && click != null) click();
-                else if (framework)
+                else
                 {
                     popup?.Dispose();
-                    var menu = AppMenuWindow.Launcher(entries());
-                    popup = new(screen, null, menu, _ => popup = null,
-                        e => screen.ReportFailure?.Invoke("core.plugin-manager", e), launcher: true);
+                    var items = entries();
+                    if (items.Count == 0 || data.Window == 0) return;
+                    var menu = AppMenuWindow.Launcher(items, data.Tip);
+                    popup = new(screen.Monitor, screen.PostWindowAction, null, menu, _ => popup = null,
+                        e => screen.ReportFailure?.Invoke(pluginId, e), launcher: true, branded: framework);
                     try { popup.Open(hwnd, Edge.Bottom, x, y, (ushort)l == 0x0401); }
                     catch { popup?.Dispose(); throw; }
                 }
-                else screen.OpenMenu(hwnd, () => NativeMenu.OpenAt(hwnd, x, y, entries()));
             });
             return 0;
         }

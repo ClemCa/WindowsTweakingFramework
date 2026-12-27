@@ -14,8 +14,8 @@ public class BuiltInQueryTests
         public static QuerySession Calculator = null!, Actions = null!;
         public override void Initialize()
         {
-            Calculator = Queries("core.calculator");
-            Actions = Queries(Taskbar.Queries);
+            Calculator = Query("core.calculator");
+            Actions = Query(Taskbar.Queries);
         }
     }
 

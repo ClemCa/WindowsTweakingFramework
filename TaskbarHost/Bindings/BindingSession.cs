@@ -138,7 +138,7 @@ internal sealed partial class BindingSession(ExternalPlugin plugin, bool node)
         object? Dispatch(object?[] values)
         {
             object?[] Encode() => values.Select((v, i) => Export(v, args[i].Type)).ToArray();
-            if (type == typeof(Func<string, double>) || type == typeof(Func<string, QueryMatch>))
+            if (type == typeof(Func<string, QueryPlan>))
                 return Import(plugin.Confidence(lease.Id, Encode()), invoke.ReturnType);
             if (invoke.ReturnType == typeof(ValueTask<QueryResult>))
                 return ProcessAsync(lease.Id, Encode(), (CancellationToken)values[^1]!);
@@ -210,16 +210,11 @@ internal sealed partial class BindingSession(ExternalPlugin plugin, bool node)
                 await plugin.NestedAsync(callback, [Export(current, typeof(JsonElement))]));
             return Export(updated, typeof(JsonElement));
         }
-        if (op.Member.Name is "QueryProcessor" or "Match" && op.Parameters[^1].ParameterType is var process &&
-            (process == typeof(Func<string, QueryResult>) || process == typeof(Func<QueryResult>)))
+        if (op.Owner == typeof(QueryPlan) && op.Member is ConstructorInfo &&
+            op.Parameters[^1].ParameterType == typeof(Func<QueryResult>))
         {
             var lease = new CallbackLease(input[op.Parameters.Length - 1].GetInt32(), expired);
-            if (process == typeof(Func<QueryResult>))
-                return Export(new QueryMatch(input[0].GetDouble(), token => ProcessAsync(lease.Id, [], token)), typeof(QueryMatch));
-            var score = (Func<string, double>)Import(input[1], typeof(Func<string, double>))!;
-            var processor = plugin.RegisterProcessor(input[0].GetString()!, score,
-                (text, token) => ProcessAsync(lease.Id, [text], token));
-            return Export(processor, typeof(QueryProcessor));
+            return Export(new QueryPlan(input[0].GetDouble(), token => ProcessAsync(lease.Id, [], token)), typeof(QueryPlan));
         }
         int n = 0;
         var values = new object?[op.Parameters.Length];

@@ -27,7 +27,7 @@ internal static class PaletteCheck
         SettingsContrast colors = new(Colors.White, Colors.Black, new(0, 0, 128), Colors.White);
         var failure = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         var palette = new PaletteWindow(screen, null, PaletteTheme.Default,
-            query => new PaletteEntry[] {
+            query => new MenuEntry[] {
                 new("Alpha", "Apps", () => alpha++),
                 new("Beta", "Commands", () => beta++)
             }.Where(e => e.Label.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray(),

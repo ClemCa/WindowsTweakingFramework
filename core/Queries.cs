@@ -1,6 +1,11 @@
 namespace WindowsTweakingFramework.Queries;
 
-public sealed record QueryMatch(double Confidence, Func<CancellationToken, ValueTask<QueryResult>> Process);
+/// <summary>Score now, then run only if selected. Capture parsed input in the callback.</summary>
+public sealed record QueryPlan(double Confidence, Func<CancellationToken, ValueTask<QueryResult>> Process)
+{
+    public QueryPlan(double confidence, Func<QueryResult> process) : this(confidence, _ => new(process()))
+        => ArgumentNullException.ThrowIfNull(process);
+}
 public sealed record QueryInput(Action<float, float>? RightDrag = null, Action<float>? Scroll = null, string? Hint = null);
 public sealed record QueryResult(string Title, Action<DrawContext> Preview,
     Func<IPaletteAction, bool>? Action = null, string ActionLabel = "Run", QueryInput? Input = null)
@@ -11,12 +16,12 @@ public sealed record QueryResult(string Title, Action<DrawContext> Preview,
 public sealed class QueryProcessor
 {
     private readonly Plugin owner;
-    internal Func<string, QueryMatch?> Match { get; }
+    internal Func<string, QueryPlan?> Prepare { get; }
     internal Task ConfidenceReady => owner.ConfidenceReady;
     public string Id { get; }
 
-    internal QueryProcessor(Plugin owner, string id, Func<string, QueryMatch?> match) =>
-        (this.owner, Id, Match) = (owner, id, match);
+    internal QueryProcessor(Plugin owner, string id, Func<string, QueryPlan?> prepare) =>
+        (this.owner, Id, Prepare) = (owner, id, prepare);
 
     public QueryProcessor ContributeTo(string id)
     {
@@ -131,15 +136,15 @@ public sealed class QuerySession : IDisposable
 
     private void ScoreAndProcess(IEnumerable<Contribution<QueryProcessor>> providers, string query, CancellationToken token)
     {
-        List<(Contribution<QueryProcessor> Source, QueryMatch Match)> candidates = [];
+        List<(Contribution<QueryProcessor> Source, QueryPlan Plan)> candidates = [];
         foreach (var source in providers)
             source.InvokeProvider(p =>
             {
-                if (p.Match(query) is { Confidence: > 0 and <= 1 } match)
+                if (p.Prepare(query) is { Confidence: > 0 and <= 1 } match)
                     candidates.Add((source, match));
             });
         int rank = 0;
-        foreach (var (source, match) in candidates.OrderByDescending(c => c.Match.Confidence).Take(limit))
+        foreach (var (source, match) in candidates.OrderByDescending(c => c.Plan.Confidence).Take(limit))
         {
             if (token.IsCancellationRequested) break;
             int position = rank++;

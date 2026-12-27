@@ -1,14 +1,15 @@
 namespace WindowsTweakingFramework;
 
-public sealed record PaletteEntry(string Label, string Category, Action Run, string Glyph = "\uE756")
+public sealed record MenuEntry(string Label, string Category, Action Run, string Glyph = "\uE756")
 {
+    public MenuEntry(string label, Action run) : this(label, "Action", run) { }
     public double Confidence { get; init; }
     public string? Icon { get; init; }
     public string? Id { get; init; }
 }
 
 public sealed record AppMenu(string Name, string Icon, string? Description, string LastLaunch,
-    string Launches, string? Installed, IReadOnlyList<PaletteEntry> Actions);
+    string Launches, string? Installed, IReadOnlyList<MenuEntry> Actions);
 
 /// <summary>Return null to show normal search results.</summary>
 public delegate PaletteResult? PalettePreview(string query, DrawContext area);
@@ -46,11 +47,11 @@ public sealed partial record PaletteTheme(Color Background, Color Input, Color A
 public interface IItem : IRegistration
 {
     IRegion Region { get; }
-    void ShowStartMenu(string id = IStartMenu.DefaultId);
+    void ShowNativeStartMenu();
+    void ShowMenu(IReadOnlyList<MenuEntry> entries);
     void ShowMenu(string id);
-    void ShowMenu(IReadOnlyList<LauncherEntry> entries);
     void ShowMenu(AppMenu menu);
-    void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+    void ShowPalette(Func<string, IReadOnlyList<MenuEntry>> search, PaletteTheme? theme = null,
         PalettePreview? preview = null, QuerySession? queries = null);
 }
 

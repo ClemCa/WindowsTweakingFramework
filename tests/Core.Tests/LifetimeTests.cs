@@ -10,7 +10,7 @@ public class LifetimeTests
         internal static Watcher Instance = null!;
         internal Contributions<string> Reader = null!;
         internal int Calls;
-        internal void Subscribe() => DesktopChanged += OnChange;
+        internal void Subscribe() => Desktop.Changed += OnChange;
         internal IDisposable Publish() => Contribute("attached.type", new object());
         private void OnChange()
         {

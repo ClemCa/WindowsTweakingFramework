@@ -45,6 +45,7 @@ internal sealed partial class ScreenThread : IAsyncDisposable
     public IReadOnlyList<ApplicationWindow> Applications { get; private set; } = [];
     public nint ForegroundWindow { get; private set; }
     public event Action? DesktopChanged;
+    internal Rendering.StartMenuSurface StartSurface => field ??= new(this);
     public event Action? Stopping;
     internal Action<string, Exception>? ReportFailure { get; set; }
     internal IPluginManagement? PluginManagement { get; set; }

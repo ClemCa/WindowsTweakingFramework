@@ -18,7 +18,7 @@ public sealed class PluginServices : Plugin
         var ready = false;
         var saving = false;
         var pending = false;
-        var settingsKey = $"count/{Monitor.Id}";
+        var settingsKey = $"count/{Desktop.Monitor.Id}";
 
         _ = RunAsync(
             async token =>

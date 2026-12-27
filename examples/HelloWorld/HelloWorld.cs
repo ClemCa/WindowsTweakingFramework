@@ -24,18 +24,17 @@ public sealed class HelloWorld : Plugin
         {
             widget.Width(120);
             return Button(Text("Say hello"), () => widget.ShowPalette(query =>
-                new PaletteEntry[] { new("Say hello", "Greeting", Greet), new("Reset", "Greeting", () => count.Value = 0) }
+                new MenuEntry[] { new("Say hello", "Greeting", Greet), new("Reset", "Greeting", () => count.Value = 0) }
                     .Where(entry => entry.Label.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray()));
         });
 
         Desktop.WhenAvailable(Taskbar.Bar, Taskbar.Tray, tray => tray.Icon(Id, _ => Button(Text("Hi"), Greet)));
-        StartMenu(() => [new("Say hello", Greet)]);
-        StartMenu(() => [new("Say hello", Greet)], "actions");
+        Menu("actions", () => [new("Say hello", Greet)]);
 
-        QueryProcessor("sample.hello.greeting",
-            query => query.Equals("hello", StringComparison.OrdinalIgnoreCase) ? 1 : 0,
-            _ => new("Greeting", area => area.Text(Greeting(), 20, Colors.White, alignment: Alignment.Center),
-                _ => { Greet(); return false; }, "Say hello"))
+        QueryProcessor("sample.hello.greeting", query =>
+            !query.Equals("hello", StringComparison.OrdinalIgnoreCase) ? null :
+            new(1, () => new("Greeting", area => area.Text(Greeting(), 20, Colors.White, alignment: Alignment.Center),
+                _ => { Greet(); return false; }, "Say hello")))
             .ContributeTo(Taskbar.Queries);
     }
 }

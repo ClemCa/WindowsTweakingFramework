@@ -10,10 +10,10 @@ internal static class QuickActions
     public static void Open(IMenuHost launcher, IReadOnlyList<ApplicationWindow> applications, IReadOnlyList<ShellLink> pins,
         IReadOnlyList<ShellLink> recent, IReadOnlyList<ShellLink> apps, PaletteTheme theme, QuerySession processors)
     {
-        List<PaletteEntry> entries =
+        List<MenuEntry> entries =
         [
-            new("Open Start menu", "Action", () => launcher.ShowStartMenu(), "\uE71D"),
-            new(AllApps.Label, "Action", () => launcher.ShowStartMenu(AllApps.MenuId), AllApps.Glyph),
+            new("Open Start menu", "Action", launcher.ShowNativeStartMenu, "\uE71D"),
+            new(AllApps.Label, "Action", () => launcher.ShowMenu(AllApps.MenuId), AllApps.Glyph),
             new("Quick settings", "Action", ShellActions.QuickSettings, "\uE713"),
             new("Show desktop", "Action", ShellActions.ShowDesktop, "\uE7F4"),
             new("Task view", "Action", ShellActions.TaskView, "\uE7C4"),
@@ -21,10 +21,10 @@ internal static class QuickActions
             new("Windows Search", "Action", ShellActions.Search, "\uE721"),
             new("Open Windows settings", "Action", () => new ShellLink("Settings", "ms-settings:").Launch(), "\uE713")
         ];
-        entries.AddRange(launcher.Entries.Select(e => new PaletteEntry(e.Label, "Action", e.Launch)));
+        entries.AddRange(launcher.Items);
         var links = recent.Concat(pins).DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToArray();
         entries.AddRange(links.Select(p => AllApps.Entry(p) with { Category = "Pinned", Glyph = "\uE718" }));
-        entries.AddRange(applications.Select(w => new PaletteEntry(w.Title, "Window", () => w.Activate(), "\uE737")
+        entries.AddRange(applications.Select(w => new MenuEntry(w.Title, "Window", () => w.Activate(), "\uE737")
             { Icon = w.Executable is { } path ? ShellLinks.Icon(path) : null }));
         entries.AddRange(apps.Where(e => !links.Any(p =>
                 string.Equals(p.Name, e.Name, StringComparison.OrdinalIgnoreCase)))
@@ -33,9 +33,9 @@ internal static class QuickActions
         launcher.ShowPalette(query => Match(ranked, query), theme, queries: processors);
     }
 
-    internal static IReadOnlyList<PaletteEntry> Prioritize(List<PaletteEntry> entries, IEnumerable<string> seeds)
+    internal static IReadOnlyList<MenuEntry> Prioritize(List<MenuEntry> entries, IEnumerable<string> seeds)
     {
-        List<PaletteEntry> top = [];
+        List<MenuEntry> top = [];
         lock (Recent)
         {
             foreach (var key in Recent.Concat(seeds.Select(name => ("Pinned", name))).Distinct())
@@ -63,7 +63,7 @@ internal static class QuickActions
         }).ToArray();
     }
 
-    internal static IReadOnlyList<PaletteEntry> Match(IReadOnlyList<PaletteEntry> entries, string query)
+    internal static IReadOnlyList<MenuEntry> Match(IReadOnlyList<MenuEntry> entries, string query)
     {
         var terms = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (terms.Length == 0) return entries;

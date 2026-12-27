@@ -18,10 +18,10 @@ public class ModuleTests(ITestOutputHelper output)
             Bus.Set(contract, contract.Message(("ready", true)));
             Desktop.WhenAvailable("future", bar => bar.Order = 7);
             Settings.Widget("test", UI.Button(UI.Text("Reload"), () => _ = Id).Size(UI.Fill));
-            StartMenu(() => [new("Reload", () => _ = Id)]);
+            Menu("tools", () => [new("Reload", () => _ = Id)]);
             Contribute("reload", "ready");
-            QueryProcessor("reload.query", _ => 1, _ => new QueryResult("Reload",
-                area => area.Text(Id, 12, Colors.White)));
+            QueryProcessor("reload.query", _ => new(1, () => new QueryResult("Reload",
+                area => area.Text(Id, 12, Colors.White))));
         }
     }
 
@@ -34,7 +34,7 @@ public class ModuleTests(ITestOutputHelper output)
         public override void Initialize()
         {
             Instance = this;
-            Session = Queries("reload.query");
+            Session = Query("reload.query");
             Sources = ContributionType<string>("reload");
         }
     }
@@ -47,7 +47,7 @@ public class ModuleTests(ITestOutputHelper output)
         var path = Path.Combine(directory.Path, "Module.dll");
         File.Copy(typeof(Participant).Assembly.Location, path);
         List<WeakReference> contexts = [];
-        List<(LauncherEntry Entry, Contribution<string> Source, QueryPreview Preview)> cached = [];
+        List<(MenuEntry Entry, Contribution<string> Source, QueryPreview Preview)> cached = [];
         SettingsWindow? window = null;
         Catalog.PluginAssembly? loaded = null;
         await host.Screen.InvokeAsync(() =>
@@ -87,7 +87,7 @@ public class ModuleTests(ITestOutputHelper output)
                 {
                     var observer = Observer.Instance;
                     if (window != null) Assert.NotNull(Assert.Single(host.Screen.Settings.Snapshot()).Content);
-                    cached.Add((Assert.Single(host.Screen.GetStartMenuEntries()), Assert.Single(observer.Sources.Get()),
+                    cached.Add((Assert.Single(host.Screen.GetMenuEntries("tools")), Assert.Single(observer.Sources.Get()),
                         Assert.Single(observer.Session.Search("test"))));
                     long start = Stopwatch.GetTimestamp();
                     long before = GC.GetAllocatedBytesForCurrentThread();
@@ -113,7 +113,7 @@ public class ModuleTests(ITestOutputHelper output)
             {
                 foreach (var (entry, source, preview) in cached)
                 {
-                    entry.Launch();
+                    entry.Run();
                     Assert.False(source.TryInvoke(_ => throw new Exception("Stale callback")));
                     Assert.False(preview.Run(null!));
                 }

@@ -10,7 +10,7 @@ internal sealed class GraphPlugin : Plugin
         QueryProcessor(Id, query =>
         {
             var expression = MathExpression.Parse(query, graph: true, out bool surface);
-            return expression == null ? null : Match(query.Length == 1 ? .2 : .95,
+            return expression == null ? null : new(query.Length == 1 ? .2 : .95,
                 () => CreateGraph(expression, surface));
         }).ContributeTo(Taskbar.Queries);
     }

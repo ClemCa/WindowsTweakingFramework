@@ -63,7 +63,7 @@ public class RecoveryTests
     public sealed class Observer : Plugin
     {
         internal static Queries.QuerySession Calculator = null!;
-        public override void Initialize() => Calculator = Queries("core.calculator");
+        public override void Initialize() => Calculator = Query("core.calculator");
     }
 
     [Fact]

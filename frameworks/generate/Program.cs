@@ -41,8 +41,13 @@ foreach (var t in Types.OrderBy(Name, StringComparer.Ordinal))
         {
             var ps = op.Parameters.Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
             var name = group.Key;
-            if (op.Member.Name == "QueryProcessor" && ps.Length == 3)
-                name = ps[2].ParameterType.GenericTypeArguments.Length == 2 ? "QueryProcessorWithScore" : "QueryProcessorWithCancellation";
+            if (op.Owner == typeof(MenuEntry) && op.Member is ConstructorInfo && ps.Length == 2) name = "Action";
+            if (op.Member.Name == "ShowMenu" && ps[0].ParameterType == typeof(AppMenu)) name = "ShowAppMenu";
+            if (op.Member.Name == "ShowMenu" && op.Key.Contains("<MenuEntry>")) name = "ShowMenuItems";
+            if (op.Member.Name == "Menu" && ps[1].Name == "open") name = "MenuPresenter";
+            if (op.Member.Name == "Query" && ps[0].ParameterType != typeof(string)) name = "QueryMany";
+            if (op.Owner == typeof(WindowsTweakingFramework.Queries.QueryPlan) && op.Member is ConstructorInfo &&
+                ps[1].ParameterType.GenericTypeArguments.Length == 2) name = "WithCancellation";
             if (!used.Add(name))
             {
                 var diff = ps.FirstOrDefault(p => p.Position >= variants[0].Parameters.Length ||
@@ -84,23 +89,12 @@ foreach (var t in Types.OrderBy(Name, StringComparer.Ordinal))
                 var returnType = parameter.ParameterType.GetMethod("Invoke")!.ReturnType;
                 if (!IsTask(returnType) || work && parameter.Position == 0) continue;
                 if (parameter != ps[^1] || returnType != typeof(ValueTask<WindowsTweakingFramework.Queries.QueryResult>) ||
-                    op.Member.Name is not ("QueryProcessor" or "Match") && op.Owner != typeof(WindowsTweakingFramework.Queries.QueryMatch))
+                    op.Owner != typeof(WindowsTweakingFramework.Queries.QueryPlan))
                     throw new NotSupportedException($"Missing async callback binding for {op.Key}: {parameter.Name}");
-                bool processor = op.Member.Name == "QueryProcessor";
-                string suffix = processor ? "QueryProcessorAsync" : op.Member is ConstructorInfo ? "NewQueryMatchAsync" : "PluginMatchAsync";
-                string goLabel = processor ? $"(self *Plugin) {suffix}" : suffix;
-                string tsLabel = processor ? "queryProcessorAsync" : op.Member is ConstructorInfo ? "static createAsync" : "static matchAsync";
-                string before = processor ? "id, confidence, " : "confidence, ";
-                string goParams = processor ? "id string, confidence func(string) float64" : "confidence float64";
-                string tsParams = processor ? "id: string, confidence: (text: string) => number" : "confidence: number";
-                string goProcess = processor ? "func(text string, _ bool) pendingQuery { return asyncQuery(func(ctx context.Context) (QueryBuilder, error) { return process(ctx, text) }) }"
-                    : "func(_ bool) pendingQuery { return asyncQuery(process) }";
-                string tsProcess = processor ? "(text: string) => asyncQuery(signal => process(text, signal), QueryResult.create)"
-                    : "() => asyncQuery(process, QueryResult.create)";
-                go.AppendLine($"func {goLabel}({goParams}, process func(context.Context{(processor ? ", string" : "")}) (QueryBuilder, error)) {Map(result, true)} {{");
-                go.AppendLine($"return get[{Map(result, true)}]({target}, \"{op.Key}\", []any{{{before}{goProcess}}})\n}}");
-                ts.AppendLine($"  {tsLabel}({tsParams}, process: ({(processor ? "text: string, " : "")}signal: AbortSignal) => Promise<string | QueryResult | (() => QueryResult)>): {ret} {{");
-                ts.AppendLine($"    return call({tsTarget}, '{op.Key}', [{before}{tsProcess}]);\n  }}");
+                go.AppendLine("func NewQueryPlanAsync(confidence float64, process func(context.Context) (QueryBuilder, error)) *QueryPlan {");
+                go.AppendLine($"return get[*QueryPlan](nil, \"{op.Key}\", []any{{confidence, func(_ bool) pendingQuery {{ return asyncQuery(process) }}}})\n}}");
+                ts.AppendLine("  static createAsync(confidence: number, process: (signal: AbortSignal) => Promise<string | QueryResult | (() => QueryResult)>): QueryPlan {");
+                ts.AppendLine($"    return call(0, '{op.Key}', [confidence, () => asyncQuery(process, QueryResult.create)]);\n  }}");
             }
         }
     }
@@ -145,7 +139,7 @@ static string Map(Type t, bool go)
         var m = t.GetMethod("Invoke")!;
         var args = m.GetParameters().Select(p => (go ? "" : $"a{p.Position}: ") + Map(p.ParameterType, go));
         var ret = Map(Result(m.ReturnType), go);
-        if (!go && (m.ReturnType.Name == "QueryMatch" || m.ReturnType.Name == "PaletteResult")) ret += " | null";
+        if (!go && (m.ReturnType.Name == "QueryPlan" || m.ReturnType.Name == "PaletteResult")) ret += " | null";
         return go ? $"func({string.Join(", ", args)}) {ret}" : $"(({string.Join(", ", args)}) => {ret})";
     }
     return (go && !t.IsEnum ? "*" : "") + Id(t);

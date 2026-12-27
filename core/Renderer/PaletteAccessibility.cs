@@ -6,7 +6,7 @@ internal static class PaletteAccessibility
     internal static int Id(int generation, int index) => unchecked(generation * 65536 + index);
     internal static int Index(int generation, int id) => unchecked(id - generation * 65536);
 
-    internal static string Name(PaletteEntry? entry, PaletteResult? result)
+    internal static string Name(MenuEntry? entry, PaletteResult? result)
     {
         if (entry != null)
             return string.IsNullOrWhiteSpace(entry.Category) ? entry.Label : $"{entry.Label}, {entry.Category}";

@@ -18,12 +18,12 @@ internal sealed class ManagePluginsPlugin : Plugin
     public override void Initialize()
     {
         if (Screen.Display == null) return;
-        StartMenu(Entries, "actions");
-        StartMenu(Entries, Taskbar.StartContext);
+        Menu("actions", Entries);
+        Menu(Taskbar.StartContext, Entries);
         if (Screen.PluginManagement is { } management)
         {
             RegisterStartup(management);
-            TrayIcon("Windows Tweaking Framework", Environment.ProcessPath, () => GetStartMenuEntries(Taskbar.StartContext));
+            TrayIcon("Windows Tweaking Framework", Environment.ProcessPath, () => MenuEntries(Taskbar.StartContext));
         }
     }
 
@@ -32,7 +32,7 @@ internal sealed class ManagePluginsPlugin : Plugin
         var feedback = Signal("For this Windows account");
         var enabled = Signal(management.StartWithWindows);
         bool busy = false;
-        SettingsPage("core.general", "General").Widget("startup", Row(
+        Settings.Page("core.general", "General").Widget("startup", Row(
             Column(Text("Start with Windows"), Text(() => feedback.Value).FontSize(12).Color(Chrome.Muted)).Gap(4).Width(Fill),
             Button(Text(() => enabled.Value ? "On" : "Off"), () => _ = ChangeAsync())
                 .Color(() => enabled.Value ? Chrome.Selected : Chrome.Tile)
@@ -61,7 +61,8 @@ internal sealed class ManagePluginsPlugin : Plugin
         }
     }
 
-    private IReadOnlyList<LauncherEntry> Entries() => [new("Settings", OpenSettings), new(Title, Open)];
+    private IReadOnlyList<MenuEntry> Entries() =>
+        [new("Settings", "Action", OpenSettings, "\uE713"), new(Title, "Action", Open, "\uEA86")];
 
     private void OpenSettings()
     {
@@ -78,7 +79,7 @@ internal sealed class ManagePluginsPlugin : Plugin
         anchor = NativeWindow.CreateWindowExW(0x08000080, "STATIC", Title, 0x80000000,
             display.X, display.Y, 1, 1, 0, 0, 0, 0);
         if (anchor == 0) throw new Win32Exception();
-        IReadOnlyList<PaletteEntry> entries = [];
+        IReadOnlyList<MenuEntry> entries = [];
         int revision = 0;
         var popup = new PaletteWindow(Screen, null, PaletteTheme.Default, query => QuickActions.Match(entries, query),
             null, null, ClosePalette, error => Screen.ReportFailure?.Invoke(Id, error), Title, "Search plugins", keepOpen: true);
@@ -150,7 +151,7 @@ internal sealed class ManagePluginsPlugin : Plugin
             catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
             catch (ObjectDisposedException) { }
         }
-        IEnumerable<PaletteEntry> Actions(PluginStatus plugin)
+        IEnumerable<MenuEntry> Actions(PluginStatus plugin)
         {
             var state = plugin.State.ToString();
             if (plugin.State is PluginState.Failed or PluginState.Disabled)

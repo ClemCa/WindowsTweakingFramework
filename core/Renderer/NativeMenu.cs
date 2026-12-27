@@ -17,25 +17,12 @@ internal static class NativeMenu
         _ => throw new ArgumentOutOfRangeException(nameof(edge))
     };
 
-    internal static void Open(nint hwnd, Edge edge, int x, int y, IReadOnlyList<LauncherEntry> entries)
+    internal static void Open(nint hwnd, Edge edge, int x, int y, IReadOnlyList<MenuEntry> entries)
     {
         if (entries.Count == 0) return;
         if (!GetWindowRect(hwnd, out var rect)) throw new Win32Exception();
         var anchor = Anchor(edge, rect.Left, rect.Top, rect.Right, rect.Bottom, x, y);
         var parameters = new Popup { Size = Marshal.SizeOf<Popup>(), Exclude = rect };
-        Open(hwnd, anchor.X, anchor.Y, anchor.Alignment, ref parameters, entries);
-    }
-
-    internal static void OpenAt(nint hwnd, int x, int y, IReadOnlyList<LauncherEntry> entries)
-    {
-        var parameters = new Popup { Size = Marshal.SizeOf<Popup>() };
-        Open(hwnd, x, y, 0x0002, ref parameters, entries); // TPM_RIGHTBUTTON
-    }
-
-    private static void Open(nint hwnd, int x, int y, uint alignment, ref Popup parameters,
-        IReadOnlyList<LauncherEntry> entries)
-    {
-        if (entries.Count == 0) return;
         var menu = CreatePopupMenu();
         if (menu == 0) throw new Win32Exception();
         uint selected;
@@ -45,15 +32,13 @@ internal static class NativeMenu
                 if (!AppendMenuW(menu, 0, (nuint)(i + 1), entries[i].Label.Replace("&", "&&")))
                     throw new Win32Exception();
             SetForegroundWindow(hwnd);
-            selected = TrackPopupMenuEx(menu, alignment | 0x180, x, y, hwnd, ref parameters);
+            selected = TrackPopupMenuEx(menu, anchor.Alignment | 0x180, anchor.X, anchor.Y, hwnd, ref parameters);
         }
         finally
         {
             DestroyMenu(menu);
-            // A notification-area owner needs a posted message so its next menu dismisses normally.
-            PostMessageW(hwnd, 0, 0, 0);
         }
-        if (selected != 0) entries[(int)selected - 1].Launch();
+        if (selected != 0) entries[(int)selected - 1].Run();
     }
 
     [StructLayout(LayoutKind.Sequential)]

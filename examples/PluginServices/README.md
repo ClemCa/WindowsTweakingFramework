@@ -22,7 +22,7 @@ count. Disable and re-enable the plugin to check that it loads the saved value.
 
 `SaveNext` lets one write finish before starting another. If you click three
 times during a write, the next write saves the latest count. The key
-`count/{Monitor.Id}` keeps each display's value separate.
+`count/{Desktop.Monitor.Id}` keeps each display's value separate.
 
 Disable the plugin with:
 

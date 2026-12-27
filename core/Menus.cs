@@ -9,7 +9,7 @@ internal sealed partial class ScreenThread
     private readonly HashSet<string> opening = [];
 
     private sealed class MenuContribution(ScreenThread screen, Plugin owner, string id,
-        int order, Func<IReadOnlyList<LauncherEntry>> entries, Action<IMenuHost>? open) : IStartMenu
+        int order, Func<IReadOnlyList<MenuEntry>> entries, Action<IMenuHost>? open) : IMenu
     {
         internal readonly Desktop.CallbackScope Scope = owner.CaptureScope();
         public PluginMetadata Owner => owner.Metadata;
@@ -37,15 +37,15 @@ internal sealed partial class ScreenThread
             if (Open != null)
                 foreach (var window in screen.Windows) window.ClosePalette(this);
         }
-        public IReadOnlyList<LauncherEntry> Entries() => entries();
+        public IReadOnlyList<MenuEntry> Entries() => entries();
 
         // Keep a launch delegate only while both the menu and the snapshot exist.
         private readonly ConditionalWeakTable<object, Action> launches = new();
-        internal LauncherEntry Snapshot(LauncherEntry entry)
+        internal MenuEntry Snapshot(MenuEntry entry)
         {
             var key = new object();
-            launches.Add(key, entry.Launch);
-            return new(entry.Label, Bind(new(this), key));
+            launches.Add(key, entry.Run);
+            return entry with { Run = Bind(new(this), key) };
         }
 
         private static Action Bind(WeakReference<MenuContribution> target, object key) => () =>
@@ -76,8 +76,8 @@ internal sealed partial class ScreenThread
         if (!CheckAccess()) throw new InvalidOperationException("Use the owning screen thread.");
     }
 
-    internal IStartMenu AddStartMenu(Plugin owner, string id, int order,
-        Func<IReadOnlyList<LauncherEntry>> entries, Action<IMenuHost>? open = null)
+    internal IMenu AddMenu(Plugin owner, string id, int order,
+        Func<IReadOnlyList<MenuEntry>> entries, Action<IMenuHost>? open = null)
     {
         VerifyMenuAccess();
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
@@ -88,28 +88,27 @@ internal sealed partial class ScreenThread
         return menu;
     }
 
-    internal void RemoveStartMenus(Plugin owner)
+    internal void RemoveMenus(Plugin owner)
     {
         foreach (var menu in menus.Where(m => m.BelongsTo(owner)).ToArray()) menu.Dispose();
     }
 
     private sealed class MenuHost(ScreenThread screen, MenuContribution menu, BarWindow bar, Widget button) : IMenuHost
     {
-        private IReadOnlyList<LauncherEntry>? entries;
         public string Id => menu.Id;
-        public IReadOnlyList<LauncherEntry> Entries => entries ??= screen.GetStartMenuEntries(Id);
-        public void ShowMenu(IReadOnlyList<LauncherEntry> items)
+        public IReadOnlyList<MenuEntry> Items => field ??= screen.GetMenuEntries(Id);
+        public void ShowMenu(IReadOnlyList<MenuEntry> items)
         {
             if (menu.Active) bar.ShowMenu(button, items);
         }
-        public void ShowPalette(Func<string, IReadOnlyList<PaletteEntry>> search, PaletteTheme? theme = null,
+        public void ShowPalette(Func<string, IReadOnlyList<MenuEntry>> search, PaletteTheme? theme = null,
             PalettePreview? preview = null, QuerySession? queries = null)
         {
             if (menu.Active) bar.ShowPalette(button, search, theme, preview, menu, queries);
         }
-        public void ShowStartMenu(string id = IStartMenu.DefaultId)
+        public void ShowMenu(string id)
         {
-            if (menu.Active) bar.ShowStartMenu(button, id, nativeFallback: id == IStartMenu.DefaultId);
+            if (menu.Active) bar.ShowMenu(button, id);
         }
         public void ShowNativeStartMenu()
         {
@@ -144,10 +143,10 @@ internal sealed partial class ScreenThread
     }
 
     /// <summary>Snapshot visible contributions in order, breaking ties by registration time.</summary>
-    public IReadOnlyList<LauncherEntry> GetStartMenuEntries(string id = IStartMenu.DefaultId)
+    public IReadOnlyList<MenuEntry> GetMenuEntries(string id)
     {
         VerifyMenuAccess();
-        List<LauncherEntry> result = [];
+        List<MenuEntry> result = [];
         foreach (var menu in menus.Where(menu => menu.Id == id && menu.Open == null && menu.Visible).OrderBy(menu => menu.Order))
         {
             if (!menu.Active) continue;
