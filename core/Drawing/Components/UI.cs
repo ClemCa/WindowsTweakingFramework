@@ -49,6 +49,7 @@ public sealed class UiNode
     internal Kind Kind { get; }
     internal UiNode[] Children { get; }
     internal Func<string>? Content { get; init; }
+    internal string? TextSample;
     internal Func<Layout, UiNode>? Build { get; init; }
     internal Func<CancellationToken, Task<UiNode>>? Load { get; init; }
     internal Func<UiNode?>? Branch { get; init; }

@@ -8,6 +8,13 @@ internal sealed partial class Widget
         s.Font = UI.Distance(s.Read(s.Node.FontHeight));
         s.Face = s.Read(s.Node.Face);
         var measured = measureText(s.Content, s.Font, s.Face);
+        if (s.Node.TextSample is { } sample)
+        {
+            var reserved = measureText(sample, s.Font, s.Face);
+            if (measured.Width.Value > reserved.Width.Value)
+                s.Font *= reserved.Width.Value / measured.Width.Value;
+            measured = reserved;
+        }
         if (measured.Width.Unit != SizeUnit.Pixels || measured.Height.Unit != SizeUnit.Pixels)
             throw new InvalidOperationException("Text measurements must be in logical pixels.");
         return new(measured.Width.Resolve(0), measured.Height.Resolve(0));

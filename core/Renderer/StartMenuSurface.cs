@@ -13,9 +13,7 @@ internal sealed class StartMenuSurface(ScreenThread screen)
     {
         internal readonly Desktop.CallbackScope Scope = owner.CaptureScope();
         private Widget? widget;
-        private nint window;
-        private BarRenderer? renderer;
-        private (int Width, int Height, float Scale) size;
+        private Panel? panel;
         private PixelSize desired;
         private DrawChain? available;
 
@@ -44,29 +42,24 @@ internal sealed class StartMenuSurface(ScreenThread screen)
                     return;
                 }
                 int width = rect.Right - rect.Left, height = rect.Bottom - rect.Top;
-                bool entering = window == 0;
-                if (size != (width, height, scale)) Hide();
-                if (window == 0)
+                if (panel != null && panel.Size == (width, height, scale))
                 {
-                    // NOACTIVATE | NOREDIRECTIONBITMAP | TOOLWINDOW | TRANSPARENT | TOPMOST
-                    window = CreateWindowExW(0x082000A8, "STATIC", "Windows Tweaking Framework · Start", 0x80000000,
-                        rect.Left, rect.Top, width, height, 0, 0, 0, 0);
-                    if (window == 0) throw new Win32Exception();
-                    size = (width, height, scale);
+                    panel.Move(rect);
+                    if (dirty) panel.Paint(widget);
+                    return;
                 }
-                else Place(window, rect.Left, rect.Top, width, height);
-                if (!dirty && renderer != null) return;
-                var canvas = new DrawChain(space.Monitor, width / scale, height / scale, scale);
-                renderer ??= new(window, canvas);
-                var background = new DrawContext(canvas);
-                background.Rectangle(.5f, .5f, canvas.Bounds.Width - 1, canvas.Bounds.Height - 1,
-                    Chrome.Navy, Chrome.Border, cornerRadius: 10);
-                var batches = widget.Record(canvas, Orientation.Horizontal);
-                if (renderer == null || Scope.Closed) return;
-                renderer.Render(canvas, [background.Finish(), .. batches]);
-                if (entering && SystemParametersInfoW(0x1042, 0, out int enabled, 0) && enabled != 0)
-                    renderer.Slide(Edge.Bottom, 1, 0, .16f);
-                ShowWindow(window, 8);
+
+                // Keep the previous frame visible until the resized surface has presented.
+                var next = new Panel(space.Monitor, rect, scale);
+                try
+                {
+                    next.Paint(widget);
+                    if (Scope.Closed || widget == null) return;
+                    next.Show(panel == null);
+                    panel?.Dispose();
+                    panel = next;
+                }
+                finally { if (panel != next) next.Dispose(); }
             }
             catch (Exception e) when (owner.Screen.ReportFailure != null)
             {
@@ -77,10 +70,8 @@ internal sealed class StartMenuSurface(ScreenThread screen)
 
         private void Hide()
         {
-            renderer?.Dispose();
-            renderer = null;
-            if (window != 0) DestroyWindow(window);
-            window = 0;
+            panel?.Dispose();
+            panel = null;
         }
 
         internal void Close()
@@ -98,6 +89,62 @@ internal sealed class StartMenuSurface(ScreenThread screen)
             if (!surface.items.Remove(this)) return;
             Close();
             surface.Refresh();
+        }
+    }
+
+    private sealed class Panel : IDisposable
+    {
+        private readonly nint window;
+        private readonly BarRenderer renderer;
+        private readonly DrawChain canvas;
+        private readonly DrawBatch background;
+        private WindowRect bounds;
+        private bool disposed;
+        internal readonly (int Width, int Height, float Scale) Size;
+
+        internal Panel(MonitorContext monitor, WindowRect rect, float scale)
+        {
+            bounds = rect;
+            Size = (rect.Right - rect.Left, rect.Bottom - rect.Top, scale);
+            canvas = new(monitor, Size.Width / scale, Size.Height / scale, scale);
+            var context = new DrawContext(canvas);
+            context.Rectangle(.5f, .5f, canvas.Bounds.Width - 1, canvas.Bounds.Height - 1,
+                Chrome.Navy, Chrome.Border, cornerRadius: 10);
+            background = context.Finish();
+            // NOACTIVATE | NOREDIRECTIONBITMAP | TOOLWINDOW | TRANSPARENT | TOPMOST
+            window = CreateWindowExW(0x082000A8, "STATIC", "Windows Tweaking Framework · Start", 0x80000000,
+                rect.Left, rect.Top, Size.Width, Size.Height, 0, 0, 0, 0);
+            if (window == 0) throw new Win32Exception();
+            try { renderer = new(window, canvas); }
+            catch { DestroyWindow(window); throw; }
+        }
+
+        internal void Move(WindowRect rect)
+        {
+            if (rect == bounds && IsTopmost(window)) return;
+            Place(window, rect.Left, rect.Top, Size.Width, Size.Height);
+            bounds = rect;
+        }
+
+        internal void Paint(Widget widget)
+        {
+            var batches = widget.Record(canvas, Orientation.Horizontal);
+            if (!disposed) renderer.Render(canvas, [background, .. batches]);
+        }
+
+        internal void Show(bool entering)
+        {
+            if (entering && SystemParametersInfoW(0x1042, 0, out int enabled, 0) && enabled != 0)
+                renderer.Slide(Edge.Bottom, 1, 0, .16f);
+            ShowWindow(window, 8);
+        }
+
+        public void Dispose()
+        {
+            if (disposed) return;
+            disposed = true;
+            renderer.Dispose();
+            DestroyWindow(window);
         }
     }
 

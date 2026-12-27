@@ -6,6 +6,33 @@ namespace WindowsTweakingFramework.Tests;
 
 public class PluginSurfaceTests
 {
+    [Fact]
+    public void StartClockKeepsItsAllocationAcrossSecondTicks()
+    {
+        var monitor = new MonitorContext(new(null, null, null), "display");
+        using var renderer = new BarRenderer(0, new(monitor, 1, 1, 1), software: true);
+        var start = new DateTime(2026, 12, 26, 4, 44, 0);
+        var now = UI.Signal(start);
+        var node = BuiltIn.StartClockPlugin.Display(now);
+        using var widget = Widget.ForIcon(_ => node, renderer.MeasureText);
+        var space = new DrawChain(monitor, 800, 600, 1.5f);
+        var initial = widget.MeasureNatural(space);
+        var canvas = new DrawChain(monitor, initial.Width, initial.Height, space.Scale);
+        for (int i = 0; i < 60; i++)
+        {
+            now.Value = start.AddSeconds(i);
+            Assert.True(widget.NeedsRender);
+            Assert.Equal(initial, widget.MeasureNatural(space));
+            var text = widget.Record(canvas, Orientation.Horizontal)
+                .SelectMany(b => b.Commands).OfType<DrawText>().Single();
+            Assert.Equal(now.Value.ToString("T"), text.Text);
+            Assert.Equal(Chrome.Semibold, text.Typeface);
+            Assert.Equal(Alignment.Center, text.Alignment);
+            var width = renderer.MeasureText(text.Text, text.FontSize, text.Typeface).Width.Value;
+            Assert.True(width <= initial.Width - 20 + .01f);
+        }
+    }
+
     [Plugin("test.surface")]
     public sealed class Probe : Plugin
     {
