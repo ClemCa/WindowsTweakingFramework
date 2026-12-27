@@ -11,6 +11,7 @@ namespace WindowsTweakingFramework.Hosting;
 internal sealed partial class ScreenThread : IAsyncDisposable
 {
     internal readonly SettingsRegistry Settings = new();
+    internal ThemeRegistry Themes => field ??= new();
     private readonly ConcurrentQueue<Action> queue = new();
     private readonly AutoResetEvent wake = new(false);
     internal readonly List<BarWindow> Windows = [];

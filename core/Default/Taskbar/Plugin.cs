@@ -7,6 +7,8 @@ namespace WindowsTweakingFramework.BuiltIn;
 public static class Taskbar
 {
     public const string Id = "core.taskbar";
+    public const string DefaultTheme = Id + "/default";
+    public const string CurrentTheme = Id + "/current";
     public const string Queries = "core.taskbar.query";
     public const string Bar = "taskbar";
     public const string Start = "start";
@@ -20,14 +22,26 @@ internal sealed class TaskbarPlugin : Plugin
 {
     private static readonly Typeface Symbols = new("Segoe Fluent Icons");
     private static readonly Typeface Semibold = new(Weight: 600);
-    private static readonly Color Accent = PaletteTheme.Default.Accent;
-    private static readonly Color Muted = PaletteTheme.Default.Muted;
-    private static Gradient Highlight(float amount) => Gradient.Linear(
-        Rendering.Chrome.Selected with { A = (byte)(255 * amount) }, Rendering.Chrome.Tile with { A = (byte)(255 * amount) });
+    private Theme theme = Theme.Default;
+    private Gradient Highlight(float amount) => Gradient.Linear(
+        theme.Selection with { A = (byte)(255 * amount) }, theme.Tile with { A = (byte)(255 * amount) });
 
     public override void Initialize()
     {
+        Themes.Add("default", "Default", Theme.Default);
+        var selected = Signal(Taskbar.DefaultTheme);
+        theme = Themes.Get(() => selected.Value);
+        Themes.Add("current", "Taskbar theme", theme);
         var bar = Desktop.Bar(Taskbar.Bar, Edge.Bottom, 40);
+        Binding background = null!;
+        background = new Binding(ApplyBackground);
+        CurrentCleanup.Add(background.Dispose);
+        ApplyBackground();
+        void ApplyBackground()
+        {
+            if (!Stopping.IsCancellationRequested)
+                bar.Background = background.Read(() => theme.Background) with { A = 251 };
+        }
         bar.ContextMenuId = Taskbar.StartContext;
         var start = bar.Region(Taskbar.Start, Auto);
         var apps = bar.Region(Taskbar.Applications, Fill);
@@ -47,6 +61,7 @@ internal sealed class TaskbarPlugin : Plugin
         DesktopChanged += OnDesktopChanged;
         RegisterActions();
         RegisterSettings();
+        RegisterThemeSetting(selected);
         CreateLauncher();
         CreateApplications();
         CreateTray();
@@ -71,7 +86,6 @@ internal sealed class TaskbarPlugin : Plugin
         void Style()
         {
             bar.Thickness = compact.Value ? 36 : replacement.Value ? 48 : 40;
-            bar.Background = PaletteTheme.Default.Background with { A = 251 };
         }
         void OnDesktopChanged()
         {
@@ -87,7 +101,7 @@ internal sealed class TaskbarPlugin : Plugin
             Task writes = Task.CompletedTask;
             bool edited = false;
             SettingsPage(Taskbar.Id, "Taskbar").Widget("height", Row(
-                Column(Text("Taskbar height"), Text(() => feedback.Value).FontSize(12).Color(Muted))
+                Column(Text("Taskbar height"), Text(() => feedback.Value).FontSize(12).Color(Rendering.Chrome.Muted))
                     .Gap(3).Width(Fill),
                 Button(Text(() => compact.Value ? "Compact" : "Standard"), Toggle).Color(Rendering.Chrome.Tile)
                     .ContentAlign(Alignment.Center).Width(120).Height(36))
@@ -138,22 +152,22 @@ internal sealed class TaskbarPlugin : Plugin
         {
             var processors = Queries(Taskbar.Queries);
             StandaloneMenu("actions", host => QuickActions.Open(host, Applications, pins.Value,
-                shell?.Recent ?? [], ShellLinks.Programs(), PaletteTheme.Default, processors), int.MaxValue);
-            StandaloneMenu(AllApps.MenuId, host => AllApps.Open(host, ShellLinks.Programs(), PaletteTheme.Default), int.MaxValue);
+                shell?.Recent ?? [], ShellLinks.Programs(), theme.Palette(), processors), int.MaxValue);
+            StandaloneMenu(AllApps.MenuId, host => AllApps.Open(host, ShellLinks.Programs(), theme.Palette()), int.MaxValue);
         }
         void CreateLauncher() => start.Widget("launcher", widget =>
         {
             bar.Hotkey(Key.A, () => widget.ShowMenu("actions"));
             widget.Width(() => replacement.Value ? 184 : 120);
             var motion = new Motion(whileHover: 1, whilePressed: .5f, durationMs: 110);
-            var actions = Button(Row(Glyph("\uE945", 16).Color(Accent), Text("Actions").Font(Semibold).FontSize(13))
+            var actions = Button(Row(Glyph("\uE945", 16).Color(() => theme.Accent), Caption("Actions").Font(Semibold).FontSize(13))
                     .Gap(8).ContentAlign(Alignment.Center),
                 () => widget.ShowMenu("actions"), animation: motion)
                 .Label("Actions")
                 .Width(98).Height(30).ContentAlign(Alignment.Center)
                 .Gradient(() => Highlight(motion.Value));
             return Component(() => replacement.Value
-                ? Row(actions, Text(() => status.Value).Width(Fill).Color(Muted).FontSize(11))
+                ? Row(actions, Text(() => status.Value).Width(Fill).Color(() => theme.Muted).FontSize(11))
                     .Gap(8).Padding(8).Size(Fill).ContentAlign(Alignment.Left)
                 : actions.Align(Alignment.Center)).Size(Fill);
         }).VisibleWhen = monitor => monitor.IsPerceived;
@@ -221,6 +235,74 @@ internal sealed class TaskbarPlugin : Plugin
         }
     }
 
+    private void RegisterThemeSetting(Signal<string> selected)
+    {
+        string key = $"theme/{Monitor.Id}";
+        var feedback = Signal("This display");
+        Task writes = Task.CompletedTask;
+        bool edited = false;
+        SettingsPage(Taskbar.Id, "Taskbar").Widget("theme", Row(
+            Column(Text("Taskbar theme"), Text(() => feedback.Value).FontSize(12).Color(Rendering.Chrome.Muted))
+                .Gap(3).Width(Fill),
+            Arrow("‹", "Previous theme", -1),
+            Text(Label).Width(160).FontSize(13),
+            Arrow("›", "Next theme", 1)).Gap(8).ContentAlign(Alignment.Left).Size(Fill), height: 72);
+        _ = Restore();
+
+        UiNode Arrow(string glyph, string label, int direction) =>
+            Button(Text(glyph), () => Move(direction)).Label(label).Color(Rendering.Chrome.Tile)
+                .ContentAlign(Alignment.Center).Size(36);
+
+        string Label()
+        {
+            string id = selected.Value;
+            var item = Themes.Available.Value.FirstOrDefault(t => t.Id == id);
+            return item == null ? "Default (unavailable)" : item.Id == Taskbar.DefaultTheme
+                ? item.Name : $"{item.Name} · {item.Owner.Name}";
+        }
+
+        void Move(int direction)
+        {
+            var options = Themes.Available.Value.Where(t => t.Id != Taskbar.CurrentTheme).ToArray();
+            if (options.Length == 0) return;
+            int index = Array.FindIndex(options, t => t.Id == selected.Value);
+            int next = index < 0 ? 0 : (index + direction + options.Length) % options.Length;
+            edited = true;
+            selected.Value = options[next].Id;
+            writes = Save(writes, selected.Value);
+        }
+
+        async Task Restore()
+        {
+            try
+            {
+                string id = await Config.ReadAsync(key, Taskbar.DefaultTheme);
+                if (!edited && !Stopping.IsCancellationRequested && !string.IsNullOrWhiteSpace(id) && id != Taskbar.CurrentTheme)
+                    selected.Value = id;
+            }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                if (!edited && !Stopping.IsCancellationRequested) feedback.Value = "Couldn’t load theme";
+            }
+        }
+
+        async Task Save(Task previous, string id)
+        {
+            try
+            {
+                await previous;
+                await Config.WriteAsync(key, id);
+                if (!Stopping.IsCancellationRequested) feedback.Value = "This display";
+            }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                if (!Stopping.IsCancellationRequested) feedback.Value = "Couldn’t save theme";
+            }
+        }
+    }
+
     internal static AppMenu Menu(ShellLink pin, IReadOnlyList<StartUsage> history, Action hide)
     {
         var usage = history.FirstOrDefault(u => u.Link.Path.Equals(pin.Path, StringComparison.OrdinalIgnoreCase));
@@ -240,11 +322,11 @@ internal sealed class TaskbarPlugin : Plugin
     internal static ShellLink[] VisiblePins(IEnumerable<ShellLink> pins, HashSet<string> hidden, bool replacement) =>
         pins.Where(pin => !hidden.Contains(pin.Path)).Take(replacement ? int.MaxValue : 5).ToArray();
 
-    private static UiNode Frequent(float width, IReadOnlyList<ShellLink> pins, Signal<string> status, Action showAllApps,
+    private UiNode Frequent(float width, IReadOnlyList<ShellLink> pins, Signal<string> status, Action showAllApps,
         Action<ShellLink> context)
     {
         if (pins.Count == 0)
-            return Tile(Row(Glyph(AllApps.Glyph), Text(AllApps.Label)).Gap(8).ContentAlign(Alignment.Center),
+            return Tile(Row(Glyph(AllApps.Glyph), Caption(AllApps.Label)).Gap(8).ContentAlign(Alignment.Center),
                 showAllApps, label: AllApps.Label).Width(112).Align(Alignment.Center);
         bool compact = width < 870;
         int capacity = Math.Max(0, (int)((width - 228) / 54));
@@ -253,7 +335,7 @@ internal sealed class TaskbarPlugin : Plugin
         var links = pins.Take(capacity).Select(pin =>
         {
             var icon = Icon(pin.Icon).Size(21);
-            var content = compact ? icon : Row(icon, Text(pin.Name).FontSize(13).Font(Semibold))
+            var content = compact ? icon : Row(icon, Caption(pin.Name).FontSize(13).Font(Semibold))
                 .Gap(9).ContentAlign(Alignment.Center);
             return Tile(content, () => pin.Launch(), label: pin.Name, status: status)
                 .ContextMenu(() => context(pin))
@@ -262,8 +344,8 @@ internal sealed class TaskbarPlugin : Plugin
         var reveal = new Motion(whileHover: 1, durationMs: 200);
         var hover = new Motion(whileHover: 1, whilePressed: .4f, durationMs: 95);
         const float space = 106;
-        var more = Button(Row(Glyph(AllApps.Glyph, 16).Color(Accent),
-                Text(AllApps.Label).Font(Semibold).FontSize(13)).Gap(8).ContentAlign(Alignment.Center),
+        var more = Button(Row(Glyph(AllApps.Glyph, 16).Color(() => theme.Accent),
+                Caption(AllApps.Label).Font(Semibold).FontSize(13)).Gap(8).ContentAlign(Alignment.Center),
                 showAllApps, animation: hover)
             .Label(AllApps.Label).Width(() => space * reveal.Value).Height(Percent(84))
             .ContentAlign(Alignment.Center).Gradient(() => Highlight((.38f + .62f * hover.Value) * reveal.Value));
@@ -276,7 +358,7 @@ internal sealed class TaskbarPlugin : Plugin
             .Size(Fill).ContentAlign(Alignment.Center);
     }
 
-    private static UiNode Tasks(float width, IReadOnlyList<ShellLink> pins, IReadOnlyList<ApplicationWindow> windows,
+    private UiNode Tasks(float width, IReadOnlyList<ShellLink> pins, IReadOnlyList<ApplicationWindow> windows,
         Signal<nint> focused, Signal<string> status, IItem item, Action<ShellLink> context)
     {
         List<UiNode> buttons =
@@ -307,7 +389,7 @@ internal sealed class TaskbarPlugin : Plugin
                 else item.ShowMenu(group.Select(w => new LauncherEntry(w.Title, () => w.Activate())).ToArray());
             }
             string label = group.Length == 1 ? group[0].Title : $"{group.Length} windows · {group[0].Title}";
-            var indicator = Canvas(c => c.Rectangle(c.Bounds, Active() ? Accent : Muted, cornerRadius: 2))
+            var indicator = Canvas(c => c.Rectangle(c.Bounds, Active() ? theme.Accent : theme.Muted, cornerRadius: 2))
                 .Height(3).Width(() => Active() ? 16 : group.Length > 1 ? 11 : 6);
             var button = Tile(Column(source == null ? Glyph("\uE737") : Icon(source).Size(24), indicator)
                 .Gap(4).ContentAlign(Alignment.Center), Select, Active, label, status);
@@ -315,26 +397,27 @@ internal sealed class TaskbarPlugin : Plugin
         }
     }
 
-    private static UiNode SystemTray(Signal<DateTime> clock, MonitorContext monitor) =>
+    private UiNode SystemTray(Signal<DateTime> clock, MonitorContext monitor) =>
         Row(Tile(Row(Glyph("\uE701", 15), Glyph("\uE767", 15)).Gap(7).ContentAlign(Alignment.Center),
                 ShellActions.QuickSettings, label: "Quick settings").Width(58),
-            Tile(Column(Text(() => clock.Value.ToShortTimeString()).FontSize(12),
-                    Text(() => clock.Value.ToShortDateString()).FontSize(12)).ContentAlign(Alignment.Right),
+            Tile(Column(Text(() => clock.Value.ToShortTimeString()).Color(() => theme.Foreground).FontSize(12),
+                    Text(() => clock.Value.ToShortDateString()).Color(() => theme.Foreground).FontSize(12)).ContentAlign(Alignment.Right),
                 ShellActions.Notifications).Width(98),
             Show(() => monitor.IsPerceived, () =>
-                Tile(Canvas(c => c.Fill(Muted)).Width(1).Height(20), ShellActions.ShowDesktop, label: "Show desktop").Width(10)))
+                Tile(Canvas(c => c.Fill(theme.Muted)).Width(1).Height(20), ShellActions.ShowDesktop, label: "Show desktop").Width(10)))
             .Gap(3).Size(Fill).ContentAlign(Alignment.Center);
 
-    private static UiNode Glyph(string code, float size = 19) => Text(code).Font(Symbols).FontSize(size);
+    private UiNode Caption(string text) => Text(text).Color(() => theme.Foreground);
+    private UiNode Glyph(string code, float size = 19) => Caption(code).Font(Symbols).FontSize(size);
 
-    private static void Logo(DrawContext canvas)
+    private void Logo(DrawContext canvas)
     {
         for (int y = 0; y < 2; y++)
             for (int x = 0; x < 2; x++)
-                canvas.Rectangle(x * 12, y * 12, 11, 11, Gradient.Linear(Accent, new(29, 137, 245), 75));
+                canvas.Rectangle(x * 12, y * 12, 11, 11, Gradient.Linear(theme.Accent, new(29, 137, 245), 75));
     }
 
-    private static UiNode Tile(UiNode child, Action click, Func<bool>? active = null,
+    private UiNode Tile(UiNode child, Action click, Func<bool>? active = null,
         string? label = null, Signal<string>? status = null)
     {
         var motion = new Motion(whileHover: 1, whilePressed: .42f, durationMs: 95);
@@ -342,7 +425,7 @@ internal sealed class TaskbarPlugin : Plugin
             {
                 if (status != null) status.Value = over ? label ?? "" : "";
             }).Height(Percent(84)).ContentAlign(Alignment.Center)
-            .Color(() => new Color(195, 220, 255, (byte)((active?.Invoke() == true ? 32 : 4) + motion.Value * 36)));
+            .Color(() => theme.Foreground with { A = (byte)((active?.Invoke() == true ? 32 : 4) + motion.Value * 36) });
         return string.IsNullOrWhiteSpace(label) ? tile : tile.Label(label);
     }
 }

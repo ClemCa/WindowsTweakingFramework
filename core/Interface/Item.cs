@@ -33,6 +33,7 @@ public interface IPaletteAction
 
 public sealed partial record PaletteTheme(Color Background, Color Input, Color Accent, Color Muted, Paint Selection)
 {
+    public Color Foreground { get; init; } = Colors.White;
     public string? Title { get; init; }
     public string? SearchHint { get; init; }
     public bool TabToConfirm { get; init; }

@@ -144,6 +144,37 @@ unloaded, the call returns `false`. The host attributes exceptions in your
 `TryInvoke` callback to your plugin. Providers can dispose their registration
 to withdraw it before unload.
 
+## Themes
+
+Screen plugins can publish any number of themes. `Themes.Add` prefixes the local ID
+with the plugin ID. For example, a plugin named `example` can publish `example/ocean`:
+
+```csharp
+var ocean = Themes.Add("ocean", "Ocean", new Theme { Accent = new(56, 189, 248) });
+ocean.Update(t => t with { Accent = new(20, 180, 210) });
+```
+
+Only the returned handle can update or withdraw that contribution. Dispose it to
+withdraw early; unloading the plugin also removes it. Omitted colors use `Theme.Default`.
+
+```csharp
+var selected = Signal("example/ocean");
+var theme = Themes.Get(() => selected.Value);
+var label = UI.Text("Status").Color(() => theme.Foreground);
+selected.Value = "core.taskbar/current";
+```
+
+Keep the `Theme` and read its properties inside reactive getters or drawing callbacks.
+Each color updates independently. `Themes.Get("core.taskbar/current")` follows the
+taskbar selection on this display. `core.taskbar/default` provides the built-in colors.
+Plugins choose their own selection and persistence; `Themes.Available.Value` lists
+IDs, names and owners for a picker. Missing themes fall back to default colors and
+reconnect when available.
+
+Passing a live theme to `Themes.Add` forwards changes. A `with` expression makes an
+independent snapshot; updating a forwarder with a snapshot ends forwarding. Cycles
+resolve to default colors. `theme.Palette()` creates a palette snapshot for opening a menu.
+
 ## Query API
 
 The framework asks each processor how well it matches the search text.

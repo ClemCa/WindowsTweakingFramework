@@ -27,7 +27,7 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
     private SettingsContrast? contrast;
     private Color Accent => contrast?.Text ?? theme.Accent;
     private Color Quiet => contrast?.Text ?? theme.Muted;
-    private Color Text => contrast?.Text ?? Colors.White;
+    private Color Text => contrast?.Text ?? theme.Foreground;
     private Color Input => contrast?.Background ?? theme.Input;
     private Color Background => contrast?.Background ?? theme.Background;
     private Paint Selection => contrast?.Highlight ?? theme.Selection;

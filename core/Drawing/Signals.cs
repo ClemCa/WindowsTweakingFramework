@@ -1,6 +1,11 @@
 namespace WindowsTweakingFramework;
 
-public sealed class Signal<T>(T initial)
+public interface IReadOnlySignal<out T>
+{
+    T Value { get; }
+}
+
+public sealed class Signal<T>(T initial) : IReadOnlySignal<T>
 {
     private T value = initial;
     private readonly int thread = Environment.CurrentManagedThreadId;
