@@ -46,6 +46,7 @@ internal sealed partial class BarWindow : IDisposable
     internal Action<DrawChain>? ArrangeItems { get; set; }
     internal Action<Widget, Exception>? ItemFailed { get; set; }
     internal Color Background { get; set; }
+    internal string? ContextMenuId { get; set; }
 
     public BarWindow(ScreenThread screen, Edge edge, float thickness, int order = 0, bool? autoHide = null)
         : this(screen, (screen.Display ?? throw new InvalidOperationException("Requires a WindowsHost display.")).X,
@@ -341,7 +342,9 @@ internal sealed partial class BarWindow : IDisposable
             ShowNativeStartMenu();
             return;
         }
-        ShowMenu(button, entries);
+        if (id == BuiltIn.Taskbar.StartContext && entries.Count > 0)
+            OpenAppMenu(button, AppMenuWindow.Launcher(entries), null, null, null, launcher: true);
+        else ShowMenu(button, entries);
     }
 
     internal void ClosePalette(IStartMenu menu)
@@ -420,6 +423,9 @@ internal sealed partial class BarWindow : IDisposable
     }
 
     internal void ShowMenu(Widget button, AppMenu menu, Plugin caller, Action<Action> track, Action<Action> untrack)
+        => OpenAppMenu(button, menu, caller, track, untrack, launcher: false);
+
+    private void OpenAppMenu(Widget button, AppMenu menu, Plugin? caller, Action<Action>? track, Action<Action>? untrack, bool launcher)
     {
         Verify();
         var index = hits.FindIndex(hit => hit.Widget == button);
@@ -429,12 +435,12 @@ internal sealed partial class BarWindow : IDisposable
         appMenu?.Dispose();
         var popup = new AppMenuWindow(screen, button, menu, Closed, error =>
         {
-            if (screen.ReportFailure != null) screen.ReportFailure(caller.Id, error);
+            if (caller != null && screen.ReportFailure != null) screen.ReportFailure(caller.Id, error);
             else ItemFailed?.Invoke(button, error);
-        });
+        }, launcher);
         appMenu = popup;
         UpdateHotkeys();
-        track(popup.Dispose);
+        track?.Invoke(popup.Dispose);
         try
         {
             Reveal(true);
@@ -445,7 +451,7 @@ internal sealed partial class BarWindow : IDisposable
 
         void Closed(AppMenuWindow closed)
         {
-            untrack(closed.Dispose);
+            untrack?.Invoke(closed.Dispose);
             appMenu = null;
             UpdateHotkeys();
             if (keyboard && GetFocus() != Handle) EndKeyboard(false);
@@ -807,7 +813,13 @@ internal sealed partial class BarWindow : IDisposable
         if (message == 0x0205)
         {
             contextPoint = (x, y);
-            try { Dispatch(next, static (w, p) => w.OpenContextMenu(p), local); }
+            try
+            {
+                bool handled = false;
+                Dispatch(next, (w, p) => handled = w.OpenContextMenu(p), local);
+                if (!handled && ContextMenuId is { } id && hits.Count > 0)
+                    Dispatch(next ?? hits[0].Widget, (w, _) => ShowStartMenu(w, id));
+            }
             finally { contextPoint = null; }
         }
         else if (message == 0x0201)

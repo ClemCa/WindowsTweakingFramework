@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+using WindowsTweakingFramework.Rendering;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
@@ -67,10 +67,7 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
                 signer = cert.GetNameInfo(X509NameType.SimpleName, false) + " (unverified)";
             }
             catch (CryptographicException) { }
-            if (!PermissionDialog.Allow($"{grant.Name} wants desktop access",
-                $"Allow this build to run with your Windows account’s permissions? It can read and change your files, " +
-                $"manage windows, register global shortcuts and launch programs. It won’t run as administrator.\n\n" +
-                $"{plugin.Id}  •  {plugin.Version}\nPublisher: {signer}\n{source}\nSHA-256: {hash}"))
+            if (!PermissionDialog.Allow(grant.Name, $"{plugin.Id}  •  {plugin.Version}", signer, source, hash))
                 throw new UnauthorizedAccessException("Desktop access declined.");
             using var grants = Registry.CurrentUser.CreateSubKey(Grants);
             grants.SetValue(build.ToString("N"), JsonSerializer.Serialize(grant));
@@ -162,51 +159,5 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
             input.Dispose();
             output.Dispose();
         }
-    }
-
-}
-
-internal static class PermissionDialog
-{
-    [StructLayout(LayoutKind.Sequential, Pack = 1, CharSet = CharSet.Unicode)]
-    private struct Config
-    {
-        public uint Size;
-        public nint Owner, Instance;
-        public uint Flags, Common;
-        public string Title;
-        public nint Icon;
-        public string Heading, Body;
-        public uint Count;
-        public nint Buttons;
-        public int Default;
-        public uint Radios;
-        public nint RadioButtons;
-        public int DefaultRadio;
-        public nint Verification, Expanded, Expand, Collapse, FooterIcon, Footer, Callback, Data;
-        public uint Width;
-    }
-
-    [DllImport("comctl32", ExactSpelling = true)]
-    private static extern int TaskDialogIndirect(ref Config config, out int button, nint radio, nint verified);
-
-    internal static bool Allow(string title, string body)
-    {
-        const int allow = 100, deny = 101;
-        int stride = 4 + IntPtr.Size;
-        nint buttons = Marshal.AllocHGlobal(2 * stride);
-        nint yes = Marshal.StringToHGlobalUni("Allow"), no = Marshal.StringToHGlobalUni("Do not run");
-        try
-        {
-            Marshal.WriteInt32(buttons, allow);
-            Marshal.WriteIntPtr(buttons, 4, yes);
-            Marshal.WriteInt32(buttons, stride, deny);
-            Marshal.WriteIntPtr(buttons, stride + 4, no);
-            Config config = new() { Size = (uint)Marshal.SizeOf<Config>(), Flags = 8, Title = "Windows Tweaking Framework",
-                Heading = title, Body = body, Buttons = buttons, Count = 2, Default = deny, Width = 330 };
-            Marshal.ThrowExceptionForHR(TaskDialogIndirect(ref config, out int button, 0, 0));
-            return button == allow;
-        }
-        finally { Marshal.FreeHGlobal(buttons); Marshal.FreeHGlobal(yes); Marshal.FreeHGlobal(no); }
     }
 }

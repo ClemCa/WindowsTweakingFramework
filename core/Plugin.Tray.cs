@@ -24,7 +24,7 @@ public abstract partial class Plugin
         {
             if (Screen.Display?.Primary != true) Remove();
             else tray ??= new(Screen, Entries, tooltip, icon == null ? null : Path.GetFullPath(icon, PluginDirectory),
-                click == null ? null : () => Invoke(click));
+                click == null ? null : () => Invoke(click), framework: this is BuiltIn.ManagePluginsPlugin);
         }
         void Invoke(Action action)
         {

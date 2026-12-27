@@ -1,24 +1,29 @@
 using System.ComponentModel;
 using System.Globalization;
 using static WindowsTweakingFramework.Rendering.NativeWindow;
+using static WindowsTweakingFramework.Rendering.Chrome;
 
 namespace WindowsTweakingFramework.Rendering;
 
 // Modeless, like the palette, with mouse capture for dismissal even over non-activating windows.
-internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu menu,
-    Action<AppMenuWindow> closed, Action<Exception> failed) : IDisposable
+internal sealed class AppMenuWindow(ScreenThread screen, Widget? owner, AppMenu menu,
+    Action<AppMenuWindow> closed, Action<Exception> failed, bool launcher = false) : IDisposable
 {
     private const int Width = 316, Pad = 14, TitleY = 12, TitleHeight = 38,
         DetailHeight = 21, RowHeight = 34, BottomPad = 8;
-    private static readonly Typeface Icons = new("Segoe Fluent Icons"), Semibold = new(Weight: 600);
-    private static readonly Color Navy = new(16, 25, 43), Tile = new(26, 42, 63), Border = new(58, 77, 103),
-        Divider = new(45, 59, 81), Cyan = new(104, 211, 245), Muted = new(171, 187, 208),
-        Selected = new(26, 56, 76), Pressed = new(32, 71, 94), Foreground = new(239, 247, 255);
+    internal static AppMenu Launcher(IReadOnlyList<LauncherEntry> entries) =>
+        new("Windows Tweaking Framework", "", null, "", "", null,
+            entries.Select(e => new PaletteEntry(e.Label, "", e.Launch, e.Label switch
+            {
+                "Settings" => "\uE713",
+                "Manage Plugins" => "\uEA86",
+                _ => "\uE8A7"
+            })).ToArray());
 
     private readonly PaletteEntry[] actions = menu.Actions.ToArray();
     private readonly string? description = string.IsNullOrWhiteSpace(menu.Description) ? null :
         string.Join(' ', menu.Description.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-    private readonly (string Label, string Value)[] details = string.IsNullOrWhiteSpace(menu.Installed)
+    private readonly (string Label, string Value)[] details = launcher ? [] : string.IsNullOrWhiteSpace(menu.Installed)
         ? [("Last launched", menu.LastLaunch), ("Launch count", menu.Launches)]
         : [("Last launched", menu.LastLaunch), ("Launch count", menu.Launches), ("Installed", menu.Installed)];
     private int DetailsY => description == null ? 61 : 79;
@@ -36,7 +41,7 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu m
     private int rows, first, selected = -1, down = -1;
     private bool disposed;
 
-    internal Widget Owner => owner;
+    internal Widget? Owner => owner;
     private int Px(float value) => (int)MathF.Round(value * scale);
 
     internal void Open(nint bar, Edge edge, int x, int y, bool keyboard)
@@ -52,7 +57,8 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu m
         int height = Px(ActionsY + rows * RowHeight + BottomPad);
         if (width < Px(184) || rows < Math.Min(1, actions.Length) || height > bottom - top)
             throw new InvalidOperationException("Insufficient app menu space.");
-        var anchor = NativeMenu.Anchor(edge, barBounds.Left, barBounds.Top, barBounds.Right, barBounds.Bottom, x, y);
+        var anchor = owner == null ? (X: x - width, Y: y, Alignment: 0u) :
+            NativeMenu.Anchor(edge, barBounds.Left, barBounds.Top, barBounds.Right, barBounds.Bottom, x, y);
         x = Math.Clamp(anchor.X + (edge == Edge.Left ? gap : edge == Edge.Right ? -width - gap : 0), left, right - width);
         y = Math.Clamp(anchor.Y + (edge == Edge.Top ? gap : edge == Edge.Bottom ? -height - gap : 0), top, bottom - height);
 
@@ -91,16 +97,24 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu m
         var line = contrast?.Text ?? Divider;
         c.Rectangle(.5f, .5f, width - 1, c.Height - 1, contrast?.Background ?? Navy,
             contrast?.Text ?? Border, cornerRadius: 12);
-        c.Rectangle(Pad, TitleY, TitleHeight, TitleHeight, contrast?.Background ?? Tile,
-            contrast?.Text ?? Border, cornerRadius: 8);
-        if (string.IsNullOrWhiteSpace(menu.Icon))
-            c.Text("\uE71D", new(Pad, TitleY, TitleHeight, TitleHeight), 20, contrast?.Text ?? Cyan, Icons, Alignment.Center);
+        if (launcher)
+        {
+            Mark(c, Pad + 3, TitleY + 5, 28);
+            Label(c, menu.Name, Pad + 43, TitleY, width - 2 * Pad - 43, TitleHeight, 14, text, Semibold);
+        }
         else
-            c.Icon(menu.Icon, new(Pad + 6, TitleY + 6, 26, 26), Colors.White);
-        Label(c, menu.Name, Pad + TitleHeight + 11, TitleY, width - (Pad * 2 + TitleHeight + 11),
-            TitleHeight, 16, text, Semibold);
+        {
+            c.Rectangle(Pad, TitleY, TitleHeight, TitleHeight, contrast?.Background ?? Tile,
+                contrast?.Text ?? Border, cornerRadius: 8);
+            if (string.IsNullOrWhiteSpace(menu.Icon))
+                c.Text("\uE71D", new(Pad, TitleY, TitleHeight, TitleHeight), 20, contrast?.Text ?? Cyan, Icons, Alignment.Center);
+            else
+                c.Icon(menu.Icon, new(Pad + 6, TitleY + 6, 26, 26), Colors.White);
+            Label(c, menu.Name, Pad + TitleHeight + 11, TitleY, width - (Pad * 2 + TitleHeight + 11),
+                TitleHeight, 16, text, Semibold);
+        }
         if (description != null) Label(c, description, Pad, 51, width - 2 * Pad, 20, 12, muted);
-        c.Line(Pad, DetailsY - 5, width - Pad, DetailsY - 5, line);
+        if (!launcher) c.Line(Pad, DetailsY - 5, width - Pad, DetailsY - 5, line);
         for (int i = 0; i < details.Length; i++)
         {
             var (label, value) = details[i];
@@ -145,7 +159,9 @@ internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu m
             Color text = active ? contrast?.HighlightText ?? Foreground : contrast?.Text ?? Foreground;
             Color icon = active ? contrast?.HighlightText ?? Cyan : contrast?.Text ?? Cyan;
             c.Text(actions[index].Glyph, new(Pad + 3, y, 22, RowHeight), 16, icon, Icons, Alignment.Left);
-            Label(c, actions[index].Label, Pad + 30, y, width - 2 * Pad - 30, RowHeight, 13, text);
+            Label(c, actions[index].Label, Pad + 34, y, width - 2 * Pad - 50, RowHeight, 14, text);
+            if (launcher) c.Text("\uE76C", new(width - 34, y, 18, RowHeight), 10,
+                active ? text : contrast?.Text ?? Muted, Icons, Alignment.Center);
         }
         if (actions.Length > rows)
         {

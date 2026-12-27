@@ -34,7 +34,7 @@ internal sealed class CalculatorPlugin : Plugin
 
     private static void Draw(DrawContext area, string query, string answer, List<string> steps)
     {
-        Color accent = new(98, 205, 255), muted = new(173, 184, 195);
+        Color accent = PaletteTheme.Default.Accent, muted = PaletteTheme.Default.Muted;
         float width = area.Width - 28;
         if (area.Height < 88)
         {

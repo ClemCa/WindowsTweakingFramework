@@ -151,6 +151,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
         internal BarWindow Window => Native ?? throw new InvalidOperationException("Bar is not displayed.");
         internal bool? AutoHide;
         internal Color Background;
+        internal string? ContextMenuId;
         internal Size Measure(string text, float size, Typeface font) => Window.MeasureText(text, size, font);
         internal readonly List<Region> Regions = [];
         internal override IEnumerable<Node> Children => Regions;
@@ -181,7 +182,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
         private void CreateWindow()
         {
             Native = new(Owner.Screen, Edge, Thickness, Order.Value, AutoHide)
-                { ArrangeItems = Arrange, Background = Background, Input = Keyboard };
+                { ArrangeItems = Arrange, Background = Background, Input = Keyboard, ContextMenuId = ContextMenuId };
             Window.Failed += e => Fail(this, e);
             Window.ItemFailed = (widget, e) =>
             {
@@ -404,6 +405,20 @@ internal sealed partial class Desktop(Action<string, Exception> report)
                 {
                     n.Root.AutoHide = v;
                     if (n.Root.Native != null) n.Root.Native.AutoHide = v;
+                });
+            }
+        }
+        public string? ContextMenuId
+        {
+            get { Verify(); return bar.ContextMenuId; }
+            set
+            {
+                Verify();
+                if (value != null) ArgumentException.ThrowIfNullOrWhiteSpace(value);
+                bar.Set(Context, bar.ContextMenuId, value, static (n, v) =>
+                {
+                    n.Root.ContextMenuId = v;
+                    if (n.Root.Native != null) n.Root.Native.ContextMenuId = v;
                 });
             }
         }

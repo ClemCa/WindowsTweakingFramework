@@ -20,14 +20,15 @@ internal sealed class TaskbarPlugin : Plugin
 {
     private static readonly Typeface Symbols = new("Segoe Fluent Icons");
     private static readonly Typeface Semibold = new(Weight: 600);
-    private static readonly Color Accent = new(98, 205, 255);
-    private static readonly Color Muted = new(183, 197, 216);
+    private static readonly Color Accent = PaletteTheme.Default.Accent;
+    private static readonly Color Muted = PaletteTheme.Default.Muted;
     private static Gradient Highlight(float amount) => Gradient.Linear(
-        new(43, 122, 165, (byte)(100 * amount)), new(70, 91, 156, (byte)(72 * amount)));
+        Rendering.Chrome.Selected with { A = (byte)(255 * amount) }, Rendering.Chrome.Tile with { A = (byte)(255 * amount) });
 
     public override void Initialize()
     {
         var bar = Desktop.Bar(Taskbar.Bar, Edge.Bottom, 40);
+        bar.ContextMenuId = Taskbar.StartContext;
         var start = bar.Region(Taskbar.Start, Auto);
         var apps = bar.Region(Taskbar.Applications, Fill);
         var tray = bar.Region(Taskbar.Tray, Auto);
@@ -70,7 +71,7 @@ internal sealed class TaskbarPlugin : Plugin
         void Style()
         {
             bar.Thickness = compact.Value ? 36 : replacement.Value ? 48 : 40;
-            bar.Background = replacement.Value ? new(31, 32, 36, 251) : new(17, 24, 37, 251);
+            bar.Background = PaletteTheme.Default.Background with { A = 251 };
         }
         void OnDesktopChanged()
         {
@@ -88,9 +89,9 @@ internal sealed class TaskbarPlugin : Plugin
             SettingsPage(Taskbar.Id, "Taskbar").Widget("height", Row(
                 Column(Text("Taskbar height"), Text(() => feedback.Value).FontSize(12).Color(Muted))
                     .Gap(3).Width(Fill),
-                Button(Text(() => compact.Value ? "Compact" : "Standard"), Toggle)
+                Button(Text(() => compact.Value ? "Compact" : "Standard"), Toggle).Color(Rendering.Chrome.Tile)
                     .ContentAlign(Alignment.Center).Width(120).Height(36))
-                .ContentAlign(Alignment.Left).Size(Fill));
+                .ContentAlign(Alignment.Left).Size(Fill), height: 72);
             _ = Restore();
 
             void Toggle()
@@ -137,11 +138,8 @@ internal sealed class TaskbarPlugin : Plugin
         {
             var processors = Queries(Taskbar.Queries);
             StandaloneMenu("actions", host => QuickActions.Open(host, Applications, pins.Value,
-                shell?.Recent ?? [], ShellLinks.Programs(), MenuTheme(), processors), int.MaxValue);
-            StandaloneMenu(AllApps.MenuId, host => AllApps.Open(host, ShellLinks.Programs(), MenuTheme()), int.MaxValue);
-
-            PaletteTheme MenuTheme() => new(bar.Background with { A = 255 },
-                replacement.Value ? new(40, 42, 48) : new(24, 34, 51), Accent, Muted, Highlight(1));
+                shell?.Recent ?? [], ShellLinks.Programs(), PaletteTheme.Default, processors), int.MaxValue);
+            StandaloneMenu(AllApps.MenuId, host => AllApps.Open(host, ShellLinks.Programs(), PaletteTheme.Default), int.MaxValue);
         }
         void CreateLauncher() => start.Widget("launcher", widget =>
         {
@@ -151,7 +149,7 @@ internal sealed class TaskbarPlugin : Plugin
             var actions = Button(Row(Glyph("\uE945", 16).Color(Accent), Text("Actions").Font(Semibold).FontSize(13))
                     .Gap(8).ContentAlign(Alignment.Center),
                 () => widget.ShowMenu("actions"), animation: motion)
-                 .Label("Actions").ContextMenu(() => widget.ShowMenu(Taskbar.StartContext))
+                .Label("Actions")
                 .Width(98).Height(30).ContentAlign(Alignment.Center)
                 .Gradient(() => Highlight(motion.Value));
             return Component(() => replacement.Value

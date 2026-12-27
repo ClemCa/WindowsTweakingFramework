@@ -11,11 +11,14 @@ internal sealed class TrayMenu : IDisposable
     private readonly Action? click;
     private readonly nint ownedIcon;
     private Data data;
+    private AppMenuWindow? popup;
+    private readonly bool framework;
 
     internal TrayMenu(ScreenThread screen, Func<IReadOnlyList<LauncherEntry>> entries,
-        string tip = "Windows Tweaking Framework", string? icon = null, Action? click = null)
+        string tip = "Windows Tweaking Framework", string? icon = null, Action? click = null, bool framework = false)
     {
         this.screen = screen;
+        this.framework = framework;
         this.entries = entries;
         procedure = Message;
         this.click = click;
@@ -59,6 +62,15 @@ internal sealed class TrayMenu : IDisposable
             {
                 if (data.Window == 0) return;
                 if ((ushort)l != 0x007B && click != null) click();
+                else if (framework)
+                {
+                    popup?.Dispose();
+                    var menu = AppMenuWindow.Launcher(entries());
+                    popup = new(screen, null, menu, _ => popup = null,
+                        e => screen.ReportFailure?.Invoke("core.plugin-manager", e), launcher: true);
+                    try { popup.Open(hwnd, Edge.Bottom, x, y, (ushort)l == 0x0401); }
+                    catch { popup?.Dispose(); throw; }
+                }
                 else screen.OpenMenu(hwnd, () => NativeMenu.OpenAt(hwnd, x, y, entries()));
             });
             return 0;
@@ -69,6 +81,7 @@ internal sealed class TrayMenu : IDisposable
     public void Dispose()
     {
         if (data.Window == 0) return;
+        popup?.Dispose();
         if (Broker != null) Broker(data.Window, 0, "");
         else Register(data.Window, 0, "");
         NativeWindow.DestroyWindow(data.Window);

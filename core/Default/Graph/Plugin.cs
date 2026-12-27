@@ -60,7 +60,7 @@ internal sealed class GraphPlugin : Plugin
         }
         double extent = verticalRange.Value / zoom;
         float cx = area.Width / 2, cy = area.Height / 2;
-        Color muted = new(173, 184, 195), grid = muted with { A = 36 }, accent = new(98, 205, 255);
+        Color muted = PaletteTheme.Default.Muted, grid = muted with { A = 36 }, accent = PaletteTheme.Default.Accent;
         if (!compact) Grid(area, range, extent, cx, cy, muted, grid);
         else area.Line(0, cy, area.Width, cy, grid);
         for (int i = 1; i <= steps; i++)

@@ -12,6 +12,8 @@ public interface IBar : IRegistration
     Edge Edge { get; set; }
     float Thickness { get; set; }
     Color Background { get; set; }
+    /// <summary>Menu to show on right-click when the item under the pointer has no context action.</summary>
+    string? ContextMenuId { get; set; }
     /// <summary>Null follows the Windows taskbar preference.</summary>
     bool? AutoHide { get; set; }
     Orientation Orientation { get; }

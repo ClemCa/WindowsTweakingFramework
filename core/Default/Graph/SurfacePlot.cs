@@ -35,7 +35,7 @@ internal static class SurfacePlot
             new(cx + radius * .707107f * (cos * x - sin * y),
                 cy - height * (.69f * tilt * (sin * x + cos * y) + .53f * upright * z));
 
-        Color muted = new(173, 184, 195);
+        Color muted = PaletteTheme.Default.Muted;
         if (!compact)
         {
             void Axis(Vector2 end, string label)

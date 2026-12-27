@@ -23,7 +23,7 @@ internal sealed class ManagePluginsPlugin : Plugin
         if (Screen.PluginManagement is { } management)
         {
             RegisterStartup(management);
-            TrayIcon("Windows Tweaking Framework", null, () => GetStartMenuEntries(Taskbar.StartContext));
+            TrayIcon("Windows Tweaking Framework", Environment.ProcessPath, () => GetStartMenuEntries(Taskbar.StartContext));
         }
     }
 
@@ -33,10 +33,11 @@ internal sealed class ManagePluginsPlugin : Plugin
         var enabled = Signal(management.StartWithWindows);
         bool busy = false;
         SettingsPage("core.general", "General").Widget("startup", Row(
-            Column(Text("Start with Windows"), Text(() => feedback.Value).FontSize(12)).Gap(3).Width(Fill),
+            Column(Text("Start with Windows"), Text(() => feedback.Value).FontSize(12).Color(Chrome.Muted)).Gap(4).Width(Fill),
             Button(Text(() => enabled.Value ? "On" : "Off"), () => _ = ChangeAsync())
-                .ContentAlign(Alignment.Center).Width(120).Height(36))
-            .ContentAlign(Alignment.Left).Size(Fill));
+                .Color(() => enabled.Value ? Chrome.Selected : Chrome.Tile)
+                .ContentAlign(Alignment.Center).Width(104).Height(34))
+            .ContentAlign(Alignment.Left).Size(Fill), height: 72);
 
         void Refresh() => Screen.PostWindowAction(() =>
         {

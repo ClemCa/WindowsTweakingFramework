@@ -29,6 +29,8 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
     private float scroll, maximum;
     private bool disposed, pending, closeFocused;
     private int pageFocus;
+    private int hotTab = -1;
+    private bool hotClose;
     private SettingsLayout Layout => new(canvas.Bounds.Width, canvas.Bounds.Height);
     private PixelRect CloseBounds => Layout.Close;
     private float Sidebar => Math.Min(210, canvas.Bounds.Width * .34f);
@@ -112,12 +114,13 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
         var theme = contrast is { } colors
             ? new PaletteTheme(colors.Background, colors.Background, colors.Text, colors.Text, colors.Highlight)
             : PaletteTheme.Default;
-        var text = contrast?.Text ?? Colors.White;
+        var text = contrast?.Text ?? Chrome.Foreground;
         var c = new DrawContext(canvas);
         float w = c.Width, h = c.Height, side = Sidebar;
         var layout = Layout;
-        c.Rectangle(0, 0, w, h, theme.Background, contrast?.Text ?? theme.Muted with { A = 75 }, cornerRadius: 10);
-        c.Text("×", CloseBounds, 22, text, alignment: Alignment.Center);
+        c.Rectangle(.5f, .5f, w - 1, h - 1, contrast?.Background ?? Chrome.Navy, contrast?.Text ?? Chrome.Border, cornerRadius: 14);
+        if (hotClose) c.Rectangle(CloseBounds, contrast?.Highlight ?? Chrome.Tile, cornerRadius: 7);
+        c.Text("\uE8BB", CloseBounds, 13, hotClose ? contrast?.HighlightText ?? text : text, Chrome.Icons, Alignment.Center);
         if (closeFocused) c.Rectangle(CloseBounds, stroke: theme.Accent, thickness: 2, cornerRadius: 5);
         if (layout.Compact)
         {
@@ -130,21 +133,27 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
         }
         else
         {
-            c.Line(side, 16, side, h - 16, contrast?.Text ?? theme.Muted with { A = 50 });
-            c.Text("Settings", new(20, 0, side - 24, Header), 18, text, new(Weight: 600));
+            c.Rectangle(6, 6, side - 6, h - 12, contrast?.Background ?? new Color(21, 34, 54), cornerRadius: 10);
+            Chrome.Mark(c, 21, 20, 24);
+            c.Text("Settings", new(55, 0, side - 62, Header), 16, text, Chrome.Semibold, Alignment.Left);
             for (int i = first; i < Math.Min(pages.Length, first + Capacity); i++)
             {
                 float y = Header + (i - first) * Tab;
                 if (i == selected)
                 {
-                    c.Rectangle(10, y, side - 20, Tab - 4, theme.Selection, cornerRadius: 6);
-                    c.Rectangle(10, y + 9, 3, 20, contrast?.HighlightText ?? theme.Accent, cornerRadius: 2);
+                    c.Rectangle(14, y, side - 22, Tab - 4, contrast?.Highlight ?? Chrome.Selected, cornerRadius: 7);
+                    c.Rectangle(14, y + 10, 3, 18, contrast?.HighlightText ?? Chrome.Cyan, cornerRadius: 2);
                 }
-                c.Text(pages[i].Title, new(21, y, side - 35, Tab - 4), 14,
-                    i == selected ? contrast?.HighlightText ?? text : text);
+                else if (hotTab == i && contrast == null)
+                    c.Rectangle(14, y, side - 22, Tab - 4, Chrome.Tile, cornerRadius: 7);
+                string icon = pages[i].Id switch { "core.general" => "\uE713", "core.taskbar" => "\uE7F4", _ => "\uEA86" };
+                c.Text(icon, new(26, y, 18, Tab - 4), 15, i == selected ? contrast?.HighlightText ?? Chrome.Cyan :
+                    contrast?.Text ?? Chrome.Muted, Chrome.Icons, Alignment.Center);
+                c.Text(pages[i].Title, new(55, y, side - 69, Tab - 4), 14,
+                    i == selected ? contrast?.HighlightText ?? text : text, alignment: Alignment.Left);
             }
             c.Text(pages.ElementAtOrDefault(selected)?.Title ?? "No settings available",
-                new(side + 20, 0, w - side - 76, Header), 18, text, new(Weight: 600));
+                new(layout.Body.X, 0, w - side - 76, Header), 20, text, Chrome.Semibold, Alignment.Left);
         }
 
         var body = canvas.Child(layout.Body);
@@ -169,9 +178,10 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
             top += row.Height + 8;
             if (area.Clip.Height <= 0) continue;
             var card = new DrawContext(area);
-            card.Rectangle(card.Bounds, theme.Input, cornerRadius: 6);
+            card.Rectangle(.5f, .5f, card.Width - 1, Math.Max(0, card.Height - 1), contrast?.Background ?? Chrome.Panel,
+                contrast?.Text ?? Chrome.Divider, cornerRadius: 10);
             batches.Add(card.Finish());
-            float padding = Math.Min(12, area.Bounds.Width / 4);
+            float padding = Math.Min(16, area.Bounds.Width / 4);
             var inner = area.Child(new Rect(padding, 0, Math.Max(0, area.Bounds.Width - 2 * padding), row.Height));
             row.Render(renderer, inner, batches, Invalidate, contrast);
             visible.Add((row, inner));
@@ -297,6 +307,9 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
 
     internal void Pointer(uint message, float x, float y)
     {
+        int tab = !Layout.Compact && x >= 14 && x < Sidebar - 8 && y >= Header ? first + (int)((y - Header) / Tab) : -1;
+        bool close = CloseBounds.Contains(new(x, y));
+        if (tab != hotTab || close != hotClose) { hotTab = tab; hotClose = close; Invalidate(); }
         if (message == 0x201)
         {
             if (focus != null || closeFocused || pageFocus != 0) { focus = null; closeFocused = false; pageFocus = 0; Invalidate(); }
@@ -332,58 +345,58 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
     private nint Message(nint hwnd, uint message, nuint w, nint l, nuint id, nuint data)
     {
         if (!disposed) switch (message)
-        {
-            case 0x3D when (int)l == -25 && canvas != null:
-                if (automation == null)
-                {
-                    automation = new(window, new(left, top, canvas.Bounds.Width * canvas.Scale, canvas.Bounds.Height * canvas.Scale),
-                        (id, invoke) => Queue(() => Automate(id, invoke)));
-                    PublishAccessibility();
-                }
-                return automation.Connect(w, l);
-            case 0x15 or 0x1A or 0x31A when canvas != null:
-                Queue(() => { contrast = ReadContrast(); Invalidate(); });
-                break;
-            case 0x84: return 1;
-            case 0xF: NativeWindow.ValidateRect(hwnd, 0); return 0;
-            case 0x14: return 1;
-            case 0x10 or 0x2E0:
-            case 0x100 when w == 27: Queue(Dispose); return 0;
-            case 0x100 when w == 9:
-                bool reverse = GetKeyState(16) < 0;
-                Queue(() => Navigate(reverse));
-                return 0;
-            case 0x100 when w is 13 or 32:
-                if ((l & (1 << 30)) == 0) Queue(Activate);
-                return 0;
-            case 0x100 when w == 93 || w == 121 && GetKeyState(16) < 0:
-                if ((l & (1 << 30)) == 0) Queue(() =>
-                {
-                    if (focus is { } target && FocusIndex() >= 0 && target.Button.Context is { } open)
-                        target.Row.Invoke(open);
-                });
-                return 0;
-            case 0x100 when w is 38 or 40: Queue(() => Select(selected + (w == 38 ? -1 : 1))); return 0;
-            case 0x100 when w is 33 or 34:
-                Queue(() => Scroll(Layout.Body.Height * (w == 33 ? -1 : 1)));
-                return 0;
-            case 0x20A:
-                Queue(() =>
-                {
-                    int steps = -Math.Sign((short)(w >> 16));
-                    if (!Layout.Compact && (short)l - left < Sidebar * canvas.Scale) Select(selected + steps);
-                    else Scroll(steps * 48);
-                });
-                return 0;
-            case 0x2A3: Queue(Leave); return 0;
-            case 0x215: Queue(Cancel); return 0;
-            case 0x200 or 0x201 or 0x202 or 0x205:
-                if (message == 0x200) NativeWindow.TrackLeave(hwnd);
-                if (message == 0x201) NativeWindow.SetCapture(hwnd);
-                Queue(() => Pointer(message, (short)l / canvas.Scale, (short)(l >> 16) / canvas.Scale));
-                if (message == 0x202 && NativeWindow.GetCapture() == hwnd) NativeWindow.ReleaseCapture();
-                return 0;
-        }
+            {
+                case 0x3D when (int)l == -25 && canvas != null:
+                    if (automation == null)
+                    {
+                        automation = new(window, new(left, top, canvas.Bounds.Width * canvas.Scale, canvas.Bounds.Height * canvas.Scale),
+                            (id, invoke) => Queue(() => Automate(id, invoke)));
+                        PublishAccessibility();
+                    }
+                    return automation.Connect(w, l);
+                case 0x15 or 0x1A or 0x31A when canvas != null:
+                    Queue(() => { contrast = ReadContrast(); Invalidate(); });
+                    break;
+                case 0x84: return 1;
+                case 0xF: NativeWindow.ValidateRect(hwnd, 0); return 0;
+                case 0x14: return 1;
+                case 0x10 or 0x2E0:
+                case 0x100 when w == 27: Queue(Dispose); return 0;
+                case 0x100 when w == 9:
+                    bool reverse = GetKeyState(16) < 0;
+                    Queue(() => Navigate(reverse));
+                    return 0;
+                case 0x100 when w is 13 or 32:
+                    if ((l & (1 << 30)) == 0) Queue(Activate);
+                    return 0;
+                case 0x100 when w == 93 || w == 121 && GetKeyState(16) < 0:
+                    if ((l & (1 << 30)) == 0) Queue(() =>
+                    {
+                        if (focus is { } target && FocusIndex() >= 0 && target.Button.Context is { } open)
+                            target.Row.Invoke(open);
+                    });
+                    return 0;
+                case 0x100 when w is 38 or 40: Queue(() => Select(selected + (w == 38 ? -1 : 1))); return 0;
+                case 0x100 when w is 33 or 34:
+                    Queue(() => Scroll(Layout.Body.Height * (w == 33 ? -1 : 1)));
+                    return 0;
+                case 0x20A:
+                    Queue(() =>
+                    {
+                        int steps = -Math.Sign((short)(w >> 16));
+                        if (!Layout.Compact && (short)l - left < Sidebar * canvas.Scale) Select(selected + steps);
+                        else Scroll(steps * 48);
+                    });
+                    return 0;
+                case 0x2A3: Queue(() => { hotTab = -1; hotClose = false; Leave(); Invalidate(); }); return 0;
+                case 0x215: Queue(Cancel); return 0;
+                case 0x200 or 0x201 or 0x202 or 0x205:
+                    if (message == 0x200) NativeWindow.TrackLeave(hwnd);
+                    if (message == 0x201) NativeWindow.SetCapture(hwnd);
+                    Queue(() => Pointer(message, (short)l / canvas.Scale, (short)(l >> 16) / canvas.Scale));
+                    if (message == 0x202 && NativeWindow.GetCapture() == hwnd) NativeWindow.ReleaseCapture();
+                    return 0;
+            }
         return NativeWindow.DefSubclassProc(hwnd, message, w, l);
     }
 
@@ -413,7 +426,7 @@ internal readonly record struct SettingsLayout(float Width, float Height)
     private float ButtonWidth => Math.Min(48, Width / 3);
     internal PixelRect Close => Compact
         ? new(Width - ButtonWidth, 0, ButtonWidth, HeaderHeight)
-        : new(Width - 52, 4, 48, 48);
+        : new(Width - 50, 15, 34, 34);
     internal PixelRect Previous => new(0, 0, ButtonWidth, HeaderHeight);
     internal PixelRect Next => new(ButtonWidth, 0, ButtonWidth, HeaderHeight);
     internal PixelRect Title => new(2 * ButtonWidth, 0, Math.Max(0, Width - 3 * ButtonWidth), HeaderHeight);
