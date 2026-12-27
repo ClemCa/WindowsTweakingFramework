@@ -28,13 +28,16 @@ internal static class WindowsStartup
         catch { Directory.Delete(restricted); throw; }
     }
 
-    internal static bool Enabled
+    internal static bool Enabled => InstalledHost != null;
+
+    internal static string? InstalledHost
     {
         get
         {
-            if (!OperatingSystem.IsWindows()) return false;
+            if (!OperatingSystem.IsWindows()) return null;
             using var key = Registry.CurrentUser.OpenSubKey(Run);
-            return key?.GetValue(Name) is string command && IsOurs(command) && File.Exists(command[1..^1]);
+            return key?.GetValue(Name) is string command && IsOurs(command) && File.Exists(command[1..^1])
+                ? command[1..^1] : null;
         }
     }
 

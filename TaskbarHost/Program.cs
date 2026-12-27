@@ -39,7 +39,7 @@ internal static class Program
                 case ["startup", "off"]: WindowsStartup.Set(false, confirm: false); break;
                 case []: await PluginLauncher.StartAsync(); break;
                 case ["register", var path]:
-                    await PluginLauncher.RegisterAsync(await DesktopBuild.PrepareAsync(path));
+                    await PluginLauncher.RegisterAsync(await DesktopBuild.PrepareAsync(path), WindowsStartup.InstalledHost);
                     break;
                 case ["debug", var path]: await PluginLauncher.DebugAsync(path); break;
                 case ["disable", var id]: await PluginLauncher.DisableAsync(id); break;

@@ -53,8 +53,13 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
                 return source;
             }
             Validate(plugin);
-            using var file = File.OpenRead(target);
-            string hash = Convert.ToHexString(SHA256.HashData(file));
+            string hash = Digest(target);
+            var grant = new DesktopBuild(plugin.Id, plugin.Name ?? plugin.Id, hash, executable);
+            if (ApprovedCopy(grant) is { } approved)
+            {
+                Directory.Delete(folder, true);
+                return approved;
+            }
             string signer = "Unknown";
             try
             {
@@ -62,7 +67,6 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
                 signer = cert.GetNameInfo(X509NameType.SimpleName, false) + " (unverified)";
             }
             catch (CryptographicException) { }
-            var grant = new DesktopBuild(plugin.Id, plugin.Name ?? plugin.Id, hash, executable);
             if (!PermissionDialog.Allow($"{grant.Name} wants desktop access",
                 $"Allow this build to run with your Windows account’s permissions? It can read and change your files, " +
                 $"manage windows, register global shortcuts and launch programs. It won’t run as administrator.\n\n" +
@@ -73,6 +77,29 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
             return target;
         }
         catch { Directory.Delete(folder, true); throw; }
+    }
+
+    private static string Digest(string path)
+    {
+        using var file = File.OpenRead(path);
+        return Convert.ToHexString(SHA256.HashData(file));
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static string? ApprovedCopy(DesktopBuild grant)
+    {
+        using var grants = Registry.CurrentUser.OpenSubKey(Grants);
+        foreach (var key in grants?.GetValueNames() ?? [])
+        {
+            if (!Guid.TryParseExact(key, "N", out var build)) continue;
+            try
+            {
+                string path = PathFor(build, grant.Executable);
+                if (Read(build) == grant && Digest(path) == grant.Hash) return path;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
+        }
+        return null;
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]

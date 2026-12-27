@@ -1,5 +1,21 @@
 # Executable plugins
 
+## Ship a C# desktop plugin as one EXE
+
+Keep the usual `[Plugin]` declaration and `DesktopPlugin.Initialize()`. In a .NET 10 Windows project, import the framework's build file in place of the core project reference:
+
+```xml
+<Import Project="../WindowsTaskbarFramework/build/DesktopPlugin.targets" />
+```
+
+Run `dotnet publish -c Release -o bin/Standalone`. Distribute the resulting EXE to users with the x64 .NET 10 Desktop Runtime. They run it directly. The framework supplies the entry point, so omit `Main` from the plugin project.
+
+.NET extracts the bundle to its per-user cache. The launcher passes its managed assembly to `TaskbarHost register`. The running framework takes priority, followed by the host installed for Windows startup, then the bundled host. Only the plugin assembly goes into the desktop plugin store; keep plugin resources embedded. A matching approved copy is reused after verifying its hash. The same DLL from the build directory also works with `TaskbarHost register`.
+
+Running a downloaded EXE already gives its launcher your Windows account permissions. Only run bundles you trust. The framework prompt controls whether the host will run the plugin.
+
+## Independent executable processes
+
 A desktop executable plugin is one Windows `.exe`. Bundle or link its dependencies
 so it can run from a private copy without sidecar files. For .NET, for example,
 publish with `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`.
