@@ -1,5 +1,14 @@
 # Executable plugins
 
+Choose the entry point that matches your plugin:
+
+| What you build | What the user runs or registers |
+| --- | --- |
+| C# `DesktopPlugin` with the bundled host | Run the published EXE directly, or register its plugin DLL |
+| Go or TypeScript `DesktopPlugin` | Register the [desktop package DLL](Bindings.md#desktop-plugins) |
+| Independent Windows application using the protocol below | Register its standalone EXE |
+| Go or TypeScript display plugin | Register the [Go EXE or JavaScript entry file](Bindings.md#write-a-plugin) |
+
 ## Ship a C# desktop plugin as one EXE
 
 Keep the usual `[Plugin]` declaration and `DesktopPlugin.Initialize()`. In a .NET 10 Windows project, import the framework's build file in place of the core project reference:
@@ -26,7 +35,7 @@ integrity to read its metadata before asking for desktop access. Low integrity
 still permits file reads and network access. After approval, the supervisor
 launches the executable with standard-user permissions and no arguments.
 
-## C#
+### C# entry point for an independent process
 
 Reference `WindowsTweakingFramework.Core` and call `PluginExecutable.Request` at the
 start of `Main`, before starting UI, background work, or other application code:
@@ -40,7 +49,7 @@ if (!PluginExecutable.Request("example", "Example", "1.0", PluginPermissions.Des
 // Start the application here.
 ```
 
-## Protocol
+### Description protocol for an independent process
 
 When the executable receives the single argument `--taskbar-describe`, write
 exactly one JSON object to stdout using UTF-8 without a BOM, then exit with

@@ -1,7 +1,7 @@
 # Hello World
 
-In [HelloWorld.cs](HelloWorld.cs), the same `Greet` function handles a command
-palette action, two menu entries and a tray button. It increments the count
+In [HelloWorld.cs](HelloWorld.cs), the same `Greet` function handles a palette
+entry, a named menu command, a query action and a taskbar button. It increments the count
 on the display where you invoked it.
 
 ## Build and run

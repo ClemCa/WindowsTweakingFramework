@@ -1,6 +1,8 @@
 # Windows Tweaking Framework (WTF)
 
-Customize the Windows desktop with plugins in C#, Go or TypeScript. Build a taskbar, add a widget to an existing bar, or register commands in the command palette. Each display gets its own plugin instance, and plugins can provide their own Settings pages. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
+Customize the Windows desktop with plugins in C#, Go or TypeScript. Build a taskbar, add a widget to an existing bar, or register commands in the command palette. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
+
+**Display plugins** run once per display and can contribute Settings pages. **Desktop plugins** run once for the whole desktop and can register global shortcuts, draw overlays and manage windows. They require your approval for each build.
 
 ## Run Hello World
 
@@ -31,7 +33,7 @@ Choose **Settings → General → Start with Windows** to install a per-user cop
 
 ## Build a plugin
 
-Start with [Writing a C# plugin](docs/PluginDevelopment.md) or [Go and TypeScript](docs/Bindings.md). See the [compatibility table](docs/Compatibility.md) to choose an API version.
+For a display plugin, start with [C#](docs/PluginDevelopment.md) or [Go and TypeScript](docs/Bindings.md). For desktop access, see the [C# desktop example](docs/PrivilegeSeparation.md#desktop-plugins) or [Go and TypeScript packaging instructions](docs/Bindings.md#desktop-plugins). Framework 1.0.0 and both SDKs use [API 1](docs/Compatibility.md).
 
 | Example | What to look for |
 | --- | --- |
@@ -45,6 +47,7 @@ Start with [Writing a C# plugin](docs/PluginDevelopment.md) or [Go and TypeScrip
 | --- | --- |
 | [Using TaskbarHost](docs/UsingTaskbarHost.md) | Commands, plugin management, keyboard controls and troubleshooting |
 | [Plugin API](docs/Plugins.md) | Lifecycle, ownership and communication |
+| [Executable plugins](docs/ExecutablePlugins.md) | Shipping a C# desktop plugin as a single EXE or registering an independent process |
 | [Bar windows](docs/BarWindows.md) | Placing bars and working with Windows taskbars |
 | [Drawing](docs/Drawing.md) | Layout, rendering and input |
 | [Windows host](docs/WindowsHost.md) | Displays, screen threads and Explorer integration |

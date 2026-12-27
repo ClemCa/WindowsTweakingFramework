@@ -31,7 +31,11 @@ The host reads this setting at startup. To return to hardware rendering, stop th
 
 Open the tray menu and choose **Manage Plugins**. Search by name and select an entry to toggle it. Choose **Settings** from the tray menu to open the pages contributed by active plugins on that display.
 
-To try the built-in bar, enable **Taskbar**. It appears at the bottom of each display alongside Explorer. On the **Taskbar** Settings page, select **Standard** or **Compact** to switch heights for that display.
+To try the built-in bar, enable **Taskbar**. It appears at the bottom of each display alongside Explorer. On the **Taskbar** Settings page, toggle **Standard** or **Compact** and use the arrows to choose a theme. Both choices are saved per display.
+
+Enable **Start clock** to show the time when you open Windows Start. It works independently of **Taskbar**. Both plugins are off by default.
+
+**Calculator** (`core.calculator`) and **Graph** (`core.graph`) are enabled by default. Open **Actions** on the built-in taskbar and type `=2+3` for a calculation, `plot sin(x)` for a curve or `z=x*y` for a surface. Press **Enter** on the preview to copy the result or graph. Scroll to zoom a graph and right-drag to rotate a surface.
 
 With Windows auto-hide enabled, move the pointer to the bottom edge to reveal both rows. Hover over the built-in bar to keep it open on that display. Click empty space on the bar to keep it open after moving the pointer away. Press **Esc** or focus another window to deselect the bar.
 
@@ -46,12 +50,12 @@ Run `& $hostExe` followed by the arguments below. Starting the host restores ena
 | *none* | Start the host or connect to the running instance. |
 | `startup on` / `startup off` | Install this host for sign-in or remove the sign-in entry. Existing plugins are copied on the next host start when enabled. |
 | `register <path>` | Load a local C# DLL, [Go executable or JavaScript entry file](Bindings.md), or [desktop plugin](PrivilegeSeparation.md#desktop-plugins). |
-| `debug <path>` | Register the plugin and watch the specified file for changes. The watch setting persists across launches. |
+| `debug <path>` | Register a display plugin and watch its entry file for changes. The watch setting persists across launches. Desktop builds require `register` and approval. |
 | `disable <id>` | Unload a plugin’s UI and keep the plugin disabled on subsequent launches. |
 | `enable <built-in>` | Enable a built-in plugin by ID. |
 | `stop` | Stop the host and all plugins, preserving the catalog and preferences. |
 
-For example, `& $hostExe enable core.taskbar` enables the built-in bar. To re-enable an external plugin, use **Manage Plugins** or run `register` or `debug` again with its path. To move a plugin, disable its ID first. You can then immediately register the same ID from the new path.
+For example, `& $hostExe enable core.taskbar` enables the built-in bar and `& $hostExe enable core.start-clock` enables the Start clock. To re-enable an external plugin, use **Manage Plugins** or register its path again. To move a plugin, disable its ID first. You can then register the same ID from the new path.
 
 TaskbarHost is a Windows GUI executable. In PowerShell scripts, pipe a command to `Out-Null` to wait for the launcher to finish before sending another command. Check `$LASTEXITCODE` for success (`0`) or failure (`1`).
 

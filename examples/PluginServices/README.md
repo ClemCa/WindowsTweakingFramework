@@ -20,9 +20,10 @@ Wait for **Ready** on the top bar, then click **+1** a few times. Once you
 see **Saved**, click **Read via bus**. The reply should match the displayed
 count. Disable and re-enable the plugin to check that it loads the saved value.
 
-`SaveNext` lets one write finish before starting another. If you click three
-times during a write, the next write saves the latest count. The key
-`count/{Desktop.Monitor.Id}` keeps each display's value separate.
+`Config.PerMonitor.Signal("count", 0, ...)` restores the count for this display
+and saves each edit in order. The status callback reports when the initial
+read finishes and when the latest edit has been saved. The sample ignores
+clicks until the read succeeds so the first click adds to the saved value.
 
 Disable the plugin with:
 

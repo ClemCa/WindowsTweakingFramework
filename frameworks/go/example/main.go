@@ -10,7 +10,7 @@ func main() {
 		count := tb.NewSignal(0)
 		p.Desktop().WhenAvailableWithRegionId("taskbar", "tray", func(region *tb.IRegion) {
 			label := tb.TextDynamic(func() string { return fmt.Sprintf("Go: %v", count.Value()) })
-			region.Widget("counter", tb.Button(label, func() {
+			region.Widget(p.Id(), tb.Button(label, func() {
 				count.SetValue(count.Value().(float64) + 1)
 			}))
 		})

@@ -2,7 +2,7 @@ using WindowsTweakingFramework;
 using static WindowsTweakingFramework.UI;
 
 [Plugin("sample.services", Name = "Plugin Services", Version = "1.0",
-    Description = "Demonstrates plugin bus, local settings, and asynchronous work.")]
+    Description = "A persistent per-display counter with plugin bus requests and notifications.")]
 public sealed class PluginServices : Plugin
 {
     private static readonly BusContract Status = new("sample.services.status",
@@ -13,27 +13,18 @@ public sealed class PluginServices : Plugin
 
     public override void Initialize()
     {
-        var count = Signal(0);
         var state = Signal("Loading...");
         var ready = false;
-        var saving = false;
-        var pending = false;
-        var settingsKey = $"count/{Desktop.Monitor.Id}";
-
-        _ = RunAsync(
-            async token =>
+        var count = Config.PerMonitor.Signal("count", 0, error =>
+        {
+            if (error != null)
             {
-                try { return (Value: await Config.ReadAsync(settingsKey, 0, token), Error: (string?)null); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception error) { return (Value: 0, Error: (string?)error.Message); }
-            },
-            result =>
-            {
-                if (result.Error is not null) { state.Value = $"Load failed: {result.Error}"; return; }
-                count.Value = result.Value;
-                ready = true;
-                state.Value = "Ready";
-            });
+                state.Value = $"{(ready ? "Save" : "Load")} failed: {error.Message}";
+                return;
+            }
+            state.Value = ready ? "Saved" : "Ready";
+            ready = true;
+        });
 
         // Other plugins can subscribe to Status or invoke ReadCount using the same contracts.
         Bus.Subscribe(Status, message =>
@@ -42,39 +33,12 @@ public sealed class PluginServices : Plugin
         Bus.Handle(ReadCount, CountReply, _ =>
             CountReply.Message(("count", count.Value), ("ready", ready)));
 
-        void SaveNext()
-        {
-            if (saving || !pending) return;
-            saving = true;
-            pending = false;
-            var snapshot = count.Value;
-            state.Value = "Saving...";
-            _ = RunAsync(async token =>
-            {
-                try
-                {
-                    await Config.WriteAsync(settingsKey, snapshot, token);
-                    return (string?)null;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch (Exception error) { return error.Message; }
-            }, error =>
-            {
-                saving = false;
-                // Never assign snapshot back to count: newer clicks may already exist.
-                state.Value = error is null ? "Saved" : $"Save failed: {error}";
-                SaveNext();
-            });
-        }
-
         void Change(int delta)
         {
             if (!ready) return;
+            state.Value = "Saving...";
             count.Value += delta;
-            var snapshot = count.Value;
-            Bus.Publish(Status, Status.Message(("text", "Count updated"), ("count", snapshot)));
-            pending = true;
-            SaveNext();
+            Bus.Publish(Status, Status.Message(("text", "Count updated"), ("count", count.Value)));
         }
 
         var bar = Desktop.Bar(Id, Edge.Top, 36);

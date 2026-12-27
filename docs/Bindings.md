@@ -85,7 +85,7 @@ const now = plugin.clock(1000);
 const label = UI.textDynamic(() => new Date(now.value()).toLocaleTimeString());
 ```
 
-Set the signal value to save an edit. Omit `PerMonitor()` / `perMonitor()` to share the preference across displays. `SignalWithStatus` / `signalWithStatus` reports a nullable error message on restore and save. Theme choices are reactive too: read `plugin.themes().available().value()` inside a binding.
+Set the signal value to save an edit. Omit `PerMonitor()` / `perMonitor()` to share the storage key across displays. Each instance restores the value once; an edit on one display does not update another running instance. `SignalWithStatus` / `signalWithStatus` reports a nullable error message on restore and save. Theme choices are reactive too: read `plugin.themes().available().value()` inside a binding.
 
 The default clock ticks once a minute. For periodic work, `p.Every(5000, work)` or `plugin.every(5000, work)` starts immediately and waits five seconds after each completion. Dispose the returned subscription to cancel it. `Every`, `RunAsync` and on-demand loaders receive a context or abort signal. For lazy UI, return a builder so framework calls run on the display:
 

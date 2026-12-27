@@ -2,7 +2,7 @@
 
 Only install plugins you trust. Windows restricts where a plugin can write, but it can still read much of your data, use the network, call native code and start other programs.
 
-The low-integrity runtime loads C# plugins and the built-ins. It starts a child process for each Go or TypeScript plugin on each display. These children inherit the runtime’s low integrity. A plugin can change another plugin’s settings, block a display’s UI thread or crash the runtime. There are no per-plugin CPU or memory limits. Keep secrets out of plugin configuration.
+The low-integrity runtime loads C# display plugins and the built-ins. It starts a child process for each Go or TypeScript display plugin on each display. These children inherit the runtime’s low integrity. A plugin can change another plugin’s settings, block a display’s UI thread or crash the runtime. There are no per-plugin CPU or memory limits. Keep secrets out of plugin configuration.
 
 ## What runs under your account
 
@@ -36,7 +36,7 @@ public sealed class Example : DesktopPlugin
 }
 ```
 
-Run `TaskbarHost.exe register Example.dll` or register a [single executable](ExecutablePlugins.md). The host reads DLL metadata without loading the assembly. It asks an EXE to describe itself at low integrity. Both use the same permission check and consent dialog. Review the source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
+Run `TaskbarHost.exe register Example.dll`. To [ship a single EXE](ExecutablePlugins.md), publish a bundle that registers its embedded DLL or implement the independent executable protocol. The host reads DLL metadata without loading the assembly. It asks independent executables to describe themselves at low integrity. Both use the same permission check and consent dialog. Review the source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
 
 The supervisor checks the private copy against the approved SHA-256 before launching each desktop plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTweakingFramework\DesktopPlugins`.
 
@@ -79,7 +79,7 @@ If a plugin callback fails, the runtime logs the error and tries to restart that
 
 If the whole runtime exits with an error, the supervisor starts a new one and reloads the saved catalog. After five such exits within 60 seconds, the supervisor stops retrying. Check `host.log` and start the host manually once you’ve corrected the problem.
 
-Windows ends the runtime when the last handle to its job closes. The runtime owns a separate job for each Go or TypeScript plugin process, so Windows ends those processes even if the runtime crashes. Programs launched by plugins can stay open. The [Explorer guard](BarWindows.md#replacing-explorers-taskbar) runs independently so it can restore the Windows taskbars if the runtime exits.
+Windows ends the runtime when the last handle to its job closes. The runtime owns a separate job for each Go or TypeScript display plugin process, so Windows ends those processes even if the runtime crashes. `TaskbarDesktop` owns the corresponding job for an SDK desktop package. Programs launched by plugins can stay open. The [Explorer guard](BarWindows.md#replacing-explorers-taskbar) runs independently so it can restore the Windows taskbars if the runtime exits.
 
 ## Where files go
 

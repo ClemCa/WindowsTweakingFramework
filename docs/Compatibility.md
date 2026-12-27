@@ -16,7 +16,7 @@ In C#, declare the lowest API your plugin needs:
 
 `Version` identifies the plugin release. `ApiVersion` defaults to 1.
 
-The [Go and TypeScript SDKs](Bindings.md) supply their API version during registration and again when each display’s process connects. The versions must match.
+For [Go and TypeScript display plugins](Bindings.md), the SDK reports its API version during registration and when each display process connects. The versions must match. For [desktop packages](Bindings.md#desktop-plugins), the host checks the DLL’s declared API and the child process’s SDK API separately. Build the package and SDK from the same framework release.
 
 The host rejects unsupported API versions before initialization. To check a running host:
 

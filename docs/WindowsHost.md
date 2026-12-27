@@ -1,6 +1,6 @@
 # How the host tracks the Windows desktop
 
-When you connect a display, the framework starts a thread for it and loads a fresh instance of each enabled plugin. Unplugging the display unloads those instances. The other displays keep running.
+When you connect a display, the framework starts a thread for it and loads a fresh instance of each enabled display plugin. Unplugging the display unloads those instances. The other displays and [desktop plugins](PrivilegeSeparation.md#desktop-plugins) keep running.
 
 Two parts of the runtime handle that work. [`WindowsHost`](../core/Windows/WindowsHost.cs) listens for changes to the desktop. Each `ScreenThread` owns the windows, plugin instances and input for one display. Plugins read the current state through [`Desktop`](Plugins.md).
 

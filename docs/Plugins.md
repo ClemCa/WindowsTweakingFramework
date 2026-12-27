@@ -3,7 +3,10 @@
 For a working example, [build the C# Greeting plugin](PluginDevelopment.md) or try the [Go and TypeScript counters](Bindings.md).
 For installation and launcher commands, see [Using TaskbarHost](UsingTaskbarHost.md).
 
-## Module and metadata
+This guide covers display plugins. For a single instance with global shortcuts,
+overlays and desktop permissions, see [desktop plugins](PrivilegeSeparation.md#desktop-plugins).
+
+## C# module and metadata
 
 The host reads the ID from exactly one public `[Plugin]` class before creating
 instances. The type must be concrete and have a public parameterless
@@ -69,8 +72,8 @@ effects out of `update`: competing writes can cause it to run more than once.
 | `IBar` | `Region(id, size)` | `GetRegion(id)` | `FindRegion(id)` |
 | `IRegion` | `Widget(id, build)` / `Icon(id, build)` | `GetItem(id)` | `FindItem(id)` |
 
-IDs must be unique within a parent. If the target is missing, `Get…` throws
-`InvalidOperationException` and `Find…` returns `null`. Both check once.
+IDs must be unique within a parent. If the target is missing, the `Get` methods throw
+`InvalidOperationException` and the `Find` methods return `null`. Both check once.
 
 `Widget(id, initialize)` calls the initializer once. Use `Component(...)`
 inside the widget to rebuild part of the [layout](Drawing.md) when its
@@ -112,7 +115,9 @@ to the plugin that registered the callback.
 
 Read `Desktop.Monitor`, `Desktop.Applications`, `Desktop.ForegroundWindow` and `Desktop.TaskbarReplaced` for the current desktop state. Subscribe to `Desktop.Changed` to refresh derived state. The subscription ends with its attachment or plugin.
 
-## Clocks and recurring work (C#)
+## Clocks and recurring work
+
+The examples here use C#. See [reactive settings and time](Bindings.md#reactive-settings-and-time) for Go and TypeScript.
 
 ```csharp
 var now = Clock(seconds: 1);
@@ -141,10 +146,9 @@ and check cancellation before applying a result. For example, inside an
 async method:
 
 ```csharp
-var key = $"compact/{Desktop.Monitor.Id}";
-var saved = await Config.ReadAsync(key, false, Stopping);
+var apps = await ShellLinks.StartAsync(Stopping);
 Stopping.ThrowIfCancellationRequested();
-compact.Value = saved;
+pinCount.Value = apps.Pinned.Count;
 ```
 
 Use `PostAsync(Action)` to return from a callback on another thread.
@@ -272,7 +276,7 @@ Each signal queues its writes in order. An optional third argument receives
 the latest error, or `null` on success. Pending work is cancelled at plugin unload.
 `Config.Signal` shares the storage key across displays. Each instance reads it
 once; changes are local until another instance reloads. `Config.PerMonitor.Signal`
-uses the existing `key/{Desktop.Monitor.Id}` convention.
+stores the value under `key/{Desktop.Monitor.Id}`.
 
 For explicit storage operations, `Config.ReadAsync(key, fallback)`, `WriteAsync(key, value)` and
 `RemoveAsync(key)` accept an optional cancellation token. The framework
@@ -284,12 +288,13 @@ Plugins on the same display can exchange JSON without referencing one
 another’s assemblies. Both sides declare the same contract ID and shape.
 The bus validates messages and replies on the screen thread.
 
-- `Publish` calls active subscribers synchronously. `Subscribe` returns a
-  registration you can dispose.
+- `Publish` calls managed subscribers synchronously and queues callbacks for
+  Go and TypeScript subscribers. `Subscribe` returns a disposable registration.
 - `Set` stores a value that `Get` can read later. `Get` returns `null`
   when no active provider has set a value.
-- `Handle` registers one handler per request ID. `Send` returns `null` if
-  there’s no handler or the host catches an error from it.
+- `Handle` registers one handler per request ID. Use `await Bus.SendAsync(request, reply, data)`
+  for handlers in any language. C# `Send` requires a managed handler. Both return
+  `null` if there's no handler or the host catches an error from it.
 
 ```csharp
 var changed = new BusContract("acme.count.v1", ("count", BusField.Integer));
