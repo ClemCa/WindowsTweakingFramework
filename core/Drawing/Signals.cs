@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 public sealed class Signal<T>(T initial)
 {

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 // UIAutomationCore's provider ABI. Keep the plugin assembly independent of WPF.
 [ComImport, Guid("d6dd68d1-86fd-4332-8666-9abedea2d24c"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

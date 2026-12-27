@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace WindowsTaskbarFramework.Windows;
+namespace WindowsTweakingFramework.Windows;
 
 // Keep a floor for each pin. Windows may report the same launch on a later refresh.
 internal sealed class StartHistory(LocalSettingsStore store)

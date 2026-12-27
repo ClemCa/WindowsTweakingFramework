@@ -39,7 +39,7 @@ function FindControl([string]$name, [bool]$present) {
 }
 
 $foreground = [CounterWindow]::GetForegroundWindow()
-$catalog = Join-Path $env:USERPROFILE 'AppData\LocalLow\WindowsTaskbarFramework\settings-core.plugins.json'
+$catalog = Join-Path $env:USERPROFILE 'AppData\LocalLow\WindowsTweakingFramework\settings-core.plugins.json'
 $backup = if (Test-Path $catalog) { [IO.File]::ReadAllBytes($catalog) }
 Launch ''
 try {
@@ -50,7 +50,7 @@ try {
     $button = FindControl 'Increment' $true
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     $null = FindControl 'Count: 1' $true
-    Launch 'disable org.windowstaskbarframework.examples.counter'
+    Launch 'disable org.windowstweakingframework.examples.counter'
     FindControl 'Increment' $false
     'Published launcher, shared runtime, visible counter click and removal passed.'
 } finally {

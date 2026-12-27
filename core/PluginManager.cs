@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 internal enum PluginState { Disabled, Starting, Enabled, Failed }
 internal sealed record PluginStatus(string Id, string Name, PluginState State)

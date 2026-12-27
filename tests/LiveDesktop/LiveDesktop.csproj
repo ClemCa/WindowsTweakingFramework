@@ -9,6 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../TaskbarGuard/Native.cs" Link="Native.cs" />
-    <ProjectReference Include="../../core/WindowsTaskbarFramework.Core.csproj" />
+    <ProjectReference Include="../../core/WindowsTweakingFramework.Core.csproj" />
   </ItemGroup>
 </Project>

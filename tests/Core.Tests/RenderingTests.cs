@@ -1,10 +1,10 @@
 using System.Diagnostics;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Rendering;
 using Xunit.Abstractions;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class RenderingTests(ITestOutputHelper output)
 {

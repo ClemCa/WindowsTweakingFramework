@@ -1,12 +1,12 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Rendering;
 
 // Only attaches to the verified shell's taskbar thread, and only while a tray is held.
 internal sealed class ExplorerTrayHook : IDisposable
 {
-    private const string HoldProperty = "WindowsTaskbarFramework.KeepTrayVisible";
+    private const string HoldProperty = "WindowsTweakingFramework.KeepTrayVisible";
     private nint module, procedure;
     private bool triedLoad;
 

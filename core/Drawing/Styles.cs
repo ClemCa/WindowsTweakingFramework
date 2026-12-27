@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Drawing;
+namespace WindowsTweakingFramework.Drawing;
 
 public enum AlignAxis { Start, Center, End }
 

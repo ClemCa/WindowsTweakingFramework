@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 using static Native;
 
 // Keep the restoration owner independent of the renderer and its process lifetime.
@@ -17,7 +17,7 @@ var window = nint.Parse(handle);
 GetWindowThreadProcessId(window, out var owner);
 if (owner != host.Id || !IsWindowVisible(window)) return 2;
 using var stop = EventWaitHandle.OpenExisting(@"Local\WTF.Stop." + token);
-using var single = new Mutex(true, @"Local\WindowsTaskbarFramework.Guard", out bool first);
+using var single = new Mutex(true, @"Local\WindowsTweakingFramework.Guard", out bool first);
 if (!first || !RegisterHotKey(0, 1, 0x4007, 0x79)) return 3; // Ctrl+Alt+Shift+F10
 
 var restoration = new Restoration();

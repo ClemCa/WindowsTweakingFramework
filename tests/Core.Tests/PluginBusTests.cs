@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Xunit.Abstractions;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class PluginBusTests(ITestOutputHelper output)
 {

@@ -1,5 +1,5 @@
-// Package taskbarframework provides screen-scoped bindings to TaskbarHost.
-package taskbarframework
+// Package tweakingframework provides screen-scoped bindings to TaskbarHost.
+package tweakingframework
 
 import (
 	"encoding/json"

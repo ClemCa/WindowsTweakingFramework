@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
-using WindowsTaskbarFramework.Rendering;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Rendering;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 /// <summary>
 /// Serial executor for one screen's layout, input and drawing commands.

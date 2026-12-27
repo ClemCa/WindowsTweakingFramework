@@ -1,7 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 
-static const WCHAR holdProperty[] = L"WindowsTaskbarFramework.KeepTrayVisible";
+static const WCHAR holdProperty[] = L"WindowsTweakingFramework.KeepTrayVisible";
 
 __declspec(dllexport) LRESULT CALLBACK KeepTaskbarVisible(int code, WPARAM remove, LPARAM data)
 {

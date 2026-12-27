@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Queries;
+namespace WindowsTweakingFramework.Queries;
 
 public sealed record QueryMatch(double Confidence, Func<CancellationToken, ValueTask<QueryResult>> Process);
 public sealed record QueryInput(Action<float, float>? RightDrag = null, Action<float>? Scroll = null, string? Hint = null);

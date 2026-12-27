@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.BuiltIn.Shared;
+using WindowsTweakingFramework.BuiltIn.Shared;
 
-namespace WindowsTaskbarFramework.BuiltIn.Graph;
+namespace WindowsTweakingFramework.BuiltIn.Graph;
 
 [Plugin("core.graph", Name = "Graph")]
 internal sealed class GraphPlugin : Plugin

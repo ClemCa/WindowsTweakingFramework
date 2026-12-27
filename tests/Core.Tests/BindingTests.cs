@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.Text.Json;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Queries;
-using TemporaryDirectory = WindowsTaskbarFramework.Tests.ModuleTests.TemporaryDirectory;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Queries;
+using TemporaryDirectory = WindowsTweakingFramework.Tests.ModuleTests.TemporaryDirectory;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class BindingTests
 {

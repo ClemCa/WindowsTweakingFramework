@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Win32;
 
-namespace WindowsTaskbarFramework.Windows;
+namespace WindowsTweakingFramework.Windows;
 
 public sealed record ShellLink(string Name, string Path, string? Target = null)
 {

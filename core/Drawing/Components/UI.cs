@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Animation;
+using WindowsTweakingFramework.Animation;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 public enum Orientation { Horizontal, Vertical }
 

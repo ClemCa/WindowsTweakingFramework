@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Windows;
+namespace WindowsTweakingFramework.Windows;
 
 /// <summary>Invoke Windows flyouts using their standard shell shortcuts.</summary>
 public static class ShellActions

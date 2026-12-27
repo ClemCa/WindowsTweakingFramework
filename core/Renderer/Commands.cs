@@ -2,7 +2,7 @@ using System.Numerics;
 using Vortice.Direct2D1;
 using Vortice.DirectWrite;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed partial class BarRenderer
 {

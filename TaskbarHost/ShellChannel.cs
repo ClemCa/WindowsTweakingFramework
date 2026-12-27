@@ -3,13 +3,13 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Rendering;
-using MonitorInfo = WindowsTaskbarFramework.Rendering.NativeWindow.MonitorInfo;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Rendering;
+using MonitorInfo = WindowsTweakingFramework.Rendering.NativeWindow.MonitorInfo;
 
 internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
 {
-    private static string Name(string channel) => $"WindowsTaskbarFramework.shell.{channel}";
+    private static string Name(string channel) => $"WindowsTweakingFramework.shell.{channel}";
 
     [DllImport("kernel32")]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);
@@ -183,7 +183,7 @@ internal sealed class ShellChannel(NamedPipeServerStream pipe) : IDisposable
         var text = new StringBuilder(32);
         return GetClassNameW(window, text, text.Capacity) != 0 &&
             text.ToString().Equals("Static", StringComparison.OrdinalIgnoreCase) &&
-            GetWindowTextW(window, text, text.Capacity) != 0 && text.ToString() == "WindowsTaskbarFramework";
+            GetWindowTextW(window, text, text.Capacity) != 0 && text.ToString() == "WindowsTweakingFramework";
     }
 
     public void Dispose() => pipe.Dispose();

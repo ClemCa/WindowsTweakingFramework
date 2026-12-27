@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Queries;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Queries;
+using WindowsTweakingFramework.Rendering;
 using Xunit.Abstractions;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class ModuleTests(ITestOutputHelper output)
 {

@@ -2,9 +2,9 @@ using System.IO.Pipes;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Queries;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Queries;
 
 // One ordered conversation per child. Await pipe traffic on the screen context
 // so host operations retain thread affinity without occupying the message pump.

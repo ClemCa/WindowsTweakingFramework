@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 internal static class LowIntegrityStorage
 {

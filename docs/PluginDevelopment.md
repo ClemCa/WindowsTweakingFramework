@@ -10,8 +10,8 @@ in the repository root.
 Open [`Greeting.cs`](../examples/PluginServices/Greeting/Greeting.cs):
 
 ```csharp
-using WindowsTaskbarFramework;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using static WindowsTweakingFramework.UI;
 
 [Plugin("com.example.greeting", Name = "Greeting", Version = "1.0")]
 public sealed class GreetingPlugin : Plugin
@@ -30,7 +30,7 @@ Each instance gets its own `message`. The lambda in `Text(() => message.Value)`
 lets the widget read the current greeting whenever the signal changes.
 
 If you’re starting your own project, copy the reference to
-`WindowsTaskbarFramework.Core` from [Greeting.csproj](../examples/PluginServices/Greeting/Greeting.csproj)
+`WindowsTweakingFramework.Core` from [Greeting.csproj](../examples/PluginServices/Greeting/Greeting.csproj)
 and adjust the relative path. Target `net10.0`. Give your plugin a unique ID
 and keep it stable across builds. The host uses it to find your preferences.
 The `core.` prefix belongs to the built-in plugins.

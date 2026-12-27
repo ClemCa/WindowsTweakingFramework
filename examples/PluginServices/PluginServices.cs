@@ -1,5 +1,5 @@
-using WindowsTaskbarFramework;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using static WindowsTweakingFramework.UI;
 
 [Plugin("sample.services", Name = "Plugin Services", Version = "1.0",
     Description = "Demonstrates plugin bus, local settings, and asynchronous work.")]

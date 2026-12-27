@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>Declares metadata for a standalone taskbar executable.</summary>
 public static class PluginExecutable

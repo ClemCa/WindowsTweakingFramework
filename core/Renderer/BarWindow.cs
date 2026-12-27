@@ -1,6 +1,6 @@
-using static WindowsTaskbarFramework.Rendering.NativeWindow;
+using static WindowsTweakingFramework.Rendering.NativeWindow;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 /// <summary>
 /// One overlay on a screen thread. Coordinates passed to the constructor

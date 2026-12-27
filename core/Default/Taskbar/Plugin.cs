@@ -1,8 +1,8 @@
-using WindowsTaskbarFramework.Animation;
-using WindowsTaskbarFramework.Windows;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework.Animation;
+using WindowsTweakingFramework.Windows;
+using static WindowsTweakingFramework.UI;
 
-namespace WindowsTaskbarFramework.BuiltIn;
+namespace WindowsTweakingFramework.BuiltIn;
 
 public static class Taskbar
 {

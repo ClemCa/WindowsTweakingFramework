@@ -1,6 +1,6 @@
 using System.Reflection;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 /// <summary>Validated once per plugin type, shared by all screen instances.</summary>
 internal sealed class PluginRegistration

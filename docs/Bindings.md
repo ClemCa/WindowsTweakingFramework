@@ -44,7 +44,7 @@ run({ id: 'sample.clock', name: 'Clock' }, initialize);
 
 Register the Go `.exe` or the Node `.js`, `.mjs` or `.cjs` entry file. The host runs it with `--taskbar-describe` to read the metadata and [SDK API version](Compatibility.md). The SDK exits before calling `initialize`, so keep startup work inside that callback. Optional fields include name, author, description, version and website.
 
-The Go example imports the local module. For a separate module, point a `replace` directive for `windows-taskbar-framework/frameworks/go` at your checkout’s `frameworks/go` directory and run `go mod tidy`. For a separate TypeScript project, build the SDK first, install the local `frameworks/ts` directory with npm and import from `windows-taskbar-framework`.
+The Go example imports the local module. For a separate module, point a `replace` directive for `windows-tweaking-framework/frameworks/go` at your checkout’s `frameworks/go` directory and run `go mod tidy`. For a separate TypeScript project, build the SDK first, install the local `frameworks/ts` directory with npm and import from `windows-tweaking-framework`.
 
 ## Calling the core
 

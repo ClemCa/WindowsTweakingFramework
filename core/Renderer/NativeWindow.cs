@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal static class NativeWindow
 {
@@ -32,7 +32,7 @@ internal static class NativeWindow
     internal static nint Create(int x, int y, Procedure callback)
     {
         // WS_EX_NOACTIVATE | NOREDIRECTIONBITMAP | TOOLWINDOW | TOPMOST, WS_POPUP
-        var hwnd = CreateWindowExW(0x08200088, "STATIC", "WindowsTaskbarFramework", 0x80000000,
+        var hwnd = CreateWindowExW(0x08200088, "STATIC", "WindowsTweakingFramework", 0x80000000,
             x, y, 1, 1, 0, 0, 0, 0);
         if (hwnd == 0) throw new Win32Exception();
         if (SetWindowSubclass(hwnd, callback, 1, 0)) return hwnd;

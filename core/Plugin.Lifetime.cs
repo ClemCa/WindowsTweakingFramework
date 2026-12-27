@@ -1,8 +1,8 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>One lifetime per plugin instance on one screen. Keep local state in instance fields.</summary>
 public abstract partial class Plugin
@@ -31,7 +31,7 @@ public abstract partial class Plugin
     internal ScreenThread Screen => screen;
     internal virtual Task Initialization => Task.CompletedTask;
     internal Action? Cleanup { get; set; }
-    internal HashSet<Action> CurrentCleanup => WindowsTaskbarFramework.Desktop.CurrentCleanup(Desktop);
+    internal HashSet<Action> CurrentCleanup => WindowsTweakingFramework.Desktop.CurrentCleanup(Desktop);
     internal Desktop.CallbackScope CaptureScope() => new(Desktop);
     protected internal MonitorContext Monitor => screen.Monitor;
     protected IReadOnlyList<ApplicationWindow> Applications

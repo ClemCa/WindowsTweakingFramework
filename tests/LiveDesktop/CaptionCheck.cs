@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using WindowsTaskbarFramework.Hosting;
+using WindowsTweakingFramework.Hosting;
 
 internal static class CaptionCheck
 {

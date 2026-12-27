@@ -1,3 +1,3 @@
-global using WindowsTaskbarFramework.Drawing;
-global using WindowsTaskbarFramework.Hosting;
-global using WindowsTaskbarFramework.Queries;
+global using WindowsTweakingFramework.Drawing;
+global using WindowsTweakingFramework.Hosting;
+global using WindowsTweakingFramework.Queries;

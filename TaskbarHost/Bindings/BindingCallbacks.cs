@@ -1,7 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.Json;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Drawing;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Drawing;
 using PixelCanvas = BindingApi.PixelCanvas;
 
 internal sealed partial class BindingSession

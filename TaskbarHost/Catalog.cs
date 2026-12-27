@@ -1,9 +1,9 @@
-using WindowsTaskbarFramework.Hosting;
+using WindowsTweakingFramework.Hosting;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Windows;
 
 internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
 {

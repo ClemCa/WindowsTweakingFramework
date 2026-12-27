@@ -1,9 +1,9 @@
 using System.IO.Pipes;
 using System.Runtime.Versioning;
 using System.Text.Json;
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 internal static class ExecutableProbe
 {

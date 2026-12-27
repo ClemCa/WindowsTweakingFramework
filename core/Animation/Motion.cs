@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace WindowsTaskbarFramework.Animation;
+namespace WindowsTweakingFramework.Animation;
 
 /// <summary>One motion per component. Bind Value to any number of style getters.</summary>
 public sealed class Motion(float rest = 0, float? whileHover = null, float? whilePressed = null,

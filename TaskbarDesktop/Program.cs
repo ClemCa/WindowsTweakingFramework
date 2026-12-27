@@ -1,6 +1,6 @@
 using System.Reflection;
 using System.Runtime.Loader;
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework;
 
 namespace TaskbarDesktop;
 

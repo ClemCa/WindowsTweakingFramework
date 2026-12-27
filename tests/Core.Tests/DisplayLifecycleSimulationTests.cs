@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Rendering;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class DisplayLifecycleSimulationTests
 {

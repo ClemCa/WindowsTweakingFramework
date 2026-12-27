@@ -1,5 +1,5 @@
-using WindowsTaskbarFramework;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using static WindowsTweakingFramework.UI;
 
 [Plugin("test.runtime-probe")]
 public sealed class Probe : Plugin

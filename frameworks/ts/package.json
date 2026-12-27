@@ -1,5 +1,5 @@
 {
-  "name": "windows-taskbar-framework",
+  "name": "windows-tweaking-framework",
   "version": "1.0.0",
   "exports": "./dist/index.js",
   "types": "./dist/index.d.ts",

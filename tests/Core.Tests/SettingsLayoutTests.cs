@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Rendering;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class SettingsLayoutTests
 {

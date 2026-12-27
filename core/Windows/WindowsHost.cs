@@ -1,8 +1,8 @@
-using WindowsTaskbarFramework.Windows;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Windows;
+using WindowsTweakingFramework.Rendering;
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 /// <summary>One desktop observer per interactive Windows session. Never hides Explorer.</summary>
 internal sealed class WindowsHost : IAsyncDisposable
@@ -75,7 +75,7 @@ internal sealed class WindowsHost : IAsyncDisposable
         bool owner = false;
         try
         {
-            session = new Mutex(false, @"Local\WindowsTaskbarFramework.Desktop");
+            session = new Mutex(false, @"Local\WindowsTweakingFramework.Desktop");
             try { owner = session.WaitOne(0); }
             catch (AbandonedMutexException) { owner = true; }
             if (!owner) throw new InvalidOperationException("A WindowsHost already owns this session.");

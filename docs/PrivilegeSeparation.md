@@ -38,7 +38,7 @@ public sealed class Example : DesktopPlugin
 
 Run `TaskbarHost.exe register Example.dll` or register a [single executable](ExecutablePlugins.md). The host reads DLL metadata without loading the assembly. It asks an EXE to describe itself at low integrity. Both use the same permission check and consent dialog. Review the source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
 
-The supervisor checks the private copy against the approved SHA-256 before launching one process per plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTaskbarFramework\DesktopPlugins`.
+The supervisor checks the private copy against the approved SHA-256 before launching one process per plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTweakingFramework\DesktopPlugins`.
 
 `TaskbarDesktop.exe` supplies an STA thread and a Windows Forms message loop. `DesktopPlugin.TrayIcon` takes a tooltip, embedded PNG resource name or null, a menu callback evaluated on each opening, and an optional left-click callback. Ordinary display plugins can also use `Plugin.TrayIcon` with an icon path at low integrity.
 
@@ -57,7 +57,7 @@ var theme = PaletteTheme.Default.Unstyled()
 TogglePalette(search, theme);
 ```
 
-Import `WindowsTaskbarFramework.Drawing` for the drawing types. `Unstyled()` removes the window chrome, background, logo and selection decoration. It keeps plain black text, keyboard navigation, search and accessibility. Windows high contrast takes precedence. Box dimensions are fractions of the display; radius, logo size and gap are fractions of the box height. Fonts and row heights use logical pixels. `Logo(stream, size)` reads and closes the stream. `ShowOverlay(draw, duration)` draws a temporary click-through layer per display; call `HideOverlay()` to remove it early.
+Import `WindowsTweakingFramework.Drawing` for the drawing types. `Unstyled()` removes the window chrome, background, logo and selection decoration. It keeps plain black text, keyboard navigation, search and accessibility. Windows high contrast takes precedence. Box dimensions are fractions of the display; radius, logo size and gap are fractions of the box height. Fonts and row heights use logical pixels. `Logo(stream, size)` reads and closes the stream. `ShowOverlay(draw, duration)` draws a temporary click-through layer per display; call `HideOverlay()` to remove it early.
 
 ## Explorer compatibility
 
@@ -79,7 +79,7 @@ Windows ends the runtime when the last handle to its job closes. The runtime own
 
 ## Where files go
 
-The runtime writes to `WindowsTaskbarFramework` in the Windows `LocalAppDataLow` folder, usually `%USERPROFILE%\AppData\LocalLow\WindowsTaskbarFramework`.
+The runtime writes to `WindowsTweakingFramework` in the Windows `LocalAppDataLow` folder, usually `%USERPROFILE%\AppData\LocalLow\WindowsTweakingFramework`.
 
 | File | Contents |
 | --- | --- |
@@ -87,6 +87,6 @@ The runtime writes to `WindowsTaskbarFramework` in the Windows `LocalAppDataLow`
 | `settings-plugin-config.json` | Preferences grouped by plugin ID |
 | `host.log` | Runtime errors and plugin diagnostics |
 
-The launcher and supervisor write their own `host.log` under `%LOCALAPPDATA%\WindowsTaskbarFramework`. If a settings file is missing from `LocalAppDataLow`, the runtime also looks for it in this directory. Writes always go to `LocalAppDataLow`.
+The launcher and supervisor write their own `host.log` under `%LOCALAPPDATA%\WindowsTweakingFramework`. If a settings file is missing from `LocalAppDataLow`, the runtime also looks for it in this directory. Writes always go to `LocalAppDataLow`.
 
 The [runtime recovery test](Testing.md#runtime-recovery) checks that preferences survive a forced restart.

@@ -1,6 +1,6 @@
-using TemporaryDirectory = WindowsTaskbarFramework.Tests.ModuleTests.TemporaryDirectory;
+using TemporaryDirectory = WindowsTweakingFramework.Tests.ModuleTests.TemporaryDirectory;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class RecoveryTests
 {

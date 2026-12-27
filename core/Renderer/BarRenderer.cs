@@ -6,7 +6,7 @@ using Vortice.Mathematics;
 using AlphaMode = Vortice.DCommon.AlphaMode;
 using PixelFormat = Vortice.DCommon.PixelFormat;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 /// <summary>
 /// Owns one transparent bar surface. Create, draw and dispose on the same screen thread.

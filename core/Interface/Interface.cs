@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>
 /// Shared handle for a bar, region or item. IDs are stable within the parent.

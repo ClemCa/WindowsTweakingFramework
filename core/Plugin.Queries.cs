@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Queries;
+using WindowsTweakingFramework.Queries;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 public abstract partial class Plugin
 {

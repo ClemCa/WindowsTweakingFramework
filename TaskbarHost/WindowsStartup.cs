@@ -5,7 +5,7 @@ using System.Diagnostics;
 internal static class WindowsStartup
 {
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
-    private const string Name = "WindowsTaskbarFramework";
+    private const string Name = "WindowsTweakingFramework";
     private static readonly string Root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "App");
     internal static readonly string Plugins = Path.Combine(Root, "Plugins");
@@ -53,8 +53,8 @@ internal static class WindowsStartup
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
         if (confirm && MessageBoxW(0, enabled
-            ? "Install Windows Taskbar Framework in Local AppData and start it when you sign in?"
-            : "Stop starting Windows Taskbar Framework when you sign in?",
+            ? "Install Windows Tweaking Framework in Local AppData and start it when you sign in?"
+            : "Stop starting Windows Tweaking Framework when you sign in?",
             "Start with Windows", 0x10000 | 0x100 | 0x24) != 6) return;
 
         using var key = Registry.CurrentUser.CreateSubKey(Run);
@@ -92,7 +92,7 @@ internal static class WindowsStartup
             "TaskbarHost.exe", "TaskbarHost.dll", "TaskbarHost.deps.json", "TaskbarHost.runtimeconfig.json",
             "TaskbarGuard.exe", "TaskbarGuard.dll", "TaskbarGuard.deps.json", "TaskbarGuard.runtimeconfig.json",
             "TaskbarDesktop.exe", "TaskbarDesktop.dll", "TaskbarDesktop.deps.json", "TaskbarDesktop.runtimeconfig.json",
-            "WindowsTaskbarFramework.Core.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
+            "WindowsTweakingFramework.Core.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
             "Vortice.Direct2D1.dll", "Vortice.Direct3D11.dll", "Vortice.DirectComposition.dll",
             "Vortice.DirectX.dll", "Vortice.DXGI.dll", "Vortice.Mathematics.dll"
         ];

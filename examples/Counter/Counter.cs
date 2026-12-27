@@ -1,8 +1,8 @@
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Drawing;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Drawing;
+using static WindowsTweakingFramework.UI;
 
-[Plugin("org.windowstaskbarframework.examples.counter", Name = "Counter", Description = "A per-display taskbar counter.", Version = "1.0")]
+[Plugin("org.windowstweakingframework.examples.counter", Name = "Counter", Description = "A per-display taskbar counter.", Version = "1.0")]
 public sealed class Counter : Plugin
 {
     public override void Initialize()

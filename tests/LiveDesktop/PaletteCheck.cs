@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Rendering;
 using Automation = System.Windows.Automation;
 
 internal static class PaletteCheck

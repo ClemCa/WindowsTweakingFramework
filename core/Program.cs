@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework.BuiltIn.Graph;
-using WindowsTaskbarFramework.BuiltIn;
+using WindowsTweakingFramework.BuiltIn.Graph;
+using WindowsTweakingFramework.BuiltIn;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 internal sealed class Engine
 {

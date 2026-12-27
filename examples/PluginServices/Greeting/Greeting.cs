@@ -1,5 +1,5 @@
-using WindowsTaskbarFramework;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using static WindowsTweakingFramework.UI;
 
 [Plugin("com.example.greeting", Name = "Greeting", Version = "1.0")]
 public sealed class GreetingPlugin : Plugin

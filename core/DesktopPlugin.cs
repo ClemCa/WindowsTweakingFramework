@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>One approved instance per desktop, running on its own STA thread and message loop.</summary>
 public abstract class DesktopPlugin : IDisposable

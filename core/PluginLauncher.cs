@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 /// <summary>Short-lived launcher for the restricted runtime. Use TaskbarHost register for desktop consent.</summary>
 public static class PluginLauncher
@@ -47,7 +47,7 @@ public static class PluginLauncher
 
 internal static class LaunchPipe
 {
-    internal static readonly string Name = $"WindowsTaskbarFramework.v2.{Process.GetCurrentProcess().SessionId}";
+    internal static readonly string Name = $"WindowsTweakingFramework.v2.{Process.GetCurrentProcess().SessionId}";
     private const int Limit = 128 * 1024;
     internal static async Task WriteAsync(Stream stream, string message, CancellationToken token)
     {

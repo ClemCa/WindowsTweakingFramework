@@ -1,4 +1,4 @@
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework;
 
 namespace TaskbarDesktop;
 

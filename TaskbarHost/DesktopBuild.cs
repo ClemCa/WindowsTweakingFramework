@@ -3,13 +3,13 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Microsoft.Win32;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework;
 using System.IO.Pipes;
 
 internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Executable)
 {
-    private const string Grants = @"Software\WindowsTaskbarFramework\DesktopPlugins";
+    private const string Grants = @"Software\WindowsTweakingFramework\DesktopPlugins";
     internal static string PathFor(Guid build, bool executable) => Path.Combine(WindowsStartup.Plugins,
         build.ToString("N"), executable ? "plugin.exe" : "plugin.dll");
 
@@ -202,7 +202,7 @@ internal static class PermissionDialog
             Marshal.WriteIntPtr(buttons, 4, yes);
             Marshal.WriteInt32(buttons, stride, deny);
             Marshal.WriteIntPtr(buttons, stride + 4, no);
-            Config config = new() { Size = (uint)Marshal.SizeOf<Config>(), Flags = 8, Title = "Windows Taskbar Framework",
+            Config config = new() { Size = (uint)Marshal.SizeOf<Config>(), Flags = 8, Title = "Windows Tweaking Framework",
                 Heading = title, Body = body, Buttons = buttons, Count = 2, Default = deny, Width = 330 };
             Marshal.ThrowExceptionForHR(TaskDialogIndirect(ref config, out int button, 0, 0));
             return button == allow;

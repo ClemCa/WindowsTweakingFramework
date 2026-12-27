@@ -22,7 +22,7 @@ Click **Increment** there and watch the bar update.
 Disable the plugin with:
 
 ```powershell
-& $hostExe disable org.windowstaskbarframework.examples.counter
+& $hostExe disable org.windowstweakingframework.examples.counter
 ```
 
 See [Using TaskbarHost](../../docs/UsingTaskbarHost.md) for launcher commands.

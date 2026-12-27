@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Rendering;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 public abstract partial class Plugin
 {

@@ -8,11 +8,11 @@ $hostExe = (Resolve-Path TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe
 & $hostExe
 ```
 
-The host runs in the background. On a fresh profile, look for **Windows Taskbar Framework** in the notification area on the primary display. The icon may be in the overflow menu. The built-in taskbar is off by default.
+The host runs in the background. On a fresh profile, look for **Windows Tweaking Framework** in the notification area on the primary display. The icon may be in the overflow menu. The built-in taskbar is off by default.
 
 ## Start with Windows
 
-Open **Settings → General → Start with Windows** and confirm the change. Windows launches the installed host at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTaskbarFramework\App\<build>`, with plugin builds under `App\Plugins\<build>`.
+Open **Settings → General → Start with Windows** and confirm the change. Windows launches the installed host at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTweakingFramework\App\<build>`, with plugin builds under `App\Plugins\<build>`.
 
 Keep each plugin in a dedicated folder. When startup is enabled, the host copies existing and newly registered plugins with their dependencies (up to 10,000 files and 512 MiB per folder, skipping links). Register again to update a copy. `debug` keeps watching the original files. Turning startup off leaves your copies and preferences in place.
 
@@ -71,7 +71,7 @@ On a taskbar or Settings button with a context menu, press **Shift+F10** or the 
 
 - **No tray icon:** Check the notification area overflow. If the plugin manager is disabled, run `& $hostExe enable core.plugin-manager` with the host running.
 - **A plugin fails to load:** Check the path, dependencies and [API version](Compatibility.md). Look for the plugin ID in the runtime log.
-- **No error in the terminal:** The launcher and supervisor log to `%LOCALAPPDATA%\WindowsTaskbarFramework\host.log`. The runtime log is typically `%USERPROFILE%\AppData\LocalLow\WindowsTaskbarFramework\host.log`. See [Privilege separation](PrivilegeSeparation.md) for storage details.
+- **No error in the terminal:** The launcher and supervisor log to `%LOCALAPPDATA%\WindowsTweakingFramework\host.log`. The runtime log is typically `%USERPROFILE%\AppData\LocalLow\WindowsTweakingFramework\host.log`. See [Privilege separation](PrivilegeSeparation.md) for storage details.
 - **Windows taskbars are hidden during replacement:** Press **Ctrl+Alt+Shift+F10** while the guard is active to request restoration across all displays. See [Windows host](WindowsHost.md) for how recovery works.
 
 ## Apps on the secondary taskbar

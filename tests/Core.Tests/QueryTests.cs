@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework.BuiltIn;
-using WindowsTaskbarFramework.Queries;
+using WindowsTweakingFramework.BuiltIn;
+using WindowsTweakingFramework.Queries;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class QueryTests
 {

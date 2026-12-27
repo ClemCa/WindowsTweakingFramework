@@ -1,9 +1,9 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Text;
-using static WindowsTaskbarFramework.Rendering.NativeWindow;
+using static WindowsTweakingFramework.Rendering.NativeWindow;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 // Modeless: the regular screen pump continues to service the bar and plugin lifetime.
 internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action> post, Widget? owner, PaletteTheme theme,

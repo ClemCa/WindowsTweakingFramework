@@ -1,8 +1,8 @@
 using System.ComponentModel;
-using WindowsTaskbarFramework.Rendering;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework.Rendering;
+using static WindowsTweakingFramework.UI;
 
-namespace WindowsTaskbarFramework.BuiltIn;
+namespace WindowsTweakingFramework.BuiltIn;
 
 [Plugin(ManagePluginsPlugin.PluginId, Name = Title)]
 internal sealed class ManagePluginsPlugin : Plugin
@@ -23,7 +23,7 @@ internal sealed class ManagePluginsPlugin : Plugin
         if (Screen.PluginManagement is { } management)
         {
             RegisterStartup(management);
-            TrayIcon("Windows Taskbar Framework", null, () => GetStartMenuEntries(Taskbar.StartContext));
+            TrayIcon("Windows Tweaking Framework", null, () => GetStartMenuEntries(Taskbar.StartContext));
         }
     }
 

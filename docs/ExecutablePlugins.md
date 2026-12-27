@@ -5,7 +5,7 @@
 Keep the usual `[Plugin]` declaration and `DesktopPlugin.Initialize()`. In a .NET 10 Windows project, import the framework's build file in place of the core project reference:
 
 ```xml
-<Import Project="../WindowsTaskbarFramework/build/DesktopPlugin.targets" />
+<Import Project="../WindowsTweakingFramework/build/DesktopPlugin.targets" />
 ```
 
 Run `dotnet publish -c Release -o bin/Standalone`. Distribute the resulting EXE to users with the x64 .NET 10 Desktop Runtime. They run it directly. The framework supplies the entry point, so omit `Main` from the plugin project.
@@ -28,11 +28,11 @@ launches the executable with standard-user permissions and no arguments.
 
 ## C#
 
-Reference `WindowsTaskbarFramework.Core` and call `PluginExecutable.Request` at the
+Reference `WindowsTweakingFramework.Core` and call `PluginExecutable.Request` at the
 start of `Main`, before starting UI, background work, or other application code:
 
 ```csharp
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework;
 
 if (!PluginExecutable.Request("example", "Example", "1.0", PluginPermissions.Desktop))
     return;

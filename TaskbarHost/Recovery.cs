@@ -1,5 +1,5 @@
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework;
 
 internal sealed class CrashWindow
 {

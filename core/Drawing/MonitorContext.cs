@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>Host-reported monitor IDs. A null role matches no monitor.</summary>
 internal sealed record MonitorRoles(string? Main, string? Active, string? Perceived);

@@ -1,8 +1,8 @@
-using WindowsTaskbarFramework.BuiltIn;
-using WindowsTaskbarFramework.Queries;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.BuiltIn;
+using WindowsTweakingFramework.Queries;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class AllAppsTests
 {

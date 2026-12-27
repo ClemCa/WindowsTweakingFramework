@@ -1,4 +1,4 @@
-package taskbarframework
+package tweakingframework
 
 import (
 	"context"

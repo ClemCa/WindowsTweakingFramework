@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Windows;
+namespace WindowsTweakingFramework.Windows;
 
 [StructLayout(LayoutKind.Sequential)]
 internal struct WindowMessage

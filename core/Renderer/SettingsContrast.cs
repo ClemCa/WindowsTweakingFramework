@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed record SettingsContrast(Color Background, Color Text, Color Highlight, Color HighlightText)
 {

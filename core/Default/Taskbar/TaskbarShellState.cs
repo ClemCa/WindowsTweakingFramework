@@ -1,9 +1,9 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
-using WindowsTaskbarFramework.Rendering;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Rendering;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework.BuiltIn;
+namespace WindowsTweakingFramework.BuiltIn;
 
 // All taskbars use the same shell data. Stop watching when the last bar unloads.
 internal static class TaskbarShellState

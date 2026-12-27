@@ -2,15 +2,15 @@ using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
-using WindowsTaskbarFramework.Rendering;
-using WindowsTaskbarFramework.Hosting;
+using WindowsTweakingFramework.Rendering;
+using WindowsTweakingFramework.Hosting;
 
 // The runtime owns the pipe. The supervisor connects without granting impersonation,
 // verifies the process it started, and uses separate pipes for guard and startup requests.
 [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
 internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
 {
-    private static string Name(string channel) => $"WindowsTaskbarFramework.guard.{channel}";
+    private static string Name(string channel) => $"WindowsTweakingFramework.guard.{channel}";
 
     [DllImport("kernel32")]
     private static extern bool GetNamedPipeServerProcessId(SafePipeHandle pipe, out uint pid);

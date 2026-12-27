@@ -1,6 +1,6 @@
-# WindowsTaskbarFramework
+# Windows Tweaking Framework (WTF)
 
-Build a Windows taskbar in C#, Go or TypeScript, add a widget to an existing bar, or give a plugin its own Settings page. Each display gets its own plugin instance. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
+Customize the Windows desktop with plugins in C#, Go or TypeScript. Build a taskbar, add a widget to an existing bar, or register commands in the command palette. Each display gets its own plugin instance, and plugins can provide their own Settings pages. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
 
 ## Run Hello World
 
@@ -15,7 +15,7 @@ $sample = (Resolve-Path examples\HelloWorld\bin\Release\net10.0\HelloWorld.dll).
 ```
 
 1. Move the pointer to the top edge of a display. Click **Say hello** on the bar, then choose **Say hello** in the command palette. The count on that display increases.
-2. On the primary display, open the **Windows Taskbar Framework** tray menu. Choose **Settings → Hello World → Reset** to reset that display’s count.
+2. On the primary display, open the **Windows Tweaking Framework** tray menu. Choose **Settings → Hello World → Reset** to reset that display’s count.
 3. Edit the greeting in [HelloWorld.cs](examples/HelloWorld/HelloWorld.cs) and run `dotnet build examples/HelloWorld -c Release` again. The host watches the DLL and reloads the plugin.
 
 To disable the sample and stop the host:

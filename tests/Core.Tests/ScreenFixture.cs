@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Hosting;
+using WindowsTweakingFramework.Hosting;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 internal sealed class ScreenFixture : IAsyncDisposable
 {

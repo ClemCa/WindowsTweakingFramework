@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 using Vortice.Direct2D1;
 using Vortice.DXGI;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal static class Clipboard
 {

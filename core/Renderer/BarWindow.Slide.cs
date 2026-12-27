@@ -1,6 +1,6 @@
 using System.Diagnostics;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed partial class BarWindow
 {

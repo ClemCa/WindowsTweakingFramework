@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>A share of the bar along its horizontal or vertical axis.</summary>
 public interface IRegion : IRegistration

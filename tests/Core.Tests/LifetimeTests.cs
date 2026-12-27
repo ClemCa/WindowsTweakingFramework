@@ -1,6 +1,6 @@
-using static WindowsTaskbarFramework.UI;
+using static WindowsTweakingFramework.UI;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class LifetimeTests
 {

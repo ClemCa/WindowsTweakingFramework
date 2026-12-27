@@ -4,9 +4,9 @@ The label on this button changes each time you click it. `Text` reads the
 signal through a lambda, so the button can stay in place as the count changes.
 
 ```csharp
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Drawing;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Drawing;
+using static WindowsTweakingFramework.UI;
 ```
 
 In `Initialize`, after [creating a region](BarWindows.md):
@@ -103,7 +103,7 @@ label and the button. Move onto the button’s padding and the label loses
 `onPressed` and `inPressed` follow the same rule. A click requires a press
 and release on the same button.
 
-To fade the highlight, import `WindowsTaskbarFramework.Animation` and give
+To fade the highlight, import `WindowsTweakingFramework.Animation` and give
 each button its own `Motion`:
 
 ```csharp

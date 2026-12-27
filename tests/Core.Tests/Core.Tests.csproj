@@ -6,7 +6,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../core/WindowsTaskbarFramework.Core.csproj" />
+    <ProjectReference Include="../../core/WindowsTweakingFramework.Core.csproj" />
     <ProjectReference Include="../../examples/HelloWorld/HelloWorld.csproj" />
     <ProjectReference Include="../../examples/Counter/Counter.csproj" />
     <ProjectReference Include="../../TaskbarHost/TaskbarHost.csproj" />

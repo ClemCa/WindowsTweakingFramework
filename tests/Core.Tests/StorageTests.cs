@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public sealed class StorageTests : IDisposable
 {
@@ -58,7 +58,7 @@ public sealed class StorageTests : IDisposable
     public void RuntimeDirectoryIsAbsolute()
     {
         Assert.True(Path.IsPathFullyQualified(LocalSettings.DirectoryPath));
-        Assert.Equal("WindowsTaskbarFramework", Path.GetFileName(LocalSettings.DirectoryPath));
+        Assert.Equal("WindowsTweakingFramework", Path.GetFileName(LocalSettings.DirectoryPath));
     }
 
     public void Dispose()

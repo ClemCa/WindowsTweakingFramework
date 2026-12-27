@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 // Explorer owns registration and accepted positions; both are invalid after restart.
 internal sealed class AppBarRegistration<T> where T : struct

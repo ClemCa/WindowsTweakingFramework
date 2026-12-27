@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Rendering;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 // State belongs to the screen. Handles carry the caller's scope through every lookup,
 // including paths like item.Region.Bar.GetRegion(...).

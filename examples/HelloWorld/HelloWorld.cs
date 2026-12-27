@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.BuiltIn;
-using WindowsTaskbarFramework.Drawing;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.BuiltIn;
+using WindowsTweakingFramework.Drawing;
+using static WindowsTweakingFramework.UI;
 
 [Plugin("sample.hello", Name = "Hello World", Version = "1.0")]
 public sealed class HelloWorld : Plugin

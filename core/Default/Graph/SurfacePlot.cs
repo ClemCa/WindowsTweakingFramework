@@ -1,7 +1,7 @@
 using System.Numerics;
-using WindowsTaskbarFramework.BuiltIn.Shared;
+using WindowsTweakingFramework.BuiltIn.Shared;
 
-namespace WindowsTaskbarFramework.BuiltIn.Graph;
+namespace WindowsTweakingFramework.BuiltIn.Graph;
 
 internal static class SurfacePlot
 {

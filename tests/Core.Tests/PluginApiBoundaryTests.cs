@@ -1,5 +1,5 @@
 using System.Reflection;
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework;
 
 namespace Core.Tests;
 

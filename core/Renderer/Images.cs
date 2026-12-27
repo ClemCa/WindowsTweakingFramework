@@ -3,7 +3,7 @@ using Vortice.Direct2D1;
 using Vortice.DXGI;
 using Vortice.WIC;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed partial class BarRenderer
 {

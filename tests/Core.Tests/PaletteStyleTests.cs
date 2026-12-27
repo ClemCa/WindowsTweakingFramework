@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Drawing;
+using WindowsTweakingFramework.Drawing;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class PaletteStyleTests
 {

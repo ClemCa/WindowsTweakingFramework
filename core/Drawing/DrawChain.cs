@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Drawing;
+namespace WindowsTweakingFramework.Drawing;
 
 // Input geometry can mix units. Resolved geometry always contains pixels
 public readonly record struct PixelSize(float Width, float Height)

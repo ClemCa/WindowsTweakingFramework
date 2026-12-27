@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using static WindowsTaskbarFramework.Rendering.NativeWindow;
+using static WindowsTweakingFramework.Rendering.NativeWindow;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 /// <summary>Native popup owned by the replacement bar. No dependency on StartMenuExperienceHost.</summary>
 internal static class NativeMenu

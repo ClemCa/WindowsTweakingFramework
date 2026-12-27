@@ -1,6 +1,6 @@
 # Bars and menus
 
-To put a bar at the top of each display, add this to your plugin’s `Initialize` method. The examples use `using static WindowsTaskbarFramework.UI;`.
+To put a bar at the top of each display, add this to your plugin’s `Initialize` method. The examples use `using static WindowsTweakingFramework.UI;`.
 
 ```csharp
 var bar = Desktop.Bar(Id, Edge.Top, 36);

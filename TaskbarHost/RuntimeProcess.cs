@@ -5,7 +5,7 @@ using System.Security.Principal;
 using System.Text;
 using Microsoft.Win32.SafeHandles;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
 internal sealed class RuntimeProcess : IDisposable

@@ -30,7 +30,7 @@ var recent = apps.Recent.Take(3);        // newest first
 var popular = apps.Popular.Take(5);      // most launches first
 ```
 
-`ShellLinks` lives in `WindowsTaskbarFramework.Windows`. Recent and popular rank
+`ShellLinks` lives in `WindowsTweakingFramework.Windows`. Recent and popular rank
 Start pins with known activity. Call `link.Launch()` to open one. Windows
 UserAssist data is optional and incomplete. The framework remembers successful
 launches of known pins locally in `settings-start-history.json`, keeping a count
@@ -91,7 +91,7 @@ to reuse its result across renders. A callback without a token also works.
 ## Attaching to another plugin’s bar
 
 `Desktop.WhenAvailable` works whichever plugin loads first. This example
-uses `Taskbar` from `WindowsTaskbarFramework.BuiltIn`:
+uses `Taskbar` from `WindowsTweakingFramework.BuiltIn`:
 
 ```csharp
 var clicks = Signal(0);
@@ -175,7 +175,7 @@ calling `Reset()` or disposing the session cancels pending work.
 
 Pass `queries: session` to `ShowPalette` to display previews. `QueryResult`
 can supply an action for Enter or click, and `QueryInput` can handle right-drag
-and scroll events. Both types live in `WindowsTaskbarFramework.Queries`.
+and scroll events. Both types live in `WindowsTweakingFramework.Queries`.
 See [HelloWorld.cs](../examples/HelloWorld/HelloWorld.cs) for a result with an action.
 
 ## Settings pages

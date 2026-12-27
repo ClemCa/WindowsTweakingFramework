@@ -1,10 +1,10 @@
-using WindowsTaskbarFramework.BuiltIn;
-using WindowsTaskbarFramework.BuiltIn.Graph;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Queries;
+using WindowsTweakingFramework.BuiltIn;
+using WindowsTweakingFramework.BuiltIn.Graph;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Queries;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class BuiltInQueryTests
 {

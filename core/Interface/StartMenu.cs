@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 public sealed record LauncherEntry(string Label, Action Launch);
 

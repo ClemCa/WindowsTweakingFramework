@@ -1,6 +1,6 @@
 using System.Runtime.CompilerServices;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 internal sealed partial class Desktop
 {

@@ -1,8 +1,8 @@
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework.Windows;
-using static WindowsTaskbarFramework.Rendering.NativeWindow;
+using WindowsTweakingFramework.Windows;
+using static WindowsTweakingFramework.Rendering.NativeWindow;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 // One observer per screen. WinEvents arrive on the installing screen's message loop.
 internal sealed class ExplorerEdge : IDisposable

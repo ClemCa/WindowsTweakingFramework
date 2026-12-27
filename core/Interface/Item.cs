@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 public sealed record PaletteEntry(string Label, string Category, Action Run, string Glyph = "\uE756")
 {

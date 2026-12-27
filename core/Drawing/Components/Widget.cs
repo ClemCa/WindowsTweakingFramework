@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 /// <summary>
 /// Host-side state for one taskbar item. Schedule Render on Invalidated, and on resize.

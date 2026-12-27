@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal struct EdgeStack(float scale)
 {

@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed class DesktopSurfaces : IDisposable
 {

@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed class TrayMenu : IDisposable
 {
@@ -13,7 +13,7 @@ internal sealed class TrayMenu : IDisposable
     private Data data;
 
     internal TrayMenu(ScreenThread screen, Func<IReadOnlyList<LauncherEntry>> entries,
-        string tip = "Windows Taskbar Framework", string? icon = null, Action? click = null)
+        string tip = "Windows Tweaking Framework", string? icon = null, Action? click = null)
     {
         this.screen = screen;
         this.entries = entries;

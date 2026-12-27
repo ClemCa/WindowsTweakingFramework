@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 
 [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
 internal sealed class StartAppBroker(GuardChannel usage, GuardChannel launch)

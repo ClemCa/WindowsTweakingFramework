@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Globalization;
-using static WindowsTaskbarFramework.Rendering.NativeWindow;
+using static WindowsTweakingFramework.Rendering.NativeWindow;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 // Modeless, like the palette, with mouse capture for dismissal even over non-activating windows.
 internal sealed class AppMenuWindow(ScreenThread screen, Widget owner, AppMenu menu,

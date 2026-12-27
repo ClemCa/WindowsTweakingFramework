@@ -1,5 +1,5 @@
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Rendering;
 
 public class PaletteAccessibilityTests
 {

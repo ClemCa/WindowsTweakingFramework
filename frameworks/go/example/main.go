@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	tb "windows-taskbar-framework/frameworks/go"
+	tb "windows-tweaking-framework/frameworks/go"
 )
 
 func main() {

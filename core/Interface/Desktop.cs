@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>
 /// Scoped to the calling plugin. New registrations belong to that plugin,

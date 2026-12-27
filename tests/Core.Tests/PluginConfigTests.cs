@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public sealed class PluginConfigTests : IDisposable
 {

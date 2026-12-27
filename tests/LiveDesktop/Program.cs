@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.BuiltIn;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Hosting;
-using WindowsTaskbarFramework.Rendering;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.BuiltIn;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Hosting;
+using WindowsTweakingFramework.Rendering;
+using WindowsTweakingFramework.Windows;
 using Automation = System.Windows.Automation;
 
 if (args is ["--caption-window"])

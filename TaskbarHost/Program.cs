@@ -1,8 +1,8 @@
-using WindowsTaskbarFramework.Hosting;
+using WindowsTweakingFramework.Hosting;
 using System.IO.Pipes;
 using System.Diagnostics;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Windows;
 
 internal static class Program
 {
@@ -21,10 +21,10 @@ internal static class Program
                     using (var broker = await GuardChannel.AcceptAsync(channel))
                     using (var shell = await ShellChannel.AcceptAsync(channel))
                     {
-                        WindowsTaskbarFramework.Rendering.AppBar.Broker = shell.Request;
-                        WindowsTaskbarFramework.Rendering.TrayMenu.Broker = shell.Tray;
+                        WindowsTweakingFramework.Rendering.AppBar.Broker = shell.Request;
+                        WindowsTweakingFramework.Rendering.TrayMenu.Broker = shell.Tray;
                         KeyboardBindings.ActionsBroker = shell.ActionsKey;
-                        WindowsTaskbarFramework.Rendering.ExplorerTaskbar.StartGuard = broker.StartAsync;
+                        WindowsTweakingFramework.Rendering.ExplorerTaskbar.StartGuard = broker.StartAsync;
                         using var startup = await GuardChannel.AcceptAsync("startup." + channel);
                         using var startUsage = await GuardChannel.AcceptAsync(StartAppBroker.UsageChannel(channel));
                         using var startLaunch = await GuardChannel.AcceptAsync(StartAppBroker.LaunchChannel(channel));

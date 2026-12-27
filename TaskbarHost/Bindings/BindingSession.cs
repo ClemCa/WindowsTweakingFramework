@@ -2,9 +2,9 @@ using System.Collections;
 using System.Linq.Expressions;
 using System.Reflection;
 using System.Text.Json;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Drawing;
-using WindowsTaskbarFramework.Queries;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Drawing;
+using WindowsTweakingFramework.Queries;
 using PixelCanvas = BindingApi.PixelCanvas;
 using static BindingApi;
 

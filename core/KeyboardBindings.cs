@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 [Flags]
 public enum Modifiers { None = 0, Alt = 1, Ctrl = 2, Shift = 4, Win = 8 }

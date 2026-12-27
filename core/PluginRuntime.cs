@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 /// <summary>One shared catalog, with separate instances and desktops on each attached screen.</summary>
 internal sealed class PluginRuntime(Action<string, Exception> report)

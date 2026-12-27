@@ -1,4 +1,4 @@
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 // Pure helpers shared by palette rendering and its UI Automation projection.
 internal static class PaletteAccessibility

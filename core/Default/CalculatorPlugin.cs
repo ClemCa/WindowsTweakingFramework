@@ -1,7 +1,7 @@
 using System.Globalization;
-using WindowsTaskbarFramework.BuiltIn.Shared;
+using WindowsTweakingFramework.BuiltIn.Shared;
 
-namespace WindowsTaskbarFramework.BuiltIn;
+namespace WindowsTweakingFramework.BuiltIn;
 
 [Plugin("core.calculator", Name = "Calculator")]
 internal sealed class CalculatorPlugin : Plugin

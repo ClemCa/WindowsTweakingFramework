@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Diagnostics;
 using Xunit.Abstractions;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 // Other suites deliberately force full collections during assembly unload tests.
 [CollectionDefinition("Screen measurements", DisableParallelization = true)]

@@ -1,13 +1,13 @@
 using System.Reflection;
 using System.Text.Json;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Drawing;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Drawing;
 
 // Shared by the generator and dispatcher. Only these members can be called over the pipe.
 internal static class BindingApi
 {
     internal static readonly Type[] Types = [.. typeof(Plugin).Assembly.GetExportedTypes()
-        .Where(t => !t.IsGenericType && !t.IsByRefLike && t != typeof(PluginAttribute) && t != typeof(WindowsTaskbarFramework.Hosting.PluginLauncher)
+        .Where(t => !t.IsGenericType && !t.IsByRefLike && t != typeof(PluginAttribute) && t != typeof(WindowsTweakingFramework.Hosting.PluginLauncher)
             && t != typeof(PluginExecutable) && t != typeof(DesktopPlugin) && t != typeof(PluginPermissions)
             && !t.IsAssignableTo(typeof(Delegate))),
         typeof(PixelCanvas), typeof(IDisposable), typeof(Signal<JsonElement>), typeof(Contributions<Func<JsonElement, JsonElement>>),
@@ -30,7 +30,7 @@ internal static class BindingApi
             ? y * width + x : throw new ArgumentOutOfRangeException();
     }
 
-    internal static Type WireType(Type t) => t == typeof(WindowsTaskbarFramework.Drawing.PixelCanvas) ? typeof(PixelCanvas) : t;
+    internal static Type WireType(Type t) => t == typeof(WindowsTweakingFramework.Drawing.PixelCanvas) ? typeof(PixelCanvas) : t;
 
     internal static string Name(Type t) => t.IsArray ? Name(t.GetElementType()!) + "[]" :
         t.IsGenericType ? t.Name.Split('`')[0] + "<" + string.Join(",", t.GetGenericArguments().Select(Name)) + ">" : t.Name;

@@ -1,8 +1,8 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
-using static WindowsTaskbarFramework.Rendering.NativeWindow;
+using static WindowsTweakingFramework.Rendering.NativeWindow;
 
-namespace WindowsTaskbarFramework.Rendering;
+namespace WindowsTweakingFramework.Rendering;
 
 internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> failed) : IDisposable
 {

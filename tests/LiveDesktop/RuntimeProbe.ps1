@@ -1,6 +1,6 @@
 $ErrorActionPreference = 'Stop'
 if (Get-Process TaskbarHost,TaskbarGuard -ErrorAction SilentlyContinue) { throw 'Stop TaskbarHost first.' }
-$dir = "$env:USERPROFILE\AppData\LocalLow\WindowsTaskbarFramework"
+$dir = "$env:USERPROFILE\AppData\LocalLow\WindowsTweakingFramework"
 $catalog = "$dir\settings-core.plugins.json"
 $config = "$dir\settings-plugin-config.json"
 if ((Test-Path $config) -or (Test-Path $catalog)) { throw 'Use an isolated test profile with no runtime config or catalog.' }

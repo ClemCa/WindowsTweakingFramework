@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 /// <summary>JSON preferences shared by all instances of this plugin. Keys are data, never paths.</summary>
 public sealed class PluginConfig

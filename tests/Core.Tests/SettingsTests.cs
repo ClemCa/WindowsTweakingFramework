@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework.Rendering;
-using static WindowsTaskbarFramework.UI;
+using WindowsTweakingFramework.Rendering;
+using static WindowsTweakingFramework.UI;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class SettingsTests
 {

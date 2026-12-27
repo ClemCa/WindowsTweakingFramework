@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Rendering;
 
 // Owned by the supervisor's shell message loop. Discovery never runs on a screen thread.
 internal sealed class ExplorerIntegration : IDisposable

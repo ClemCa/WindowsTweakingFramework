@@ -1,8 +1,8 @@
 using System.IO.Pipes;
-using WindowsTaskbarFramework;
-using WindowsTaskbarFramework.Hosting;
+using WindowsTweakingFramework;
+using WindowsTweakingFramework.Hosting;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public sealed class RuntimeProcessTests
 {

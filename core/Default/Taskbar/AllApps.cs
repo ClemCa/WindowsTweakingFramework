@@ -1,6 +1,6 @@
-using WindowsTaskbarFramework.Windows;
+using WindowsTweakingFramework.Windows;
 
-namespace WindowsTaskbarFramework.BuiltIn;
+namespace WindowsTweakingFramework.BuiltIn;
 
 internal static class AllApps
 {

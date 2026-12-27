@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../core/WindowsTaskbarFramework.Core.csproj" />
+    <ProjectReference Include="../../core/WindowsTweakingFramework.Core.csproj" />
     <Compile Include="../../TaskbarHost/Bindings/BindingApi.cs" Link="BindingApi.cs" />
   </ItemGroup>
 </Project>

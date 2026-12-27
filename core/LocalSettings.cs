@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace WindowsTaskbarFramework;
+namespace WindowsTweakingFramework;
 
 internal static class LocalSettings
 {
@@ -16,9 +16,9 @@ internal sealed class LocalSettingsStore(string directoryPath, string? fallbackD
     internal static LocalSettingsStore ForCurrentProcess()
     {
         string normal = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "WindowsTaskbarFramework");
+            "WindowsTweakingFramework");
         return LowIntegrityStorage.IsLowIntegrity()
-            ? new(Path.Combine(LowIntegrityStorage.LocalAppDataLow(), "WindowsTaskbarFramework"), normal)
+            ? new(Path.Combine(LowIntegrityStorage.LocalAppDataLow(), "WindowsTweakingFramework"), normal)
             : new(normal);
     }
 

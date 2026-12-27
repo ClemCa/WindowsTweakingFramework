@@ -1,7 +1,7 @@
-using WindowsTaskbarFramework.Rendering;
+using WindowsTweakingFramework.Rendering;
 using System.Runtime.CompilerServices;
 
-namespace WindowsTaskbarFramework.Hosting;
+namespace WindowsTweakingFramework.Hosting;
 
 internal sealed partial class ScreenThread
 {

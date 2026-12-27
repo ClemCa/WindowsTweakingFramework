@@ -1,6 +1,6 @@
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
-using WindowsTaskbarFramework;
+using WindowsTweakingFramework;
 
 // Inspect the assembly as data. Never load a third-party assembly into the supervisor.
 internal static class PluginDeclaration

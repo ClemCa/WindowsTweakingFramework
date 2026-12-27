@@ -1,8 +1,8 @@
-using WindowsTaskbarFramework.Windows;
-using WindowsTaskbarFramework.BuiltIn;
-using TemporaryDirectory = WindowsTaskbarFramework.Tests.ModuleTests.TemporaryDirectory;
+using WindowsTweakingFramework.Windows;
+using WindowsTweakingFramework.BuiltIn;
+using TemporaryDirectory = WindowsTweakingFramework.Tests.ModuleTests.TemporaryDirectory;
 
-namespace WindowsTaskbarFramework.Tests;
+namespace WindowsTweakingFramework.Tests;
 
 public class StartAppsTests
 {

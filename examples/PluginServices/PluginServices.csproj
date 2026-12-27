@@ -6,6 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="Greeting/**/*.cs" />
-    <ProjectReference Include="../../core/WindowsTaskbarFramework.Core.csproj" />
+    <ProjectReference Include="../../core/WindowsTweakingFramework.Core.csproj" />
   </ItemGroup>
 </Project>
