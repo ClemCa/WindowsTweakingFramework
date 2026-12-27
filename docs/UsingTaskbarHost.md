@@ -76,7 +76,7 @@ On a taskbar or Settings button with a context menu, press **Shift+F10** or the 
 - **No tray icon:** Check the notification area overflow. If the plugin manager is disabled, run `& $hostExe enable core.plugin-manager` with the host running.
 - **A plugin fails to load:** Check the path, dependencies and [API version](Compatibility.md). Look for the plugin ID in the runtime log.
 - **No error in the terminal:** The launcher and supervisor log to `%LOCALAPPDATA%\WindowsTweakingFramework\host.log`. The runtime log is typically `%USERPROFILE%\AppData\LocalLow\WindowsTweakingFramework\host.log`. See [Privilege separation](PrivilegeSeparation.md) for storage details.
-- **Windows taskbars are hidden during replacement:** Press **Ctrl+Alt+Shift+F10** while the guard is active to request restoration across all displays. See [Windows host](WindowsHost.md) for how recovery works.
+- **Remove original taskbar:** In **Settings → Taskbar**, turn this on to hide the Windows taskbar on all displays. Windows restores its taskbar when the host exits. The framework remembers your choice and reapplies it once the built-in bar appears on the primary display. Turn the setting off to keep the Windows taskbar visible, or press **Ctrl+Alt+Shift+F10** for emergency restoration without changing the saved preference. See [Windows host](WindowsHost.md) for how recovery works.
 
 ## Apps on the secondary taskbar
 

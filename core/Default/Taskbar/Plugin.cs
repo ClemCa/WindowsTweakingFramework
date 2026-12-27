@@ -20,6 +20,10 @@ public static class Taskbar
 [Plugin(Taskbar.Id, Name = "Taskbar")]
 internal sealed class TaskbarPlugin : Plugin
 {
+    // Every display can open Settings, but only release a session started by this plugin.
+    private static Rendering.ExplorerTaskbar? ownedSession;
+    private static int changingSession;
+    private static int preferenceRevision;
     private static readonly Typeface Symbols = new("Segoe Fluent Icons");
     private static readonly Typeface Semibold = new(Weight: 600);
     private Theme theme = Theme.Default;
@@ -69,6 +73,7 @@ internal sealed class TaskbarPlugin : Plugin
         RegisterActions();
         RegisterSettings();
         RegisterThemeSetting(selected, themeFeedback);
+        RegisterReplacementSetting(bar, replacement);
         CreateLauncher();
         CreateApplications();
         CreateTray();
@@ -170,6 +175,83 @@ internal sealed class TaskbarPlugin : Plugin
             catch (Exception error) when (!token.IsCancellationRequested) { Screen.ReportFailure?.Invoke(Id, error); }
         }
 
+    }
+
+    private void RegisterReplacementSetting(IBar bar, Signal<bool> replacement)
+    {
+        const string hint = "All displays";
+        const string key = "removeOriginalTaskbar";
+        var feedback = Signal(hint);
+        if (Desktop.Monitor.IsMain && Screen.Display != null)
+            _ = RestoreAsync(global::WindowsTweakingFramework.Desktop.WhenShown(bar));
+        Settings.Page(Taskbar.Id, "Taskbar").Widget("remove-original", Row(
+            Column(Text("Remove original taskbar"),
+                Text(() => feedback.Value).FontSize(12).Color(Rendering.Chrome.Muted)).Gap(3).Width(Fill),
+            Button(Text(() => replacement.Value ? "On" : "Off"), () => _ = ChangeAsync())
+                .Color(() => replacement.Value ? Rendering.Chrome.Selected : Rendering.Chrome.Tile)
+                .ContentAlign(Alignment.Center).Width(120).Height(36))
+            .ContentAlign(Alignment.Left).Size(Fill), height: 72);
+
+        async Task RestoreAsync(Task shown)
+        {
+            int revision = Volatile.Read(ref preferenceRevision);
+            try
+            {
+                if (!await Config.ReadAsync(key, false)) return;
+                await shown.WaitAsync(Stopping);
+                await ChangeAsync(revision);
+            }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+            catch (Exception) { feedback.Value = "Couldn’t load taskbar preference"; }
+        }
+
+        async Task ChangeAsync(int? restoreRevision = null)
+        {
+            if (Interlocked.Exchange(ref changingSession, 1) != 0) return;
+            try
+            {
+                var current = Volatile.Read(ref ownedSession);
+                if (restoreRevision.HasValue)
+                {
+                    if (restoreRevision.Value != Volatile.Read(ref preferenceRevision) ||
+                        current != null || Desktop.TaskbarReplaced) return;
+                }
+                else Interlocked.Increment(ref preferenceRevision);
+
+                if (current != null)
+                {
+                    feedback.Value = "Restoring Windows taskbars…";
+                    await current.DisposeAsync();
+                }
+                else if (Desktop.TaskbarReplaced)
+                {
+                    feedback.Value = "Managed by another plugin";
+                    return;
+                }
+                else
+                {
+                    feedback.Value = "Hiding Windows taskbars…";
+                    var session = await bar.ReplaceExplorerAsync(Stopping);
+                    Volatile.Write(ref ownedSession, session);
+                    _ = ForgetOnExit(session);
+                }
+                if (!restoreRevision.HasValue)
+                {
+                    try { await Config.WriteAsync(key, current == null); }
+                    catch (Exception) { feedback.Value = "Couldn’t save taskbar preference"; return; }
+                }
+                feedback.Value = hint;
+            }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+            catch (Exception) { feedback.Value = "Couldn’t change Windows taskbar visibility"; }
+            finally { Volatile.Write(ref changingSession, 0); }
+        }
+
+        static async Task ForgetOnExit(Rendering.ExplorerTaskbar session)
+        {
+            await session.Exited.ConfigureAwait(false);
+            Interlocked.CompareExchange(ref ownedSession, null, session);
+        }
     }
 
     private void RegisterThemeSetting(Signal<string> selected, Signal<string> feedback)

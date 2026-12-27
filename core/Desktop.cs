@@ -162,6 +162,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
     {
         private readonly Desktop desktop;
         internal BarWindow? Native;
+        internal readonly TaskCompletionSource FirstShown = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal readonly KeyboardBindings Keyboard = new();
         internal BarWindow Window => Native ?? throw new InvalidOperationException("Bar is not displayed.");
         internal bool? AutoHide;
@@ -199,6 +200,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
             Native = new(Owner.Screen, Edge, Thickness, Order.Value, AutoHide)
                 { ArrangeItems = Arrange, Background = Background, Input = Keyboard, ContextMenuId = ContextMenuId };
             Window.Failed += e => Fail(this, e);
+            Window.FirstShown = () => FirstShown.TrySetResult();
             Window.ItemFailed = (widget, e) =>
             {
                 var item = Regions.SelectMany(r => r.Items).First(i => i.Widget == widget);
@@ -312,8 +314,12 @@ internal sealed partial class Desktop(Action<string, Exception> report)
 
     private void Report(string id, Exception e) => report(id, e);
 
+    internal static Task WhenShown(IBar handle) => ((BarHandle)handle).WhenShown();
+
     private sealed class BarHandle(Bar bar, Scope caller) : Handle(bar, caller), IBar
     {
+        internal Task WhenShown() => bar.FirstShown.Task;
+
         public IDisposable Hotkey(Key key, Action press, Modifiers modifiers = Modifiers.None)
         {
             Verify();

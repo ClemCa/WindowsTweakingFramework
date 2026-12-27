@@ -31,6 +31,7 @@ internal sealed partial class BarWindow : IDisposable
     private float thickness;
     private int order;
     private bool visible, shown, pending, reposition, autoHide, tracking;
+    internal Action? FirstShown;
     private bool? autoHideOverride;
     private bool moving, dirty;
     private NativeWindow.MonitorInfo? cachedReservation;
@@ -566,6 +567,11 @@ internal sealed partial class BarWindow : IDisposable
                 // The first present already covered the update region created by ShowWindow.
                 NativeWindow.ValidateRect(Handle, 0);
                 shown = true;
+                if (!offscreen)
+                {
+                    FirstShown?.Invoke();
+                    FirstShown = null;
+                }
             }
             if (automation != null) PublishAccessibility();
         }
