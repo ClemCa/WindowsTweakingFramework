@@ -6,9 +6,53 @@ internal static class WindowsStartup
 {
     private const string Run = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Name = "WindowsTweakingFramework";
-    private static readonly string Root = Path.Combine(
+    internal static readonly string Root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "App");
     internal static readonly string Plugins = Path.Combine(Root, "Plugins");
+    private const string Settings = @"Software\WindowsTweakingFramework";
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static bool AutomaticUpdates
+    {
+        get
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(Settings);
+            return key?.GetValue("AutomaticUpdates") is not 0;
+        }
+        set
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(Settings);
+            key.SetValue("AutomaticUpdates", value ? 1 : 0);
+        }
+    }
+
+    // A previous launcher may still be pinned or invoked by a plugin registration.
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static string? NewerHost()
+    {
+        using var key = Registry.CurrentUser.OpenSubKey(Settings);
+        if (key?.GetValue("ActiveBuild") is not string id || !Guid.TryParseExact(id, "N", out _)) return null;
+        var folder = Path.Combine(Root, id);
+        string host = Path.Combine(folder, "TaskbarHost.exe"), dll = Path.Combine(folder, "TaskbarHost.dll");
+        if (!File.Exists(host) || !File.Exists(dll)) return null;
+        return Version.TryParse(FileVersionInfo.GetVersionInfo(dll).FileVersion, out var version) &&
+            version > CoreRelease.Current ? host : null;
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    internal static void Activate(string folder)
+    {
+        using var key = Registry.CurrentUser.CreateSubKey(Settings);
+        string? previous = InstalledHost;
+        using var run = previous == null ? null : Registry.CurrentUser.OpenSubKey(Run, writable: true);
+        if (previous != null) run!.SetValue(Name, $"\"{Path.Combine(folder, "TaskbarHost.exe")}\"");
+        try { key.SetValue("ActiveBuild", Path.GetFileName(folder)); }
+        catch
+        {
+            if (previous != null) run!.SetValue(Name, $"\"{previous}\"");
+            throw;
+        }
+    }
 
     internal static string AllocatePlugin()
     {

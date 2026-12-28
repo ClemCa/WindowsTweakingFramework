@@ -31,10 +31,20 @@ internal static class Program
                         var startApps = new StartAppBroker(startUsage, startLaunch);
                         ShellLinks.UsageBroker = startApps.ReadUsageAsync;
                         ShellLinks.AppAction = startApps.Invoke;
-                        await ServeAsync(startup.RequestAsync);
+                        using var update = await GuardChannel.AcceptAsync("update." + channel);
+                        await ServeAsync(startup.RequestAsync, update);
                     }
                     break;
-                case ["--watch"]: await SuperviseAsync(); break;
+                case ["--watch"]:
+                    if (WindowsStartup.NewerHost() is { } newer)
+                    {
+                        using var child = Process.Start(new ProcessStartInfo(newer, "--watch") { UseShellExecute = false });
+                    }
+                    else await SuperviseAsync(null);
+                    break;
+                case ["--watch", var id] when Guid.TryParseExact(id, "N", out var trial):
+                    await SuperviseAsync(trial);
+                    break;
                 case ["startup", "on"]: WindowsStartup.Set(true, confirm: false); break;
                 case ["startup", "off"]: WindowsStartup.Set(false, confirm: false); break;
                 case []: await PluginLauncher.StartAsync(); break;
@@ -75,14 +85,22 @@ internal static class Program
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
-    private static async Task SuperviseAsync()
+    private static async Task SuperviseAsync(Guid? trial)
     {
         var crashes = new CrashWindow();
         while (true)
         {
             var channel = Guid.NewGuid().ToString("N");
             using var server = RuntimeProcess.Start(Path.Combine(AppContext.BaseDirectory, "TaskbarHost.exe"), $"--runtime {channel}");
-            int exit = await GuardChannel.SuperviseAsync(channel, server);
+            var updates = new CoreUpdates(trial);
+            int exit = await GuardChannel.SuperviseAsync(channel, server, updates);
+            if (exit == 0 && updates.Restart.Task.IsCompletedSuccessfully)
+            {
+                if (await CoreUpdates.TryActivateAsync(await updates.Restart.Task)) return;
+                continue;
+            }
+            if (trial != null && !updates.TrialReady) return;
+            trial = null;
             if (exit == 0) return;
             Log("host", $"Process {server.Id} exited with 0x{exit:X8}.");
             int count = crashes.Record();
@@ -95,7 +113,8 @@ internal static class Program
         }
     }
 
-    private static async Task ServeAsync(Func<string, Task<string>> request)
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
+    private static async Task ServeAsync(Func<string, Task<string>> request, GuardChannel update)
     {
         // Claim the endpoint before touching the desktop or loading DLLs. Simultaneous
         // first launchers may spawn competitors; only the winner can create this pipe.
@@ -114,7 +133,9 @@ internal static class Program
             await using var host = await plugins.StartAsync();
             await using var lifetime = plugins;
             var requests = ListenAsync(pipe, plugins, shutdown.Token);
-            await Task.WhenAny(host.Completion, requests);
+            var restart = update.WaitForUpdateAsync(shutdown.Token);
+            await request("ready");
+            if (await Task.WhenAny(host.Completion, requests, restart) == restart) await restart;
             shutdown.Cancel();
             try { await requests; }
             catch (OperationCanceledException) when (shutdown.IsCancellationRequested) { }

@@ -31,6 +31,9 @@ internal sealed class ManagePluginsPlugin : Plugin
     {
         var feedback = Signal("For this Windows account");
         var enabled = Signal(management.StartWithWindows);
+        var automatic = Signal(management.AutomaticUpdates);
+        var updateFeedback = Signal("");
+        var version = System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(ManagePluginsPlugin).Assembly.Location);
         bool busy = false;
         Settings.Page("core.general", "General").Widget("startup", Row(
             Column(Text("Start with Windows"), Text(() => feedback.Value).FontSize(12).Color(Chrome.Muted)).Gap(4).Width(Fill),
@@ -38,10 +41,42 @@ internal sealed class ManagePluginsPlugin : Plugin
                 .Color(() => enabled.Value ? Chrome.Selected : Chrome.Tile)
                 .ContentAlign(Alignment.Center).Width(104).Height(34))
             .ContentAlign(Alignment.Left).Size(Fill), height: 72);
+        Settings.Page("core.general", "General").Widget("updates", Row(
+            Column(Text("Framework updates"),
+                Text(() => updateFeedback.Value.Length > 0 ? updateFeedback.Value :
+                    $"Version {version.FileMajorPart}.{version.FileMinorPart}.{version.FileBuildPart}")
+                .FontSize(12).Color(Chrome.Muted)).Gap(4).Width(Fill),
+            Button(Text("Check for updates"), () => _ = UpdateAsync(false))
+                .ContentAlign(Alignment.Center).Width(164).Height(34))
+            .ContentAlign(Alignment.Left).Size(Fill), height: 72);
+        Settings.Page("core.general", "General").Widget("automatic-updates", Row(
+            Text("Automatically check for updates").Width(Fill),
+            Button(Text(() => automatic.Value ? "On" : "Off"), () => _ = UpdateAsync(true))
+                .Color(() => automatic.Value ? Chrome.Selected : Chrome.Tile)
+                .ContentAlign(Alignment.Center).Width(104).Height(34))
+            .ContentAlign(Alignment.Left).Size(Fill), height: 56);
+
+        async Task UpdateAsync(bool toggle)
+        {
+            if (busy) return;
+            busy = true;
+            updateFeedback.Value = toggle ? "Saving…" : "Checking for updates…";
+            try
+            {
+                if (toggle) await management.SetAutomaticUpdatesAsync(!automatic.Value);
+                else await management.CheckForUpdatesAsync(Stopping);
+                updateFeedback.Value = "";
+            }
+            catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
+            catch (Exception) { updateFeedback.Value = "Update service unavailable"; }
+            finally { busy = false; }
+        }
 
         void Refresh() => Screen.PostWindowAction(() =>
         {
-            if (!Stopping.IsCancellationRequested) enabled.Value = management.StartWithWindows;
+            if (Stopping.IsCancellationRequested) return;
+            enabled.Value = management.StartWithWindows;
+            automatic.Value = management.AutomaticUpdates;
         });
         management.Changed += Refresh;
         Stopping.Register(() => management.Changed -= Refresh);

@@ -11,6 +11,9 @@ internal interface IPluginManagement
     event Action Changed;
     bool StartWithWindows { get; }
     Task SetStartWithWindowsAsync(bool enabled);
+    bool AutomaticUpdates { get; }
+    Task SetAutomaticUpdatesAsync(bool enabled);
+    Task CheckForUpdatesAsync(CancellationToken token);
     Task<IReadOnlyList<PluginStatus>> ListAsync();
     Task SetEnabledAsync(string id, bool enabled);
 }

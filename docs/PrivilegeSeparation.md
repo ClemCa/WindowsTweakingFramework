@@ -15,6 +15,7 @@ Windows normally prevents the runtime from writing to higher-integrity objects. 
 - [Shell requests](../TaskbarHost/ShellChannel.cs) read the auto-hide preference, reserve space for fixed bars and can keep a revealed Explorer taskbar open while the pointer or keyboard focus is on a bottom bar.
 - [Guard requests](../TaskbarHost/GuardChannel.cs) start `TaskbarGuard.exe` when a plugin asks to replace Explorer’s taskbars.
 - The supervisor registers tray icons, confirms sign-in changes, allocates low-integrity plugin folders and manages approved desktop processes.
+- The runtime can request a core update check or change its schedule. Only the supervisor downloads releases from the fixed HTTPS origin, verifies the manifest against its pinned public key, asks for consent and installs the verified ZIP. The runtime cannot supply a URL, executable path or approval. A dedicated pipe tells the runtime when to shut down for a verified update.
 - Start requests return pins, packaged apps and usage data. The supervisor can launch recognized installed apps, reveal their files in Explorer, or open their Windows properties. It checks shortcuts and targets and accepts no command-line arguments from plugins. A plugin can trigger these actions without a click.
 
 Each launch uses new pipe names. The channels check process identity and accept a fixed set of requests. A plugin cannot use these channels to run an arbitrary command or write a file as the supervisor.

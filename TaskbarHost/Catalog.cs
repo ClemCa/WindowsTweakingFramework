@@ -1,4 +1,5 @@
 using WindowsTweakingFramework.Hosting;
+using System.Buffers;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
@@ -24,6 +25,18 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         : await Request("allocate"), path);
     private readonly SemaphoreSlim startupGate = new(1, 1);
     public bool StartWithWindows => startupEnabled();
+    public bool AutomaticUpdates => OperatingSystem.IsWindows() && WindowsStartup.AutomaticUpdates;
+    public async Task CheckForUpdatesAsync(CancellationToken token)
+    {
+        await Request("check-update").ConfigureAwait(false);
+        while (await Request("update-status").ConfigureAwait(false) == "busy")
+            await Task.Delay(500, token).ConfigureAwait(false);
+    }
+    public async Task SetAutomaticUpdatesAsync(bool enabled)
+    {
+        await Request(enabled ? "updates-on" : "updates-off").ConfigureAwait(false);
+        Changed?.Invoke();
+    }
 
     internal Catalog(Action<string, Exception> report, LocalSettingsStore? store = null,
         Func<bool, Task>? changeStartup = null, Func<bool>? startupEnabled = null,
@@ -491,10 +504,19 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         {
             using var dll = File.OpenRead(file);
             files[file] = (dll.Length, File.GetLastWriteTimeUtc(file));
-            if (!debug) return LoadFromStream(dll);
             var symbols = Path.ChangeExtension(file, ".pdb");
-            using var pdb = File.Exists(symbols) ? File.OpenRead(symbols) : null;
-            return LoadFromStream(dll, pdb);
+            using var pdb = debug && File.Exists(symbols) ? File.OpenRead(symbols) : null;
+            // LoadFromStream can read an exposed MemoryStream buffer directly. Reuse
+            // that buffer instead of allocating another DLL-sized array on every reload.
+            int length = checked((int)dll.Length);
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
+            try
+            {
+                dll.ReadExactly(buffer.AsSpan(0, length));
+                using var image = new MemoryStream(buffer, 0, length, writable: false, publiclyVisible: true);
+                return LoadFromStream(image, pdb);
+            }
+            finally { ArrayPool<byte>.Shared.Return(buffer); }
         }
         protected override Assembly? Load(AssemblyName name)
         {

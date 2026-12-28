@@ -16,6 +16,21 @@ Open **Settings → General → Start with Windows** and confirm the change. Win
 
 Keep each plugin in a dedicated folder. When startup is enabled, the host copies existing and newly registered plugins with their dependencies (up to 10,000 files and 512 MiB per folder, skipping links). Register again to update a copy. `debug` keeps watching the original files. Turning startup off leaves your copies and preferences in place.
 
+## Core updates
+
+The host checks `https://wtf.clemcastuff.com` at startup and every 24 hours.
+In **Settings → General**, you can see your version, check manually or turn
+automatic checks off. When a newer version is available, review its release
+notes and select **Update and restart** or **Remind me later**. Deferring
+leaves the build unchanged until the next check.
+
+The supervisor checks the signed manifest and download, then installs a fresh
+per-user build alongside the previous one. It switches future launches and
+any existing **Start with Windows** entry after the new runtime starts and
+restores plugins. If startup fails, the previous host restarts. Updates leave
+the original launch folder, registered plugins and preferences in place.
+Development sessions started with `debug` need to be relaunched after a restart.
+
 ## Optional software rendering
 
 The host normally uses the GPU. On some systems, Windows' software renderer (WARP) uses less private memory. It can cost more CPU during redraws, especially for animated plugins. To try it, stop the host and start it from PowerShell:

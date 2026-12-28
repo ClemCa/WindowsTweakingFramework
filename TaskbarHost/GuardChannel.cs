@@ -64,16 +64,26 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         if (reply[0] != value) throw new IOException("Explorer guard unavailable.");
     }
 
-    internal static async Task<int> SuperviseAsync(string channel, RuntimeProcess runtime)
+    internal Task WaitForUpdateAsync(CancellationToken token) => ExpectAsync(pipe, 2, token);
+
+    private static async Task RestartAsync(string channel, int pid, CoreUpdates updates, CancellationToken token)
+    {
+        using var client = await ConnectAsync("update." + channel, pid, token);
+        await updates.Restart.Task.WaitAsync(token);
+        await client.WriteAsync(new byte[] { 2 }, token);
+    }
+
+    internal static async Task<int> SuperviseAsync(string channel, RuntimeProcess runtime, CoreUpdates updates)
     {
         using var stop = new CancellationTokenSource();
         var exit = runtime.WaitForExitAsync();
         var guard = ServeAsync(channel, runtime.Id, stop.Token);
         var shell = ShellChannel.ServeAsync(channel, runtime.Id, stop.Token);
-        var startup = ServeAsync("startup." + channel, runtime.Id, stop.Token, startup: true);
+        var startup = ServeAsync("startup." + channel, runtime.Id, stop.Token, updates);
         var startUsage = ServeStartAppsAsync(StartAppBroker.UsageChannel(channel), runtime.Id, stop.Token, launch: false);
         var startLaunch = ServeStartAppsAsync(StartAppBroker.LaunchChannel(channel), runtime.Id, stop.Token, launch: true);
-        var first = await Task.WhenAny(exit, guard, shell, startup, startUsage, startLaunch);
+        var restart = RestartAsync(channel, runtime.Id, updates, stop.Token);
+        var first = await Task.WhenAny(exit, guard, shell, startup, startUsage, startLaunch, restart);
         if (first != exit && first.IsFaulted)
         {
             // A runtime exit can close its pipe just before its process handle is signaled.
@@ -81,7 +91,7 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         }
         int code = await exit;
         stop.Cancel();
-        try { await Task.WhenAll(guard, shell, startup, startUsage, startLaunch); }
+        try { await Task.WhenAll(guard, shell, startup, startUsage, startLaunch, restart); }
         catch (Exception e) when (e is IOException or OperationCanceledException or TimeoutException) { }
         return code;
     }
@@ -123,10 +133,10 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         }
     }
 
-    private static async Task ServeAsync(string channel, int pid, CancellationToken token, bool startup = false)
+    private static async Task ServeAsync(string channel, int pid, CancellationToken token, CoreUpdates? updates = null)
     {
         using var client = await ConnectAsync(channel, pid, token);
-        if (startup)
+        if (updates != null)
         {
             Dictionary<Guid, DesktopBuild.Session> running = [];
             try
@@ -138,6 +148,11 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
                     try
                     {
                         if (command is "on" or "off") WindowsStartup.Set(command == "on", confirm: true);
+                        else if (command == "ready") updates.Ready(token);
+                        else if (command == "check-update") updates.Check(true, token);
+                        else if (command == "update-status") result = updates.Checking ? "busy" : "idle";
+                        else if (command is "updates-on" or "updates-off")
+                            WindowsStartup.AutomaticUpdates = command == "updates-on";
                         else if (command == "allocate") result = WindowsStartup.AllocatePlugin();
                         else if (command.Split(':') is [var action, var key] && Guid.TryParseExact(key, "N", out var build))
                         {
