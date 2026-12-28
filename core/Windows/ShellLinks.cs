@@ -18,11 +18,13 @@ public sealed record ShellLink(string Name, string Path, string? Target = null)
     {
         try
         {
-            if (ShellLinks.AppAction?.Invoke("launch", Path) is not true)
+            bool? launched = ShellLinks.AppAction?.Invoke("launch", Path);
+            if (launched == false) return false;
+            if (launched == null)
             {
                 if (ShellLinks.AppAction != null && Path.StartsWith(@"shell:AppsFolder\", StringComparison.OrdinalIgnoreCase))
                     return false;
-                Process.Start(new ProcessStartInfo(Path) { UseShellExecute = true })?.Dispose();
+                ShellLinks.Open(Path);
             }
             ShellLinks.Launched(Path);
             return true;
@@ -55,7 +57,13 @@ public sealed class StartApps
 public static class ShellLinks
 {
     internal static Func<CancellationToken, Task<IReadOnlyList<StartUsage>>>? UsageBroker { get; set; }
-    internal static Func<string, string, bool>? AppAction { get; set; }
+    internal static Func<string, string, bool?>? AppAction { get; set; }
+
+    internal static void Open(string path) =>
+        Process.Start(new ProcessStartInfo(path) { UseShellExecute = true, ErrorDialog = true })?.Dispose();
+
+    internal static bool IsProgramShortcut(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms";
     public static string Icon(string parsingName) => "shell-icon:" + parsingName;
 
     /// <summary>Shortcuts from the current user's and shared Start menu Programs folders.</summary>
@@ -71,7 +79,7 @@ public static class ShellLinks
             .Select(Environment.GetFolderPath)
             .Where(Directory.Exists)
             .SelectMany(folder => Directory.EnumerateFiles(folder, "*", options))
-            .Where(path => Path.GetExtension(path).ToLowerInvariant() is ".lnk" or ".url" or ".appref-ms")
+            .Where(IsProgramShortcut)
             .Select(path => new ShellLink(Path.GetFileNameWithoutExtension(path), path))
             .Concat(Packages)
             .OrderBy(link => link.Name, StringComparer.CurrentCultureIgnoreCase)

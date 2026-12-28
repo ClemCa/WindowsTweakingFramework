@@ -30,10 +30,18 @@ internal sealed class StartAppBroker(GuardChannel usage, GuardChannel launch)
         catch (JsonException e) { throw new IOException("Invalid Start usage response.", e); }
     }
 
-    internal bool Invoke(string action, string path)
+    internal bool? Invoke(string action, string path)
     {
         if (path.Length is 0 or > MaxPathLength) return false;
-        try { return launch.RequestAsync(action + "\n" + path).GetAwaiter().GetResult() == "ok"; }
+        try
+        {
+            return launch.RequestAsync(action + "\n" + path).GetAwaiter().GetResult() switch
+            {
+                "ok" => true,
+                "" => null, // Not a brokered item. The caller can open it at its own integrity.
+                _ => false
+            };
+        }
         catch (IOException) { return false; }
     }
 
@@ -50,24 +58,25 @@ internal sealed class StartAppBroker(GuardChannel usage, GuardChannel launch)
         if (!launch || request.Split('\n', 2) is not [var action, var path] ||
             action is not ("launch" or "location" or "properties"))
             throw new InvalidDataException("Unknown Start app request.");
-        return await InvokeInstalledAsync(action, path, token).ConfigureAwait(false) ? "ok" : "";
+        try { return await InvokeInstalledAsync(action, path, token).ConfigureAwait(false) ? "ok" : ""; }
+        catch (System.ComponentModel.Win32Exception) when (action == "launch")
+        {
+            // Windows already handled the error or the user cancelled. Never retry the same launch.
+            return "failed";
+        }
     }
 
     private static async Task<bool> InvokeInstalledAsync(string action, string path, CancellationToken token)
     {
         if (path.Length is 0 or > MaxPathLength || path.Any(char.IsControl)) return false;
         bool packaged = path.StartsWith(AppsFolder, StringComparison.OrdinalIgnoreCase);
-        if (packaged)
-        {
-            if (path.Length > AppsFolder.Length + 128 || !PackagedId.IsMatch(path[AppsFolder.Length..])) return false;
-        }
-        else if (!path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!packaged && !ShellLinks.IsProgramShortcut(path)) return false;
 
         static bool Matches(ShellLink entry, string path) =>
             string.Equals(entry.Path, path, StringComparison.OrdinalIgnoreCase);
         ShellLink? known = packaged && action != "launch" ? null :
             ShellLinks.Programs().FirstOrDefault(entry => Matches(entry, path));
-        if (!packaged && known == null && action != "launch")
+        if (!packaged && known == null)
             known = ShellLinks.TaskbarPins().FirstOrDefault(entry => Matches(entry, path));
         if (known == null)
         {
@@ -87,23 +96,28 @@ internal sealed class StartAppBroker(GuardChannel usage, GuardChannel launch)
 
         if (packaged)
         {
-            // The exporter checked this ID against Get-StartApps; activate only that AppsFolder item.
-            if (known.Target == null || !PackagedId.IsMatch(known.Target) ||
-                !known.Path.Equals(AppsFolder + known.Target, StringComparison.OrdinalIgnoreCase) ||
-                !HasInstalledPackage(known.Target[..known.Target.IndexOf('!')]))
+            // The exporter checked this exact shell item against Get-StartApps.
+            if (known.Target == null || !known.Path.Equals(AppsFolder + known.Target, StringComparison.OrdinalIgnoreCase))
                 return false;
-            if (action != "launch")
+            if (action == "launch")
             {
-                if (known.PackageFile is not { Length: > 3 } file || file[1] != ':' || file[2] != '\\' ||
-                    !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return false;
-                return Inspect(action, file);
+                ShellLinks.Open(known.Path);
+                return true;
             }
-            using var app = Process.Start(new ProcessStartInfo(AppsFolder + known.Target) { UseShellExecute = true });
-            return true;
+            if (!PackagedId.IsMatch(known.Target) || !HasInstalledPackage(known.Target[..known.Target.IndexOf('!')]) ||
+                known.PackageFile is not { Length: > 3 } file || file[1] != ':' || file[2] != '\\' ||
+                !file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return false;
+            return Inspect(action, file);
         }
 
         using var shortcut = StartAppFile.Open(known.Path);
         if (shortcut == null) return false;
+        if (action == "launch")
+        {
+            ShellLinks.Open(shortcut.Path);
+            return true;
+        }
+        if (!shortcut.Path.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)) return Inspect(action, shortcut.Path);
         var type = Type.GetTypeFromProgID("WScript.Shell");
         if (type == null) return false;
         dynamic shell = Activator.CreateInstance(type)!;
@@ -112,23 +126,9 @@ internal sealed class StartAppBroker(GuardChannel usage, GuardChannel launch)
             dynamic link = shell.CreateShortcut(shortcut.Path);
             try
             {
-                // Do not execute the shortcut itself or honor shortcut arguments, verbs or working directories.
                 string target = Environment.ExpandEnvironmentVariables((string)link.TargetPath);
-                if (action != "launch")
-                {
-                    using var file = target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? StartAppFile.Open(target) : null;
-                    return Inspect(action, file?.Path ?? shortcut.Path);
-                }
-                if (!string.IsNullOrEmpty((string)link.Arguments)) return false;
-                if (!target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return false;
-                using var executable = StartAppFile.Open(target);
-                if (executable == null) return false;
-                using var process = Process.Start(new ProcessStartInfo(executable.Path)
-                {
-                    UseShellExecute = false,
-                    WorkingDirectory = System.IO.Path.GetDirectoryName(executable.Path)!
-                });
-                return process != null;
+                using var file = target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? StartAppFile.Open(target) : null;
+                return Inspect(action, file?.Path ?? shortcut.Path);
             }
             finally { Marshal.ReleaseComObject(link); }
         }

@@ -34,7 +34,10 @@ var popular = apps.Popular.Take(5);      // most launches first
 ```
 
 `ShellLinks` lives in `WindowsTweakingFramework.Windows`. Recent and popular rank
-Start pins with known activity. Call `link.Launch()` to open one. Windows
+Start pins with known activity. Call `link.Launch()` to open one. The Windows
+shell opens the original item and handles errors, including missing targets.
+Success means Windows accepted the request; opening a folder or activating an
+existing window may not start a new process. Windows
 UserAssist data is optional and incomplete. The framework remembers successful
 launches of known pins locally in `settings-start-history.json`, keeping a count
 and last launch time per path. It takes the higher count when Windows reports

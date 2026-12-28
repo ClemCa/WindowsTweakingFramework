@@ -16,7 +16,7 @@ Windows normally prevents the runtime from writing to higher-integrity objects. 
 - [Guard requests](../TaskbarHost/GuardChannel.cs) start `TaskbarGuard.exe` when a plugin asks to replace Explorer’s taskbars.
 - The supervisor registers tray icons, confirms sign-in changes, allocates low-integrity plugin folders and manages approved desktop processes.
 - The runtime can request a core update check or change its schedule. Only the supervisor downloads releases from the fixed HTTPS origin, verifies the manifest against its pinned public key, asks for consent and installs the verified ZIP. The runtime cannot supply a URL, executable path or approval. A dedicated pipe tells the runtime when to shut down for a verified update.
-- Start requests return pins, packaged apps and usage data. The supervisor can launch recognized installed apps, reveal their files in Explorer, or open their Windows properties. It checks shortcuts and targets and accepts no command-line arguments from plugins. A plugin can trigger these actions without a click.
+- Start requests return pins, packaged apps and usage data. The supervisor matches requests against Start and taskbar entries and checks the shortcut file before passing it to Windows. Windows resolves the target, arguments, working directory and file association stored in the shortcut. Plugins cannot supply additional arguments, but can trigger a known shortcut without a click. Only keep shortcuts you trust in these locations. The supervisor can also reveal files in Explorer or open their Windows properties.
 
 Each launch uses new pipe names. The channels check process identity and accept a fixed set of requests. A plugin cannot use these channels to run an arbitrary command or write a file as the supervisor.
 
