@@ -67,7 +67,7 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
                 signer = cert.GetNameInfo(X509NameType.SimpleName, false) + " (unverified)";
             }
             catch (CryptographicException) { }
-            if (!PermissionDialog.Allow(grant.Name, $"{plugin.Id}  •  {plugin.Version}", signer, source, hash))
+            if (!HostDialog.Allow(grant.Name, $"{plugin.Id}  •  {plugin.Version}", signer, source, hash))
                 throw new UnauthorizedAccessException("Desktop access declined.");
             using var grants = Registry.CurrentUser.CreateSubKey(Grants);
             grants.SetValue(build.ToString("N"), JsonSerializer.Serialize(grant));

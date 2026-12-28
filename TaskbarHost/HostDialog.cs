@@ -3,15 +3,19 @@ using WindowsTweakingFramework.Drawing;
 using WindowsTweakingFramework.Rendering;
 using static WindowsTweakingFramework.Rendering.Chrome;
 
-// Keep consent in the registering process. Never forward a decision from the plugin runtime.
-internal sealed class PermissionDialog
+// Consent stays in the registering process or supervisor, outside the plugin runtime.
+internal sealed class HostDialog(string heading, string subtitle, string dismiss, string? accept = null)
 {
     private const int Width = 532;
     private const string Title = "Windows Tweaking Framework";
     private readonly AutoResetEvent wake = new(false);
     private readonly List<(string Text, PixelRect Rect, int Size, Typeface? Face, bool Muted)> lines = [];
-    private readonly PixelRect[] buttons = new PixelRect[2];
-    private readonly string[] labels = ["Do not run", "Allow"];
+    private readonly PixelRect[] buttons = new PixelRect[accept == null ? 1 : 2];
+    private readonly string[] labels = accept == null ? [dismiss] : [dismiss, accept];
+    internal string? Details { get; init; }
+    private (string Publisher, string Source, string Hash)? permission;
+    private int percent, displayed = -1, focus;
+    private Task? operation;
     private nint window;
     private BarRenderer renderer = null!;
     private DrawChain canvas = null!;
@@ -22,28 +26,44 @@ internal sealed class PermissionDialog
     private int invoked = -1;
     private bool dirty = true;
 
-    internal static bool Allow(string name, string identity, string publisher, string source, string hash)
+    internal static bool Allow(string name, string identity, string publisher, string source, string hash) =>
+        new HostDialog(name, identity, "Do not run", "Allow") { permission = (publisher, source, hash) }.Show();
+
+    private void Wake()
     {
-        var dialog = new PermissionDialog();
-        NativeWindow.Procedure callback = dialog.Message;
+        try { wake.Set(); } catch (ObjectDisposedException) { }
+    }
+
+    internal void Report(int value)
+    {
+        if (Interlocked.Exchange(ref percent, value) != value) Wake();
+    }
+
+    internal bool Show(CancellationToken token = default, Task? progress = null)
+    {
+        NativeWindow.Procedure callback = Message;
         try
         {
-            return dialog.Show(callback, name, identity, publisher, source, hash);
+            using var registration = token.Register(Wake);
+            operation = progress;
+            progress?.ConfigureAwait(false).GetAwaiter().OnCompleted(Wake);
+            return Run(callback, token);
         }
         finally
         {
-            dialog.automation?.Disconnect();
-            dialog.renderer?.Dispose();
-            if (dialog.window != 0) NativeWindow.DestroyWindow(dialog.window);
-            dialog.wake.Dispose();
+            automation?.Disconnect();
+            renderer?.Dispose();
+            if (window != 0) NativeWindow.DestroyWindow(window);
+            wake.Dispose();
             GC.KeepAlive(callback);
         }
     }
 
-    private bool Show(NativeWindow.Procedure callback, string name, string identity, string publisher, string source, string hash)
+    private bool Run(NativeWindow.Procedure callback, CancellationToken token)
     {
-        // NOACTIVATE | NOREDIRECTIONBITMAP | TOOLWINDOW | TOPMOST
-        window = NativeWindow.CreateWindowExW(0x08200088, "STATIC", Title, 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0);
+        // Show without stealing focus. Update windows can take keyboard focus on click.
+        window = NativeWindow.CreateWindowExW(permission != null ? 0x08200088u : 0x00200088u,
+            "STATIC", Title, 0x80000000, 0, 0, 1, 1, 0, 0, 0, 0);
         if (window == 0 || !NativeWindow.SetWindowSubclass(window, callback, 1, 0)) return false;
         var (monitor, dpi) = NativeWindow.Monitor(window);
         float scale = Math.Min(dpi, (monitor.WorkRight - monitor.WorkLeft - 16f) / Width);
@@ -72,22 +92,45 @@ internal sealed class PermissionDialog
                 y += line;
             }
         }
-        Paragraph(name, 22, 30, 24, Semibold);
-        Paragraph(identity, 13, 21, 24, muted: true);
-        y += 14;
-        Paragraph("Allow desktop access?", 16, 25, 24, Semibold);
-        Paragraph("This build can read and change your files, manage windows, register global shortcuts and launch programs. It runs with your account’s permissions, without administrator access.", 14, 21, 24);
+        Paragraph(heading, 22, 30, 24, Semibold);
+        Paragraph(subtitle, 13, 21, 24, muted: true);
+        if (permission != null)
+        {
+            y += 14;
+            Paragraph("Allow desktop access?", 16, 25, 24, Semibold);
+            Paragraph("This build can read and change your files, manage windows, register global shortcuts and launch programs. It runs with your account’s permissions, without administrator access.", 14, 21, 24);
+        }
         float panel = y + 16;
-        y = panel + 11;
-        Paragraph($"Publisher: {publisher}", 13, 20, 38, Semibold);
-        Paragraph(source, 12, 18, 38, muted: true);
-        y += 7;
-        Paragraph("SHA-256", 12, 17, 38, Semibold);
-        Paragraph(hash, 12, 18, 38, new("Consolas"), muted: true);
-        y += 13;
-        float panelHeight = y - panel;
-        buttons[0] = new(24, y + 18, 236, 38);
-        buttons[1] = new(272, y + 18, 236, 38);
+        if (permission is { } grant)
+        {
+            y = panel + 11;
+            Paragraph($"Publisher: {grant.Publisher}", 13, 20, 38, Semibold);
+            Paragraph(grant.Source, 12, 18, 38, muted: true);
+            y += 7;
+            Paragraph("SHA-256", 12, 17, 38, Semibold);
+            Paragraph(grant.Hash, 12, 18, 38, new("Consolas"), muted: true);
+            y += 13;
+        }
+        else if (!string.IsNullOrWhiteSpace(Details))
+        {
+            y = panel + 12;
+            Paragraph("What’s new", 14, 24, 38, Semibold);
+            int limit = lines.Count + 9;
+            foreach (var line in Details.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+            {
+                Paragraph(line, 14, 21, 38);
+                if (lines.Count <= limit) continue;
+                y -= (lines.Count - limit) * 21;
+                lines.RemoveRange(limit, lines.Count - limit);
+                Paragraph("…", 14, 21, 38, muted: true);
+                break;
+            }
+            y += 12;
+        }
+        else if (operation != null) y = panel + 66;
+        float panelHeight = Math.Max(0, y - panel);
+        for (int i = 0; i < buttons.Length; i++)
+            buttons[i] = new(24 + i * 248, y + 18, buttons.Length == 1 ? 484 : 236, 38);
         float height = y + 78;
         scale = Math.Min(scale, (monitor.WorkBottom - monitor.WorkTop - 16f) / height);
         if (scale < .75f) return false;
@@ -101,14 +144,23 @@ internal sealed class PermissionDialog
         AutomationRect Bounds(PixelRect r) => new(x + r.X * scale, top + r.Y * scale, r.Width * scale, r.Height * scale);
         automation = new(window, new(x, top, w, h), (id, invoke) =>
         {
-            if (!invoke || id is not (0 or 1) || ready == 0 || Environment.TickCount64 < ready) return;
+            if (!invoke || (uint)id >= buttons.Length || ready == 0 || Environment.TickCount64 < ready) return;
             Interlocked.CompareExchange(ref invoked, id, -1);
-            try { wake.Set(); } catch (ObjectDisposedException) { }
+            Wake();
         }, Title);
-        automation.Update([..lines.Select((line,i) => new AutomationElement.Info(i+2,line.Text,Bounds(line.Rect),false,false)),
-            new(0,labels[0],Bounds(buttons[0]),true,false), new(1,labels[1],Bounds(buttons[1]),true,false)]);
         while (decision == null)
         {
+            if (token.IsCancellationRequested) return false;
+            if (operation?.IsCompleted == true) return true;
+            if (displayed != Volatile.Read(ref percent))
+            {
+                displayed = Volatile.Read(ref percent);
+                List<AutomationElement.Info> elements = [..lines.Select((line,i) => new AutomationElement.Info(i+2,line.Text,Bounds(line.Rect),false,false))];
+                if (operation != null) elements.Add(new(lines.Count + 2, Status, Bounds(new(38, panel, 456, panelHeight)), false, false));
+                for (int i = 0; i < buttons.Length; i++) elements.Add(new(i, labels[i], Bounds(buttons[i]), true, false));
+                automation.Update(elements);
+                dirty = true;
+            }
             if (dirty)
             {
                 Draw(panel, panelHeight);
@@ -116,15 +168,17 @@ internal sealed class PermissionDialog
             }
             if (ready == 0)
             {
-                ready = Environment.TickCount64 + 500;
+                ready = Environment.TickCount64 + (buttons.Length == 2 ? 500 : 0);
                 NativeWindow.ShowWindow(window, 4); // SW_SHOWNOACTIVATE
             }
             NativeWindow.Wait(wake);
             NativeWindow.Pump();
             if (Volatile.Read(ref invoked) >= 0) decision ??= invoked == 1;
         }
-        return decision == true;
+        return decision == true && !token.IsCancellationRequested;
     }
+
+    private string Status => displayed == 100 ? "Verifying and installing…" : $"Downloading…  {displayed}%";
 
     private void Draw(float panel, float height)
     {
@@ -133,12 +187,18 @@ internal sealed class PermissionDialog
         c.Rectangle(.5f, .5f, Width - 1, c.Height - 1, hc?.Background ?? Navy, hc?.Text ?? Border, cornerRadius: 16);
         Mark(c, 24, 20, 26);
         c.Text(Title, new(61, 20, Width - 90, 26), 14, hc?.Text ?? Cyan, Semibold, Alignment.Left);
-        c.Rectangle(24, panel, Width - 48, height, hc?.Background ?? Panel, hc?.Text ?? Divider, cornerRadius: 10);
+        if (height > 0) c.Rectangle(24, panel, Width - 48, height, hc?.Background ?? Panel, hc?.Text ?? Divider, cornerRadius: 10);
+        if (operation != null)
+        {
+            c.Text(Status, new(38, panel + 10, 456, 22), 14, hc?.Text ?? Foreground, Semibold, Alignment.Left);
+            c.Rectangle(38, panel + 42, 456, 6, hc?.Text ?? Divider, cornerRadius: 3);
+            if (displayed > 0) c.Rectangle(38, panel + 42, 456f * displayed / 100, 6, hc?.Highlight ?? Cyan, cornerRadius: 3);
+        }
         foreach (var line in lines)
             c.Text(line.Text, line.Rect, line.Size, hc?.Text ?? (line.Muted ? Muted : Foreground), line.Face, Alignment.Left);
-        for (int i = 0; i < 2; i++)
+        for (int i = 0; i < buttons.Length; i++)
         {
-            bool hot = i == hover;
+            bool hot = i == hover || (hover < 0 && i == focus && NativeWindow.GetForegroundWindow() == window);
             var fill = i == 0 ? hot ? Selected : Tile : hot ? new Color(147, 228, 255) : Cyan;
             c.Rectangle(buttons[i], hc == null ? fill : hot ? hc.Highlight : hc.Background,
                 hc?.Text ?? (i == 0 ? Border : Cyan), cornerRadius: 8);
@@ -152,7 +212,13 @@ internal sealed class PermissionDialog
     {
         switch (message)
         {
-            case 0x21: return 3; // MA_NOACTIVATE
+            case 0x21: return permission != null ? 3 : 1;
+            case 0x7 or 0x8: dirty = true; break;
+            case 0x100 when permission == null && ready != 0:
+                if (w == 27) decision = false;
+                if (w is 9 or 37 or 39) { focus = (focus + 1) % buttons.Length; hover = -1; dirty = true; }
+                if (w is 13 or 32 && Environment.TickCount64 >= ready) decision ??= focus == 1;
+                return 0;
             case 0x84: return 1;
             case 0xF: NativeWindow.ValidateRect(hwnd, 0); return 0;
             case 0x14: return 1;

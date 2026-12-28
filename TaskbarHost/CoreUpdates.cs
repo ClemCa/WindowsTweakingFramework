@@ -53,7 +53,7 @@ internal sealed class CoreUpdates(Guid? trial)
                 token.ThrowIfCancellationRequested();
                 if (release == null)
                 {
-                    if (manual) UpdateDialog.Notify("No newer version is available.");
+                    if (manual) UpdateDialog.Notify("No newer version is available.", token);
                     return;
                 }
                 timeout.CancelAfter(Timeout.Infinite);
@@ -71,7 +71,7 @@ internal sealed class CoreUpdates(Guid? trial)
                 Program.Log("updates", e.ToString());
                 if (manual || accepted)
                     UpdateDialog.Notify(accepted ? "The update could not be installed. Your current build is unchanged."
-                        : "Could not check for updates. Please try again later.");
+                        : "Could not check for updates. Please try again later.", token);
             }
             finally { Volatile.Write(ref checking, 0); }
         });
