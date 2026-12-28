@@ -33,7 +33,7 @@ Choose **Settings → General → Start with Windows** to install a per-user cop
 
 ## Build a plugin
 
-For a display plugin, start with [C#](docs/PluginDevelopment.md) or [Go and TypeScript](docs/Bindings.md). For desktop access, see the [C# desktop example](docs/PrivilegeSeparation.md#desktop-plugins) or [Go and TypeScript packaging instructions](docs/Bindings.md#desktop-plugins). Framework 1.0.1 and both SDKs use [API 1](docs/Compatibility.md).
+For a display plugin, start with [C#](docs/PluginDevelopment.md) or [Go and TypeScript](docs/Bindings.md). For desktop access, see the [C# desktop example](docs/PrivilegeSeparation.md#desktop-plugins) or [Go and TypeScript packaging instructions](docs/Bindings.md#desktop-plugins). Framework 1.0.2 and both SDKs use [API 1](docs/Compatibility.md).
 
 | Example | What to look for |
 | --- | --- |

@@ -41,7 +41,7 @@ public class BindingTests
     [Fact]
     public void ChecksApiBeforeCreatingPlugins()
     {
-        Assert.Equal("1.0.1", Framework.Version);
+        Assert.Equal("1.0.2", Framework.Version);
         Assert.Equal(Framework.Version, CoreRelease.Current.ToString(3));
         Assert.Equal(Framework.Version + ".0",
             System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Framework).Assembly.Location).FileVersion);
