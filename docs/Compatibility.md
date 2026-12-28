@@ -4,6 +4,7 @@ The **framework version** identifies a release. The **API version** identifies t
 
 | Framework release | Supported plugin APIs | Default C# API | Go SDK | TypeScript SDK |
 | --- | --- | --- | --- | --- |
+| 1.0.1 | 1 | 1 | 1.0.1 (API 1) | 1.0.1 (API 1) |
 | 1.0.0 | 1 | 1 | 1.0.0 (API 1) | 1.0.0 (API 1) |
 
 ## Choosing a version
