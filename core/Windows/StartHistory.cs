@@ -11,7 +11,7 @@ internal sealed class StartHistory(LocalSettingsStore store)
     private readonly HashSet<string> pinned = new(StringComparer.OrdinalIgnoreCase);
     private Task? load;
     internal Task Saved { get; private set; } = Task.CompletedTask;
-    private readonly record struct Entry(uint Count, long Time);
+    private readonly record struct Entry(uint PinCount, long Time);
 
     internal async Task<IReadOnlyList<StartUsage>> MergeAsync(IReadOnlyList<StartUsage> usage)
     {
@@ -27,9 +27,12 @@ internal sealed class StartHistory(LocalSettingsStore store)
                 string path = item.Link.Path;
                 if (!pinned.Add(path)) continue;
                 var previous = history.GetValueOrDefault(path);
-                var current = new Entry(Math.Max(previous.Count, item.Launches), previous.Time);
+                // Older saved Count values included app-wide activity. A local timestamp
+                // still proves at least one successful launch of this exact pin.
+                uint floor = previous.Time > 0 ? Math.Max(1u, previous.PinCount) : previous.PinCount;
+                var current = new Entry(Math.Max(floor, item.Launches), previous.Time);
                 history[path] = current;
-                merged.Add(new(item.Link, current.Count, Math.Max(previous.Time, item.LastLaunchFileTime)));
+                merged.Add(new(item.Link, current.PinCount, Math.Max(previous.Time, item.LastLaunchFileTime)));
             }
             return merged;
         }
@@ -40,7 +43,7 @@ internal sealed class StartHistory(LocalSettingsStore store)
         lock (gate)
         {
             if (!pinned.Contains(path)) return false;
-            uint count = history[path].Count;
+            uint count = history[path].PinCount;
             history[path] = new(count == uint.MaxValue ? count : count + 1, DateTime.UtcNow.ToFileTimeUtc());
             var snapshot = history.Where(p => p.Value.Time > 0 && pinned.Contains(p.Key)).ToDictionary();
             Saved = SaveAsync(Saved, snapshot);

@@ -38,7 +38,9 @@ Start pins with known activity. Call `link.Launch()` to open one. The Windows
 shell opens the original item and handles errors, including missing targets.
 Success means Windows accepted the request; opening a folder or activating an
 existing window may not start a new process. Windows
-UserAssist data is optional and incomplete. The framework remembers successful
+UserAssist data is optional and incomplete. Only records for the shortcut itself
+count. Executable and app-ID totals can include other links, so pins identified
+by app ID use only direct framework launches. The framework remembers successful
 launches of known pins locally in `settings-start-history.json`, keeping a count
 and last launch time per path. It takes the higher count when Windows reports
 the same launch. `ShellLinks.Programs()` lists Start shortcuts plus packaged apps

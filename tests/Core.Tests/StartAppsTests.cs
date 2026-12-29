@@ -60,6 +60,32 @@ public class StartAppsTests
     }
 
     [Fact]
+    public async Task FolderLinksDoNotCreditTheAppThatOpensThem()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new LocalSettingsStore(temp.Path);
+        const string id = "Microsoft.Windows.Explorer";
+        ShellLink explorer = new("Explorer", @"shell:AppsFolder\" + id, id);
+        ShellLink folder = new("Projects", @"C:\Links\Projects.lnk");
+        ShellLink editor = new("Editor", @"shell:AppsFolder\Editor", "Editor");
+        var names = ShellLinks.ShortcutNames([explorer, folder, editor]);
+        Assert.Equal(folder.Path, names[folder.Path]);
+        Assert.DoesNotContain(id, names.Keys);
+        Assert.DoesNotContain("Editor", names.Keys);
+
+        await store.WriteAsync("start-history", new Dictionary<string, object>
+            { [explorer.Path] = new { Count = 500, Time = 42L } });
+        var history = new StartHistory(store);
+        StartUsage[] pins = [new(explorer, 0, 0), new(folder, 0, 0)];
+        await history.MergeAsync(pins);
+        Assert.True(history.Record(folder.Path));
+        await history.Saved;
+        var usage = await new StartHistory(store).MergeAsync(pins);
+        Assert.Equal(new StartUsage(explorer, 1, 42), usage[0]);
+        Assert.Equal(1u, usage[1].Launches);
+    }
+
+    [Fact]
     public async Task LocalLaunchesPersistWithoutDoubleCountingWindows()
     {
         using var temp = new TemporaryDirectory();

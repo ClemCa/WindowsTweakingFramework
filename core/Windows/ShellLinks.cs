@@ -92,7 +92,6 @@ public static class ShellLinks
         @"Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar");
     private static readonly Lock Gate = new();
     internal static volatile ShellLink[] Packages = [];
-    private static readonly Dictionary<string, string> Targets = new(StringComparer.OrdinalIgnoreCase);
     private static Task<ShellLink[]?>? export;
     private static DateTime stamp;
     private static long lastExport;
@@ -139,7 +138,7 @@ public static class ShellLinks
         var launches = History(pins);
         var result = pins.DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).Select(pin =>
         {
-            var history = launches.GetValueOrDefault(pin.Target ?? pin.Path);
+            var history = launches.GetValueOrDefault(pin.Path);
             return new StartUsage(pin, history.Count, history.Time);
         }).ToArray();
         return await Usage.MergeAsync(result).ConfigureAwait(false);
@@ -224,7 +223,6 @@ public static class ShellLinks
             }
             if (process.ExitCode != 0) return null;
             List<ShellLink> pins = [], packages = [];
-            Dictionary<string, string> targets = new(StringComparer.OrdinalIgnoreCase);
             foreach (string line in (await output.ConfigureAwait(false)).Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
                 if (line.TrimEnd('\r').Split('\t', 3) is not [var kind, var path, var value]) continue;
@@ -233,7 +231,6 @@ public static class ShellLinks
                     var fields = value.Split('\t', 2);
                     pins.Add(new(Path.GetFileNameWithoutExtension(path), path)
                         { Description = Description(fields.ElementAtOrDefault(1), fields[0]) });
-                    if (fields[0].Length > 0) targets[path] = fields[0];
                 }
                 else if (kind is "app" or "pin")
                 {
@@ -247,11 +244,6 @@ public static class ShellLinks
                 }
             }
             Packages = [.. packages];
-            lock (Gate)
-            {
-                Targets.Clear();
-                foreach (var pair in targets) Targets.Add(pair.Key, pair.Value);
-            }
             return [.. pins];
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception) { return null; }
@@ -304,11 +296,8 @@ public static class ShellLinks
 
     private const string Assist = @"Software\Microsoft\Windows\CurrentVersion\Explorer\UserAssist";
 
-    // UserAssist is optional and undocumented. Only consume known Windows 10/11 records.
-    private static Dictionary<string, (uint Count, long Time)> History(ShellLink[] pins)
+    internal static Dictionary<string, string> ShortcutNames(ShellLink[] pins)
     {
-        Dictionary<string, (uint Count, long Time)> times = new(StringComparer.OrdinalIgnoreCase);
-        if (!OperatingSystem.IsWindows()) return times;
         var folders = new[]
         {
             (Environment.SpecialFolder.Programs, "{A77F5D77-2E2B-44C3-A6A2-ABA601054A51}"),
@@ -316,21 +305,29 @@ public static class ShellLinks
             (Environment.SpecialFolder.StartMenu, "{625B53C3-AB48-4EC1-BA1F-A1EF4146FC19}"),
             (Environment.SpecialFolder.CommonStartMenu, "{A4115719-D62E-491D-AA7C-E74B8BE3B067}")
         };
-        // Query only names corresponding to actual pins. UserAssist names are ROT13.
+        // Executable and app-ID totals include other links that open the same app.
         Dictionary<string, string> names = new(StringComparer.OrdinalIgnoreCase);
         foreach (var pin in pins)
         {
-            var path = pin.Target ?? pin.Path;
-            names[path] = path;
             if (pin.Target != null) continue;
-            lock (Gate)
-                if (Targets.TryGetValue(path, out var target)) names.TryAdd(target, path);
+            var path = pin.Path;
+            names[path] = path;
             foreach (var (folder, id) in folders)
             {
                 string prefix = Environment.GetFolderPath(folder) + '\\';
                 if (path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) names[id + "\\" + path[prefix.Length..]] = path;
             }
         }
+        return names;
+    }
+
+    // UserAssist is optional and undocumented. Only consume known Windows 10/11 records.
+    private static Dictionary<string, (uint Count, long Time)> History(ShellLink[] pins)
+    {
+        Dictionary<string, (uint Count, long Time)> times = new(StringComparer.OrdinalIgnoreCase);
+        if (!OperatingSystem.IsWindows()) return times;
+        var names = ShortcutNames(pins);
+        if (names.Count == 0) return times;
         try
         {
             using var root = Registry.CurrentUser.OpenSubKey(Assist);
