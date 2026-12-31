@@ -123,7 +123,7 @@ internal static class WindowsStartup
     {
         // Only ship the framework-dependent host and guard, never adjacent plugins.
         string[] files = [
-            "TaskbarHost.exe", "TaskbarHost.dll", "TaskbarHost.deps.json", "TaskbarHost.runtimeconfig.json",
+            "TaskbarHost.exe", "TaskbarHost.dll", "TaskbarHost.deps.json", "TaskbarHost.runtimeconfig.json", "wtf.exe",
             "TaskbarGuard.exe", "TaskbarGuard.dll", "TaskbarGuard.deps.json", "TaskbarGuard.runtimeconfig.json",
             "TaskbarDesktop.exe", "TaskbarDesktop.dll", "TaskbarDesktop.deps.json", "TaskbarDesktop.runtimeconfig.json",
             "WindowsTweakingFramework.Core.dll", "BouncyCastle.Cryptography.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
@@ -133,7 +133,7 @@ internal static class WindowsStartup
         foreach (string file in files.Append("ExplorerTrayHook.dll"))
         {
             string path = Path.Combine(source, file);
-            if (file == "ExplorerTrayHook.dll" && !File.Exists(path)) continue;
+            if ((file is "ExplorerTrayHook.dll" or "wtf.exe") && !File.Exists(path)) continue;
             File.Copy(path, Path.Combine(folder, file));
         }
     }

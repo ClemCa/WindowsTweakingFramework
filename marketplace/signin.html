@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WTF CLI · Sign in</title>
+<style nonce="{{.Nonce}}">
+  * { box-sizing: border-box }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; padding: 20px;
+    background: #10151c; color: #f2f6fa; font: 16px/1.5 system-ui, sans-serif }
+  main { width: min(100%, 430px); padding: clamp(22px, 6vw, 36px); border: 1px solid #35404b;
+    border-radius: 20px; background: #1a212b; box-shadow: 0 16px 48px #0003 }
+  strong { color: #77def3; font: bold 15px monospace }
+  h1 { font-size: 24px; line-height: 1.25; margin: 24px 0 12px }
+  p { color: #c3cdd8; margin: 0 }
+</style>
+<main>
+  <strong>&gt;_ WTF CLI</strong>
+  {{if .Success}}
+  <h1>Signed in with ClemSSO</h1>
+  <p>You can close this tab and return to your terminal.</p>
+  {{else}}
+  <h1>Sign-in cancelled</h1>
+  <p>You can close this tab. Run <code>wtf login</code> to try again.</p>
+  {{end}}
+</main>
+</html>

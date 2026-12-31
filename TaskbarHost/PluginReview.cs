@@ -7,6 +7,10 @@ internal sealed record PluginReview(string Heading, string Identity, string Deta
         string identity = $"{next.Id}   •   {(next.Desktop ? "Desktop" : "Display")}   •   " +
             (current == null ? next.Version : $"{current.Version} → {next.Version}");
         List<string> changes = [];
+        if (current is { LocalApproval: true })
+            return new($"Replace local {current.Name}?", identity,
+                $"Local: {current.Id} (unsigned)\nVerified release: {next.Id}\n" +
+                "The local copy will be removed after the replacement starts.", "Replace");
         bool author = current != null && current.AuthorKey != next.AuthorKey;
         bool plugin = current != null && current.PluginKey != next.PluginKey;
         if (author) Change("Author", current!.AuthorKey, next.AuthorKey);

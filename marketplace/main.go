@@ -245,9 +245,9 @@ func (m *market) routes() http.Handler {
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })
 	add("POST /auth/login", m.login)
+	add("GET /auth/start", m.startLogin)
 	add("GET /auth/status", m.status)
 	add("GET /auth/callback", m.callback)
-	add("POST /auth/callback", m.approve)
 	add("POST /auth/pin", m.setPIN)
 	add("POST /auth/refresh", m.refresh)
 	add("POST /auth/logout", m.logout)

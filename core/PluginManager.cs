@@ -1,13 +1,19 @@
 namespace WindowsTweakingFramework;
 
 internal enum PluginState { Disabled, Starting, Enabled, Failed }
+internal enum CliStatus { Missing, Available, OnPath }
 internal sealed record PluginStatus(string Id, string Name, PluginState State)
 {
     internal bool Enabled => State == PluginState.Enabled;
 }
 
 internal sealed record MarketplaceItem(string Id, string Name, string Version, bool Desktop, string Description,
-    double Rating, long RatingCount, string? InstalledVersion, bool SameRelease);
+    double Rating, long RatingCount, string? InstalledVersion, bool SameRelease,
+    bool SwitchProvider = false, string? LocalId = null, bool LocalBuild = false)
+{
+    internal bool HasUpdate => InstalledVersion != null && !SameRelease &&
+        System.Version.Parse(InstalledVersion) < System.Version.Parse(Version);
+}
 internal sealed record MarketplacePage(IReadOnlyList<MarketplaceItem> Items, int Page, int Total, bool HasNext);
 
 internal interface IPluginManagement
@@ -18,6 +24,8 @@ internal interface IPluginManagement
     bool AutomaticUpdates { get; }
     Task SetAutomaticUpdatesAsync(bool enabled);
     Task CheckForUpdatesAsync(CancellationToken token);
+    CliStatus Cli { get; }
+    Task<string> AddCliAsync(CancellationToken token);
     Task<IReadOnlyList<PluginStatus>> ListAsync();
     Task SetEnabledAsync(string id, bool enabled);
     Task<MarketplacePage> SearchMarketplaceAsync(string filter, int page, CancellationToken token);

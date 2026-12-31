@@ -1,6 +1,7 @@
 package main
 
 import (
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"html/template"
@@ -13,8 +14,8 @@ import (
 )
 
 // Pending PKCE state is intentionally short-lived and never written to disk.
-// The user must confirm the code displayed in their local CLI in the browser;
-// following somebody else's sign-in link alone cannot authorize their CLI.
+// OAuth state binds the browser callback to the device that started login.
+// Only that CLI holds the separate credential used to collect the session.
 type pendingLogins struct {
 	sync.Mutex
 	devices map[string]*pending
@@ -22,11 +23,12 @@ type pendingLogins struct {
 }
 
 type pending struct {
-	state, verifier, userCode, confirmation, account, status string
-	expires                                                  int64
+	state, verifier, account, status string
+	expires, deadline                int64
 }
 
 const loginTime = 10 * time.Minute
+const linkTime = time.Minute
 
 func (m *market) login(w http.ResponseWriter, _ *http.Request) error {
 	p := &m.logins
@@ -40,28 +42,55 @@ func (m *market) login(w http.ResponseWriter, _ *http.Request) error {
 		if d.expires <= now.Unix() {
 			delete(p.devices, id)
 			delete(p.states, d.state)
-			delete(p.states, d.confirmation)
 		}
 	}
 	if len(p.devices) >= 4096 {
 		p.Unlock()
 		return tooMany
 	}
-	code := token()
-	d := &pending{state: token(), verifier: token(), userCode: strings.ToUpper(token()[:8]),
-		status: "pending", expires: now.Add(loginTime).Unix()}
+	code, link := token(), token()
+	d := &pending{state: "link:" + digest(link), status: "pending",
+		expires: now.Add(linkTime).Unix(), deadline: now.Add(loginTime).Unix()}
 	p.devices[digest(code)] = d
 	p.states[d.state] = d
 	p.Unlock()
+	respond(w, 200, map[string]any{
+		"login_url":   m.origin + "/auth/start?ticket=" + link,
+		"device_code": code, "expires_in": int(loginTime.Seconds()), "interval": 2,
+	})
+	return nil
+}
+
+func (m *market) browserCookie(state, value string, age int) *http.Cookie {
+	return &http.Cookie{Name: "wtf-login-" + state, Value: value, MaxAge: age,
+		Path: "/auth/callback", Secure: strings.HasPrefix(m.origin, "https://"),
+		HttpOnly: true, SameSite: http.SameSiteLaxMode}
+}
+
+func (m *market) startLogin(w http.ResponseWriter, r *http.Request) error {
+	p := &m.logins
+	key := "link:" + digest(r.URL.Query().Get("ticket"))
+	p.Lock()
+	d := p.states[key]
+	if d == nil || d.expires <= m.now().Unix() {
+		p.Unlock()
+		return apiError{http.StatusGone, "Sign-in link used or expired. Restart wtf login."}
+	}
+	// Replace the ticket atomically, before returning the provider redirect.
+	// The callback state is a commitment to a secret held only by this browser.
+	delete(p.states, key)
+	browser, verifier := token(), token()
+	state := digest(browser)
+	d.state, d.verifier, d.expires = state, verifier, d.deadline
+	p.states[state] = d
+	p.Unlock()
+	http.SetCookie(w, m.browserCookie(state, browser, int(loginTime.Seconds())))
 	params := url.Values{
 		"client_id": {m.clientID}, "response_type": {"code"}, "scope": {"openid"},
-		"state": {d.state}, "redirect_uri": {m.origin + "/auth/callback"}, "prompt": {"select_account"},
-		"code_challenge": {digest(d.verifier)}, "code_challenge_method": {"S256"},
+		"state": {state}, "redirect_uri": {m.origin + "/auth/callback"}, "prompt": {"select_account"},
+		"code_challenge": {digest(verifier)}, "code_challenge_method": {"S256"},
 	}
-	respond(w, 200, map[string]any{
-		"login_url":   m.provider + "/api/oauth/authorize?" + params.Encode(),
-		"device_code": code, "user_code": d.userCode, "expires_in": int(loginTime.Seconds()), "interval": 2,
-	})
+	http.Redirect(w, r, m.provider+"/api/oauth/authorize?"+params.Encode(), http.StatusFound)
 	return nil
 }
 
@@ -113,33 +142,42 @@ func (m *market) exchange(r *http.Request, code, verifier string) (string, error
 	return digest(m.provider + "\x00" + user.Sub), nil
 }
 
-var approval = template.Must(template.New("approval").Parse(`<!doctype html>
-<meta charset="utf-8"><title>WTF CLI sign-in</title>
-<h1>Authorize the WTF CLI?</h1>
-<p>Only continue if you started this sign-in. Enter the code shown in your terminal. Keep your security PIN in the CLI.</p>
-<form action="/auth/callback" method="post" autocomplete="off">
-<input type="hidden" name="confirmation" value="{{.}}">
-<label>Sign-in code <input name="user_code" maxlength="8" autofocus></label>
-<button name="decision" value="allow">Authorize</button>
-<button name="decision" value="deny">Cancel</button></form>`))
+//go:embed signin.html
+var signInHTML string
+var signInPage = template.Must(template.New("signin").Parse(signInHTML))
+
+func renderSignIn(w http.ResponseWriter, success bool) error {
+	nonce := token()
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'nonce-"+nonce+"'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	return signInPage.Execute(w, struct {
+		Nonce   string
+		Success bool
+	}{nonce, success})
+}
 
 func (m *market) callback(w http.ResponseWriter, r *http.Request) error {
 	q := r.URL.Query()
+	state := q.Get("state")
+	cookie, err := r.Cookie("wtf-login-" + state)
+	if err != nil || digest(cookie.Value) != state {
+		return bad("Return to the original browser or restart wtf login.")
+	}
 	p := &m.logins
 	p.Lock()
-	d := p.states[q.Get("state")]
-	if d == nil || d.expires <= m.now().Unix() || d.confirmation != "" {
+	d := p.states[state]
+	if d == nil || d.expires <= m.now().Unix() {
 		p.Unlock()
 		return bad("unknown or expired sign-in")
 	}
 	delete(p.states, d.state)
 	p.Unlock()
+	http.SetCookie(w, m.browserCookie(state, "", -1))
 	if q.Get("error") != "" || q.Get("code") == "" {
 		p.Lock()
 		d.status = "denied"
 		p.Unlock()
-		io.WriteString(w, "Sign-in cancelled. You can close this tab.")
-		return nil
+		return renderSignIn(w, false)
 	}
 	account, err := m.exchange(r, q.Get("code"), d.verifier)
 	p.Lock()
@@ -148,39 +186,9 @@ func (m *market) callback(w http.ResponseWriter, r *http.Request) error {
 		p.Unlock()
 		return apiError{502, "ClemSSO sign-in failed. Restart wtf login."}
 	}
-	d.account, d.confirmation, d.verifier = account, token(), ""
-	p.states[d.confirmation] = d
+	d.account, d.verifier, d.status = account, "", "approved"
 	p.Unlock()
-	// Browsers can send a null Origin for a form with no-referrer. Send
-	// only the origin; keep the callback code and state out of Referer.
-	w.Header().Set("Referrer-Policy", "origin")
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	return approval.Execute(w, d.confirmation)
-}
-
-func (m *market) approve(w http.ResponseWriter, r *http.Request) error {
-	if r.Header.Get("Origin") != m.origin || r.ParseForm() != nil {
-		return forbidden
-	}
-	p := &m.logins
-	p.Lock()
-	code := r.PostForm.Get("confirmation")
-	d := p.states[code]
-	if d == nil || d.confirmation == "" || d.confirmation != code || d.expires <= m.now().Unix() {
-		p.Unlock()
-		return bad("unknown or expired sign-in")
-	}
-	delete(p.states, code)
-	if r.PostForm.Get("decision") != "allow" || strings.ToUpper(strings.TrimSpace(r.PostForm.Get("user_code"))) != d.userCode {
-		d.status = "denied"
-		p.Unlock()
-		io.WriteString(w, "Sign-in denied. Restart wtf login to try again.")
-		return nil
-	}
-	d.status = "approved"
-	p.Unlock()
-	io.WriteString(w, "WTF CLI authorized. You can close this tab.")
-	return nil
+	return renderSignIn(w, true)
 }
 
 func (p *pendingLogins) poll(code string, now int64) (string, string) {
@@ -197,7 +205,6 @@ func (p *pendingLogins) poll(code string, now int64) (string, string) {
 	if d.status != "pending" {
 		delete(p.devices, k)
 		delete(p.states, d.state)
-		delete(p.states, d.confirmation)
 	}
 	return d.status, d.account
 }

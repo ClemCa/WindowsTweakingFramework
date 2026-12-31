@@ -1,6 +1,14 @@
 # WTF CLI
 
-Use Bun 1.5+ and Git on Windows. From the framework checkout:
+On Windows, open **Settings → CLI** and choose **Add to PATH**. If the framework
+has no bundled CLI, **Download & add to PATH** extracts `wtf.exe` from the latest
+signed core archive for your architecture. This requires a current or newer
+release containing the CLI. Confirm the per-user change, then open a new terminal
+and run `wtf --version`. The managed copy lives in
+`%LOCALAPPDATA%\WindowsTweakingFramework\bin`. For project creation, set
+`WTF_ROOT` to your framework checkout.
+
+To build from source, use Bun 1.5+ and Git on Windows. From the framework checkout:
 
 ```powershell
 cd cli
@@ -95,7 +103,9 @@ wtf verify
 wtf publish
 ```
 
-1. `login` opens ClemSSO. Use `--no-browser` to open the URL yourself. Enter the **one-time sign-in code** from the terminal in your browser. Create and confirm a **6–12 digit security PIN** in the terminal on first use. Never put the PIN in a command, environment variable or web form.
+1. `login` opens ClemSSO. Choose your account and return to the terminal. With `--no-browser`, open your own one-time link within **60 seconds** on any device. Finish in the same browser within ten minutes of starting login. If a link preview opens it first, run `wtf login` again. **Only use links you generated yourself.** Signing in through someone else’s unused link gives their CLI a session.
+
+   On first use, create and confirm a **6–12 digit security PIN** in the terminal. If interrupted, run `wtf` or `wtf login` to resume setup with the saved session. Returning users only need the PIN for sensitive operations. Never put the PIN in a command, environment variable or web form.
 2. `certify` creates a local ML-DSA-87 author key, proves possession, and claims the namespace on first use. The marketplace signs a certificate for the public key. An account can own one namespace.
 3. `sign` works offline. It signs the existing build and writes `dist/signed/<id>.<output>`, leaving the unsigned file intact. Use a numeric `major.minor.patch` version. Releases support `.exe`, `.dll` and bundled `.mjs`. A `.ts` build depends on separate SDK files; choose `mjs` in `.wtf/project.json` and rebuild before signing.
 4. `verify` and `publish` default to that signed file. Both also accept an explicit file path. `publish` verifies it, checks the account and prompts for your PIN. Each published ID and version is immutable. Use a new version for an update.

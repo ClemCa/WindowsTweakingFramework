@@ -87,6 +87,12 @@ public class PluginInstallationTests
             local.InstallAsync(bundle, wrong, "file", "exe", null, null, default));
         Assert.Null(offline.Current(release.Id));
         await local.InstallAsync(bundle, root, "file", "exe", null, null, default);
+        var localSun = offline.Current(release.Id)!;
+        var beforeSwitch = Assert.Single((await client.SearchAsync("sun", 1, offline, default)).Items);
+        Assert.True(beforeSwitch.SwitchProvider);
+        Assert.True(await client.TrySwitchAsync(release, offline, (prompt, _) => prompt.Accept == "Switch", default));
+        Assert.Equal(localSun with { MarketplaceId = release.Id }, offline.Current(release.Id));
+        Assert.False(Assert.Single((await client.SearchAsync("sun", 1, offline, default)).Items).SwitchProvider);
 
         await FromMarketplace(bundle, release);
         Assert.Equal("Install Sun?", Assert.Single(reviews).Heading);
@@ -158,6 +164,7 @@ public class PluginInstallationTests
 
         const string clock = "Clock/dist/signed/sample.clock.dll";
         string debug = Path.Combine(fixtures, "Clock", "dist", "sample.clock.dll");
+        await CheckPreviousInstallation(temp.Path, debug);
         int debugLaunches = 0;
         Task Debug(string entry)
         {
@@ -186,6 +193,140 @@ public class PluginInstallationTests
         Assert.Equal(1, debugLaunches);
         Assert.Empty(errors);
         Assert.Equal(4, Directory.GetDirectories(Path.Combine(temp.Path, "installed")).Length);
+    }
+
+    private static async Task CheckPreviousInstallation(string root, string source)
+    {
+        string directory = Path.Combine(root, "Plugins");
+        var store = new PluginStore(Path.Combine(root, "imported"));
+        var approvals = new Dictionary<Guid, PreviousInstallation.Grant>();
+        var migration = new PreviousInstallation(directory, store, id => approvals.GetValueOrDefault(id),
+            () => approvals.Keys, key => approvals.Remove(key));
+        string Folder(Guid build) => Path.Combine(directory, build.ToString("N"));
+        Guid Copy(string id)
+        {
+            var key = Guid.NewGuid();
+            Directory.CreateDirectory(Folder(key));
+            string path = Path.Combine(Folder(key), "plugin.dll");
+            File.Copy(source, path);
+            approvals.Add(key, new(id, "Clock", Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))), false));
+            return key;
+        }
+        const string clock = "sample.clock";
+        var current = Copy(clock);
+        var previous = Copy(clock);
+        var changed = Copy(clock);
+        var unrelated = Copy("other.plugin");
+        File.AppendAllText(Path.Combine(Folder(changed), "plugin.dll"), "modified");
+        File.WriteAllText(Path.Combine(Folder(previous), "user.txt"), "preserve");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            migration.ImportAsync(clock, changed, (_, _) => throw new Exception("Unexpected prompt"), default));
+        Assert.False(await migration.ImportAsync(clock, current, (_, _) => false, default));
+        Assert.Null(store.Current(clock));
+        Assert.True(File.Exists(Path.Combine(Folder(current), "plugin.dll")));
+        Assert.True(await migration.ImportAsync(clock, current, (p, _) => p.Accept == "Keep plugin", default));
+        var kept = store.Current(clock)!;
+        Assert.True(kept.LocalApproval);
+        Assert.True(kept.Desktop);
+        Assert.Equal(File.ReadAllBytes(source), File.ReadAllBytes(store.Entry(kept)));
+        Assert.False(Directory.Exists(Folder(current)));
+        Assert.False(File.Exists(Path.Combine(Folder(previous), "plugin.dll")));
+        Assert.True(File.Exists(Path.Combine(Folder(previous), "user.txt")));
+        Assert.True(File.Exists(Path.Combine(Folder(changed), "plugin.dll")));
+        Assert.True(File.Exists(Path.Combine(Folder(unrelated), "plugin.dll")));
+        Assert.True(File.Exists(source));
+        Assert.Equal(2, approvals.Count);
+    }
+
+    [Fact]
+    public async Task SwitchKeepsAnApprovedLocalBuildAndUsesThePreviousIdUntilUpdate()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new PluginStore(temp.Path);
+        var local = Release() with { Id = "weather", LocalApproval = true, AuthorKey = "", PluginKey = "",
+            Hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData("local"u8)) };
+        Directory.CreateDirectory(store.Folder(local.Build));
+        File.WriteAllText(store.Entry(local), "local");
+        await store.InstallAsync(local, _ => Task.CompletedTask, _ => Task.CompletedTask);
+        const string id = "sample.weather";
+        Assert.Null(store.Find(id, "Other", false));
+        Assert.Null(store.Find(id, "Weather", true));
+        var request = new MarketplaceRequest(id, local.Version);
+        var client = new MarketplaceClient(client: new HttpClient(new ListingOnly()));
+        await Assert.ThrowsAsync<OperationCanceledException>(() =>
+            client.TrySwitchAsync(request, store, (_, _) => false, default));
+        Assert.Equal(local, store.Current(local.Id));
+        Assert.True(await client.TrySwitchAsync(request, store, (review, _) =>
+            review.Identity.Contains("weather → sample.weather") && review.Details.Contains("unsigned"), default));
+        var linked = store.Find(id, "Weather", false)!;
+        Assert.Equal(local with { MarketplaceId = id }, linked);
+        Assert.Null(store.Find("other.weather", "Weather", false));
+        Assert.Equal("local", File.ReadAllText(store.Entry(linked)));
+        var next = Release() with { Version = "2.0.0", MarketplaceId = id, Replaces = local.Id };
+        await Assert.ThrowsAsync<IOException>(() => store.InstallAsync(next, _ => Task.CompletedTask,
+            _ => throw new IOException("failed activation")));
+        Assert.Equal(linked, store.Current(local.Id));
+        await store.InstallAsync(next, prior =>
+        {
+            Assert.Equal(linked, prior);
+            return Task.CompletedTask;
+        }, _ => Task.CompletedTask);
+        Assert.Null(store.Current(local.Id));
+        Assert.False(Directory.Exists(store.Folder(local.Build)));
+        Assert.Equal(next with { Replaces = null }, store.Current(id));
+    }
+
+    [Fact]
+    public async Task EmptyMarketplacePromotesLaterUpdatesWithoutChangingSearchOrDroppingRows()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new PluginStore(temp.Path);
+        static string Id(int n) => $"sample.plugin{n:D3}";
+        foreach (var (index, version) in new[] { (0, "1.10.0"), (1, "2.0.0"), (32, "1.9.0"), (100, "1.2.0") })
+        {
+            var plugin = Release() with { Id = Id(index), Version = version, MarketplaceId = Id(index) };
+            await store.InstallAsync(plugin, _ => Task.CompletedTask, _ => Task.CompletedTask);
+        }
+        var client = new MarketplaceClient(client: new HttpClient(new CatalogPages()));
+        List<string> ids = [];
+        for (int page = 1; page <= 6; page++)
+        {
+            var result = await client.SearchAsync("", page, store, default);
+            Assert.Equal(101, result.Total);
+            Assert.Equal(page < 6, result.HasNext);
+            ids.AddRange(result.Items.Select(item => item.Id));
+        }
+        Assert.Equal(new[] { Id(32), Id(100) }.Concat(Enumerable.Range(0, 100).Where(n => n != 32).Select(Id)), ids);
+        var search = await client.SearchAsync("plugin", 2, store, default);
+        Assert.Equal(Enumerable.Range(20, 20).Select(Id), search.Items.Select(i => i.Id));
+        Assert.True(search.Items[12].HasUpdate);
+    }
+
+    private sealed class CatalogPages : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri!.Query);
+            int page = int.Parse(query["page"]!), size = int.Parse(query["per_page"]!);
+            var items = Enumerable.Range(0, 101).Skip((page - 1) * size).Take(size).Select(n => new
+            {
+                id = $"sample.plugin{n:D3}", name = $"Plugin {n:D3}", version = "1.10.0", api = 1,
+                permission = "display", metadata = new { description = "" }
+            });
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                { Content = JsonContent.Create(new { items, page, per_page = size, total = 101 }) });
+        }
+    }
+
+    private sealed class ListingOnly : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Assert.Equal("/plugin/get?id=sample.weather&version=1.2.3", request.RequestUri!.PathAndQuery);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new
+                { id = "sample.weather", name = "Weather", version = "1.2.3", permission = "display", api = 1 }) });
+        }
     }
 
     private static InstalledPlugin Release() => new(Guid.NewGuid(), "sample.weather", "Weather", "1.2.3", "mjs", 1,

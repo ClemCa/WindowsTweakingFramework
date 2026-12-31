@@ -142,6 +142,7 @@ internal static class Program
             var requests = ListenAsync(pipe, plugins, shutdown.Token);
             var restart = update.WaitForUpdateAsync(shutdown.Token);
             await request("ready");
+            await plugins.ReviewPreviousAsync();
             if (await Task.WhenAny(host.Completion, requests, restart) == restart) await restart;
             shutdown.Cancel();
             try { await requests; }

@@ -19,7 +19,7 @@ type Steps = {
 
 // Keep secrets out of the command line, terminal history, selectable spans and
 // redirected input. Only the current prompt owns a masked editor.
-async function operation(rows: number, interactive: boolean, run: (steps: Steps) => Promise<Report>) {
+async function operation(rows: number, interactive: boolean, run: (steps: Steps) => Promise<Report | undefined>) {
   const cancel = new AbortController();
   const history: string[] = [];
   const title = CreateSignal("");
@@ -72,7 +72,7 @@ async function operation(rows: number, interactive: boolean, run: (steps: Steps)
       };
     });
   }
-  let result: Report;
+  let result: Report | undefined;
   try {
     result = await run({ signal: cancel.signal, step, pin: () => ask("Security PIN"),
       async newPIN() {
@@ -84,7 +84,20 @@ async function operation(rows: number, interactive: boolean, run: (steps: Steps)
     finished = true;
     if (started) app.stop();
   }
-  printReport(result);
+  if (result) printReport(result);
+  return !!result;
+}
+
+export async function resumePIN() {
+  if (!process.env.WTF_MARKETPLACE_ROOT) return false;
+  return operation(1, true, async ({ signal, step, newPIN }) => {
+    const market = new Marketplace(new Wallet(await trustedRoot()), signal);
+    const resumed = await market.resumePIN(() => {
+      step("Finish setting up your account");
+      return newPIN();
+    });
+    if (resumed) return { title: "Signed in", fields: [["Marketplace", market.url]] };
+  });
 }
 
 function openBrowser(url: string) {
@@ -167,9 +180,9 @@ export async function releaseCommand(command: string, args: string[], interactiv
     const market = new Marketplace(new Wallet(await trustedRoot()), signal);
     switch (command) {
       case "login": {
-        const author = await market.login((url, code) => {
-          if (values["no-browser"] || !openBrowser(url)) console.log(`Open this URL in your browser:\n${url}`);
-          step("Waiting for ClemSSO", `Enter ${code} in your browser. Keep your PIN in the CLI.`);
+        const author = await market.login(url => {
+          if (values["no-browser"] || !openBrowser(url)) console.log(`Open this one-time link within 60 seconds:\n${url}`);
+          step("Waiting for ClemSSO", "Sign in using your browser.");
         }, () => {
           step("Setting up your account");
           return newPIN();

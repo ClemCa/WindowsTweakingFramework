@@ -107,7 +107,7 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
         pending = false;
         var id = pages.ElementAtOrDefault(selected)?.Key;
         rows = screen.Settings.Snapshot();
-        pages = rows.Select(r => r.Page).DistinctBy(p => p.Key).ToArray();
+        pages = rows.Select(r => r.Page).DistinctBy(p => p.Key).OrderByDescending(p => p.SharedId == "core.general").ToArray();
         selected = Math.Max(0, Array.FindIndex(pages, p => p.Key == id));
         if (pages.ElementAtOrDefault(selected)?.Key != id) scroll = 0;
         first = Math.Clamp(first, Math.Max(0, selected - Capacity + 1), selected);
@@ -146,7 +146,7 @@ internal sealed class SettingsWindow(ScreenThread screen, Action<Exception> fail
                 }
                 else if (hotTab == i && contrast == null)
                     c.Rectangle(14, y, side - 22, Tab - 4, Chrome.Tile, cornerRadius: 7);
-                string icon = pages[i].Id switch { "core.general" => "\uE713", "core.taskbar" => "\uE7F4", _ => "\uEA86" };
+                string icon = pages[i].Id switch { "core.general" => "\uE713", "core.taskbar" => "\uE7F4", "core.cli" => "\uE756", _ => "\uEA86" };
                 c.Text(icon, new(26, y, 18, Tab - 4), 15, i == selected ? contrast?.HighlightText ?? Chrome.Cyan :
                     contrast?.Text ?? Chrome.Muted, Chrome.Icons, Alignment.Center);
                 c.Text(pages[i].Title, new(55, y, side - 69, Tab - 4), 14,

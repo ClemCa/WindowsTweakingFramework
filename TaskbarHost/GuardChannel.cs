@@ -164,6 +164,7 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
         if (updates != null)
         {
             Dictionary<Guid, DesktopBuild.Session> running = [];
+            Task<string>? cli = null;
             try
             {
                 while (true)
@@ -176,8 +177,20 @@ internal sealed class GuardChannel(NamedPipeServerStream pipe) : IDisposable
                         else if (command == "ready") updates.Ready(token);
                         else if (command == "check-update") updates.Check(true, token);
                         else if (command == "update-status") result = updates.Checking ? "busy" : "idle";
+                        else if (command is "cli-add" or "cli-result")
+                        {
+                            if (command == "cli-add" && cli is not { IsCompleted: false })
+                                cli = Task.Run(() => CliInstallation.AddAsync(token));
+                            result = cli is { IsCompleted: true } ? await cli : "busy";
+                        }
                         else if (command is "updates-on" or "updates-off")
                             WindowsStartup.AutomaticUpdates = command == "updates-on";
+                        else if (command.Split(':') is ["review", var previousId, var previousKey] &&
+                            Guid.TryParseExact(previousKey, "N", out var previousBuild))
+                            result = await PreviousInstallation.ReviewAsync(previousId, previousBuild, token);
+                        else if (command.StartsWith("display-review:", StringComparison.Ordinal))
+                            result = await PreviousDisplay.ReviewAsync(command["display-review:".Length..],
+                                PluginStore.Default, PluginInstaller.Default.Confirm, token);
                         else if (command.Split(':') is [var action, var id, var key] && action is "start" or "stop" or "status" &&
                             Guid.TryParseExact(key, "N", out var build))
                         {

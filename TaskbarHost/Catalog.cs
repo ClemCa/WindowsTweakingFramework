@@ -36,6 +36,17 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     private readonly SemaphoreSlim startupGate = new(1, 1);
     public bool StartWithWindows => startupEnabled();
     public bool AutomaticUpdates => OperatingSystem.IsWindows() && WindowsStartup.AutomaticUpdates;
+    public CliStatus Cli => OperatingSystem.IsWindows() ? CliInstallation.Status : CliStatus.Missing;
+    public async Task<string> AddCliAsync(CancellationToken token)
+    {
+        string result = await Request("cli-add").ConfigureAwait(false);
+        while (result == "busy")
+        {
+            await Task.Delay(500, token).ConfigureAwait(false);
+            result = await Request("cli-result").ConfigureAwait(false);
+        }
+        return result;
+    }
     public async Task CheckForUpdatesAsync(CancellationToken token)
     {
         await Request("check-update").ConfigureAwait(false);
@@ -121,6 +132,18 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     // installation record can name a build. Debug paths are session-only.
     private sealed record Entry(string Id, bool Disabled = false)
     {
+        [System.Text.Json.Serialization.JsonPropertyName("Build")]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public Guid? PreviousBuild { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("Path")]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? PreviousPath { get; init; }
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        public string? Copy { get; init; }
+        [System.Text.Json.Serialization.JsonPropertyName("Debug")]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool WasDebug { get; init; }
+        internal bool Previous => !WasDebug && (PreviousBuild != null || PreviousPath != null);
         internal string Path { get; init; } = "";
         internal string? Name { get; init; }
         internal bool Debug { get; init; }
@@ -183,7 +206,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     {
         foreach (var entry in startup.Plugins)
         {
-            if (entry.Disabled) continue;
+            if (entry.Disabled || entry.Previous && request != null) continue;
             try
             {
                 var plugin = installed.Require(entry.Id, entry.Build);
@@ -200,6 +223,30 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             }
             catch (Exception e) { report(entry.Id, e); }
         }
+    }
+
+    // Prompt after the runtime is ready, so waiting for consent cannot time out
+    // a framework update. Declining preserves the option to retry via Enable.
+    internal Task ReviewPreviousAsync() => SerializeAsync(async () =>
+    {
+        foreach (var entry in startup.Plugins.Where(e => e.Previous && !e.Disabled).ToArray())
+        {
+            try { await ReviewAsync(entry); }
+            catch (Exception e) { report(entry.Id, e); }
+        }
+    });
+
+    private async Task ReviewAsync(Entry entry)
+    {
+        string command = entry.PreviousBuild != null ? $"review:{entry.Id}:{entry.PreviousBuild:N}" :
+            "display-review:" + JsonSerializer.Serialize(await PreviousDisplay.DescribeAsync(entry.Id, entry.Copy ?? entry.PreviousPath!));
+        if (await Request(command) == "declined")
+        {
+            await DisableAsync(entry.Id);
+            return;
+        }
+        var plugin = installed.Current(entry.Id) ?? throw new UnauthorizedAccessException("No approved installation.");
+        await ActivateAsync(entry.Id, plugin.Build);
     }
 
     private static PluginRegistration Discover(Assembly assembly)
@@ -231,7 +278,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             registration.Debug = debug;
             if (expected != null && registration.Id != expected)
                 throw new InvalidOperationException($"Expected {expected}, found {registration.Id}.");
-            if (plugin != null && (plugin.Desktop || registration.Metadata.Name != plugin.Name ||
+            if (plugin != null && (plugin.Desktop || plugin.DisplaySource == null && registration.Metadata.Name != plugin.Name ||
                 registration.Metadata.ApiVersion != plugin.Api))
                 throw new InvalidDataException("Display plugin description disagrees with its signed release.");
             if (registration.Id.StartsWith("core.", StringComparison.OrdinalIgnoreCase) || debug &&
@@ -429,6 +476,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
             var entry = startup.Plugins.First(e => e.Id == id);
             if (!entry.Debug)
             {
+                if (entry.Previous && request != null) { await ReviewAsync(entry); return; }
                 var plugin = installed.Current(id) ?? throw new UnauthorizedAccessException("Register a signed release first.");
                 await ActivateAsync(id, plugin.Build);
                 return;
@@ -455,7 +503,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
     {
         var plugin = installed.Require(id, build);
         var entry = Installed(plugin);
-        var old = startup.Plugins.SingleOrDefault(e => e.Id == id);
+        var old = startup.Plugins.SingleOrDefault(e => e.Id == (plugin.Replaces ?? id));
         if (old is { Debug: true, Disabled: false })
             throw new InvalidOperationException("Disable the debugging session before installing a signed release.");
         var previous = old == null ? null : modules.GetValueOrDefault(old.Path);
@@ -466,7 +514,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
         try
         {
             if (replaceDesktop) await StopDesktopAsync(old!);
-            if (running) await runtime.DisableAsync(id);
+            if (running) await runtime.DisableAsync(old!.Id);
             starting = true;
             if (next == null) await StartDesktopAsync(entry);
             else
@@ -474,7 +522,7 @@ internal sealed partial class Catalog : IAsyncDisposable, IPluginManagement
                 await runtime.EnableAsync(next.Registration);
                 await runtime.InitializedAsync(id).WaitAsync(TimeSpan.FromSeconds(15));
             }
-            await SaveAsync(startup with { Plugins = [.. startup.Plugins.Where(e => e != old), entry] });
+            await SaveAsync(startup with { Plugins = [.. startup.Plugins.Where(e => e != old && e.Id != id), entry] });
         }
         catch
         {

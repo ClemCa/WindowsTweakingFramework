@@ -78,9 +78,36 @@ internal sealed class MarketplaceClient
     {
         const int size = 20;
         if (page is < 1 or > 1_000_000 || filter.Length > 256) throw new ArgumentOutOfRangeException();
+        if (!string.IsNullOrWhiteSpace(filter))
+            return await ReadPageAsync(filter, page, size, store, token);
+
+        // Keep the installed inventory on this machine. Scan until every
+        // installation is accounted for and the requested page is filled.
+        // Only retain the updates and the prefix of ordinary results we need.
+        var remaining = store.InstalledIds();
+        if (remaining.Count == 0) return await ReadPageAsync("", page, size, store, token);
+        List<MarketplaceItem> updates = [], others = [];
+        int end = page * size;
+        int batch = 1;
+        MarketplacePage result;
+        do
+        {
+            result = await ReadPageAsync("", batch++, 100, store, token).ConfigureAwait(false);
+            foreach (var item in result.Items)
+            {
+                if (item.LocalId != null) remaining.Remove(item.LocalId);
+                if (item.HasUpdate) updates.Add(item);
+                else if (others.Count < end) others.Add(item);
+            }
+        } while (result.HasNext && result.Items.Count != 0 && (remaining.Count > 0 || others.Count + updates.Count < end));
+        return new(updates.Concat(others).Skip(end - size).Take(size).ToArray(), page, result.Total, end < result.Total);
+    }
+
+    private async Task<MarketplacePage> ReadPageAsync(string filter, int page, int size, PluginStore store, CancellationToken token)
+    {
         var path = $"/plugin/list?api={Framework.ApiVersion}&per_page={size}&page={page}&filter={Uri.EscapeDataString(filter)}";
         using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin, path));
-        var result = await ReadAsync<SearchResult>(request, token);
+        var result = await ReadAsync<SearchResult>(request, token).ConfigureAwait(false);
         if (result.Page != page || result.PerPage != size || result.Total < 0 || result.Items == null || result.Items.Length > size)
             throw new InvalidDataException("Invalid marketplace page.");
         List<MarketplaceItem> items = [];
@@ -92,12 +119,12 @@ internal sealed class MarketplaceClient
                 throw new InvalidDataException("Invalid marketplace listing.");
             // A local release can share the published version number but have
             // different contents or keys. Keep the review action available.
-            var current = store.Current(item.Id);
-            bool same = current != null && item.Version == current.Version && item.Sha512 == current.PayloadHash &&
-                item.AuthorKey == current.AuthorKey && item.PluginKey == current.PluginKey &&
-                item.Name == current.Name && (item.Permission == "desktop") == current.Desktop;
+            var current = store.Find(item.Id, item.Name, item.Permission == "desktop");
+            bool same = current != null && item.Version == current.Version &&
+                (current.LocalApproval || Matches(item, current));
             items.Add(new(item.Id, Text(item.Name), item.Version, item.Permission == "desktop",
-                Text(item.Metadata.Description), item.Rating, item.RatingCount, current?.Version, same));
+                Text(item.Metadata.Description), item.Rating, item.RatingCount, current?.Version, same,
+                current != null && current.MarketplaceId != item.Id, current?.Id, current?.LocalApproval == true));
         }
         return new(items, page, result.Total, page * size < result.Total);
 
@@ -126,8 +153,41 @@ internal sealed class MarketplaceClient
         if (total != length) throw new EndOfStreamException("Incomplete plugin download.");
     }
 
+    private static bool Matches(Item item, InstalledPlugin current) =>
+        item.Sha512 == current.PayloadHash && item.AuthorKey == current.AuthorKey &&
+        item.PluginKey == current.PluginKey && item.Api == current.Api &&
+        item.Name == current.Name && (item.Permission == "desktop") == current.Desktop;
+
+    // This changes only the source of future updates. No code or signing
+    // identity is taken from listing metadata, even for an unsigned copy.
+    internal async Task<bool> TrySwitchAsync(MarketplaceRequest release, PluginStore store,
+        Func<PluginReview, CancellationToken, bool> confirm, CancellationToken token)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(origin,
+            $"/plugin/get?id={release.Id}&version={release.Version}"));
+        var item = await ReadAsync<Item>(request, token);
+        if (item.Id != release.Id || item.Version != release.Version || item.Permission is not ("desktop" or "display"))
+            throw new InvalidDataException("Unexpected marketplace release.");
+        var current = store.Find(item.Id, item.Name, item.Permission == "desktop");
+        if (current == null || current.MarketplaceId != null || current.Version != item.Version ||
+            current.Api != item.Api || current.Name != item.Name || current.Desktop != (item.Permission == "desktop") ||
+            !current.LocalApproval && !Matches(item, current)) return false;
+        var review = new PluginReview($"Switch {current.Name} to Marketplace?",
+            $"{current.Id} → {item.Id}   •   {item.Version}",
+            $"Use @{item.Id.Split('.')[0]} for future updates.\n" +
+            (current.LocalApproval ? "Your approved local copy will stay unsigned." : "Your signed copy matches this release.") +
+            "\nNo download or restart is needed.", "Switch");
+        store.Switch(current, item.Id, () =>
+        {
+            if (!confirm(review, token)) throw new OperationCanceledException("Switch cancelled.");
+            token.ThrowIfCancellationRequested();
+        });
+        return true;
+    }
+
     internal async Task InstallAsync(MarketplaceRequest release, CancellationToken token)
     {
+        if (await TrySwitchAsync(release, PluginStore.Default, PluginInstaller.Default.Confirm, token)) return;
         var root = PluginInstaller.Root();
         Directory.CreateDirectory(WindowsStartup.Root);
         await using var download = new FileStream(Path.Combine(WindowsStartup.Root, $"{Guid.NewGuid():N}.download"),

@@ -32,6 +32,20 @@ public class MarketplaceBrowserTests
     }
 
     [Fact]
+    public void SameVersionLocalCopyOffersSwitchBeforeManage()
+    {
+        var item = Weather with { InstalledVersion = Weather.Version, LocalBuild = true, SameRelease = true,
+            SwitchProvider = true, LocalId = "weather" };
+        bool switched = false;
+        var row = MarketplaceBrowser.Listing(item, () => switched = true, () => throw new Exception());
+        Assert.Equal("Switch", row.Category);
+        Assert.Contains("Local copy", row.Subtitle);
+        row.Run();
+        Assert.True(switched);
+        Assert.Equal("Manage", MarketplaceBrowser.Listing(item with { SwitchProvider = false }, () => { }, () => { }).Category);
+    }
+
+    [Fact]
     public async Task SearchRejectsLateResponsesAndCancelsOnClose()
     {
         await using var screen = new ScreenFixture();

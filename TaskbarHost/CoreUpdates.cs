@@ -100,6 +100,8 @@ internal sealed class CoreUpdates(Guid? trial)
             if (exit.IsCompleted)
                 throw new IOException("Updated host exited during startup.");
             WindowsStartup.Activate(folder);
+            try { CliInstallation.RefreshBundle(folder); }
+            catch (Exception e) { Program.Log("cli", e.Message); }
             return true;
         }
         catch (Exception e)

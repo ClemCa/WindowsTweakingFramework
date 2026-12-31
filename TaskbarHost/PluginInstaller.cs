@@ -12,7 +12,8 @@ internal sealed class PluginInstaller(PluginStore store, Func<InstalledPlugin, T
     internal static PluginInstaller Default => new(PluginStore.Default, plugin =>
         PluginLauncher.ActivateAsync(plugin.Id, plugin.Build, WindowsStartup.InstalledHost));
 
-    internal static byte[] Root() => PluginSignature.TrustedRoot(Environment.GetEnvironmentVariable("WTF_MARKETPLACE_ROOT"));
+    internal static byte[] Root() => PluginSignature.TrustedRoot(Environment.GetEnvironmentVariable("WTF_MARKETPLACE_ROOT")
+        ?? Environment.GetEnvironmentVariable("WTF_MARKETPLACE_ROOT", EnvironmentVariableTarget.User));
 
     private static FileStream OpenLocal(string path)
     {
@@ -89,8 +90,10 @@ internal sealed class PluginInstaller(PluginStore store, Func<InstalledPlugin, T
             var hash = Convert.ToHexStringLower(await SHA256.HashDataAsync(file, token));
             PluginAttribute? declaration = format == "dll" ? PluginDeclaration.Read(path) : null;
             if (declaration != null) m.Match(declaration);
+            var old = store.Find(m.Id, m.Name, m.Desktop);
             var plugin = new InstalledPlugin(build, m.Id, m.Name, m.Version, format, m.Api, m.Desktop,
-                hash, verified.AuthorKey, verified.PluginKey, m.Sha512);
+                hash, verified.AuthorKey, verified.PluginKey, m.Sha512, requested?.Id,
+                Replaces: old != null && old.Id != m.Id ? old.Id : null);
             await store.InstallAsync(plugin, async current =>
             {
                 if (PluginReview.For(current, plugin, requested != null) is { } review && !Confirm(review, token))

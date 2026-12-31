@@ -4,6 +4,7 @@
 !go.sum
 !origin.txt
 !schema.sql
+!signin.html
 !*.go
 !internal/
 !internal/**/*.go

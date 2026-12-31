@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -149,8 +148,7 @@ func (f *fixture) request(method, path, auth string, body any) *httptest.Respons
 	var data io.Reader
 	contentType := "application/json"
 	switch v := body.(type) {
-	case url.Values:
-		contentType, data = "application/x-www-form-urlencoded", strings.NewReader(v.Encode())
+	case *http.Cookie:
 	case nil:
 	default:
 		raw, err := json.Marshal(v)
@@ -160,6 +158,9 @@ func (f *fixture) request(method, path, auth string, body any) *httptest.Respons
 		data = bytes.NewReader(raw)
 	}
 	r := httptest.NewRequest(method, path, data)
+	if cookie, ok := body.(*http.Cookie); ok {
+		r.AddCookie(cookie)
+	}
 	r.Header.Set("Content-Type", contentType)
 	r.Header.Set("Origin", testOrigin)
 	if auth != "" {
@@ -191,13 +192,35 @@ func decoded[T any](t *testing.T, data []byte) T {
 type device struct {
 	URL    string `json:"login_url"`
 	Code   string `json:"device_code"`
-	User   string `json:"user_code"`
 	params url.Values
+	cookie *http.Cookie
+}
+
+func (f *fixture) issue() device {
+	f.t.Helper()
+	body := f.call("POST", "/auth/login", "", struct{}{}, 200)
+	if bytes.Contains(body, []byte(`"user_code"`)) {
+		f.t.Fatal("unexpected manual sign-in code")
+	}
+	d := decoded[device](f.t, body)
+	if !strings.HasPrefix(d.URL, f.origin+"/auth/start?ticket=") || strings.Contains(d.URL, d.Code) {
+		f.t.Fatal("unexpected launch URL")
+	}
+	return d
 }
 
 func (f *fixture) begin() device {
 	f.t.Helper()
-	d := decoded[device](f.t, f.call("POST", "/auth/login", "", nil, 200))
+	d := f.issue()
+	start := f.request("GET", d.URL, "", nil)
+	cookies := start.Result().Cookies()
+	if start.Code != 302 || len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure ||
+		cookies[0].SameSite != http.SameSiteLaxMode || cookies[0].Path != "/auth/callback" {
+		f.t.Fatal("missing browser binding")
+	}
+	f.call("GET", d.URL, "", nil, 410)
+	d.cookie = cookies[0]
+	d.URL = start.Header().Get("Location")
 	u, err := url.Parse(d.URL)
 	if err != nil {
 		f.t.Fatal(err)
@@ -205,24 +228,26 @@ func (f *fixture) begin() device {
 	d.params = u.Query()
 	if !strings.HasPrefix(d.URL, f.provider+"/api/oauth/authorize?") || d.params.Get("redirect_uri") != f.origin+"/auth/callback" ||
 		d.params.Get("code_challenge_method") != "S256" || d.params.Has("client_secret") || strings.Contains(d.URL, "test-secret") ||
-		d.params.Get("scope") != "openid" || d.params.Get("response_type") != "code" || len(d.Code) != 43 || len(d.User) != 8 ||
-		strings.Contains(d.URL, d.Code) || strings.Contains(d.URL, d.User) {
+		d.params.Get("scope") != "openid" || d.params.Get("response_type") != "code" || len(d.Code) != 43 ||
+		strings.Contains(d.URL, d.Code) {
 		f.t.Fatal("wrong login URL or credentials")
 	}
 	return d
 }
 
-func (f *fixture) form(d device, sub string) url.Values {
+func (f *fixture) signInBrowser(d device, sub string) {
 	f.t.Helper()
 	callback := "/auth/callback?state=" + d.params.Get("state") + "&code=" + sub + ":" + d.params.Get("code_challenge")
-	w := f.request("GET", callback, "", nil)
-	match := regexp.MustCompile(`name="confirmation" value="([^"]+)"`).FindStringSubmatch(w.Body.String())
-	if w.Code != 200 || len(match) != 2 || strings.Contains(w.Body.String(), d.User) ||
-		w.Header().Get("Referrer-Policy") != "origin" {
-		f.t.Fatal("missing or unsafe approval form")
-	}
 	f.call("GET", callback, "", nil, 400)
-	return url.Values{"decision": {"allow"}, "user_code": {d.User}, "confirmation": {match[1]}}
+	w := f.request("GET", callback, "", d.cookie)
+	page := w.Body.String()
+	if w.Code != 200 || !strings.Contains(page, "Signed in with ClemSSO") ||
+		strings.Contains(page, d.Code) || strings.Contains(page, d.params.Get("state")) ||
+		strings.Contains(page, "<form") || strings.Contains(page, "<input") ||
+		w.Header().Get("Referrer-Policy") != "no-referrer" {
+		f.t.Fatal("unexpected browser sign-in response")
+	}
+	f.call("GET", callback, "", d.cookie, 400)
 }
 
 func (f *fixture) poll(d device) tokens {
@@ -233,7 +258,7 @@ func (f *fixture) poll(d device) tokens {
 func (f *fixture) signin(sub string) tokens {
 	f.t.Helper()
 	d := f.begin()
-	f.call("POST", "/auth/callback", "", f.form(d, sub), 200)
+	f.signInBrowser(d, sub)
 	s := f.poll(d)
 	if s.Status != "approved" || s.Refresh == "" || s.Access == "" || s.Refresh == s.Access || s.Expires != 900 {
 		f.t.Fatal("no session")
@@ -250,6 +275,41 @@ func (f *fixture) approval(s tokens, operation string) string {
 		map[string]string{"pin": testPIN, "operation": operation}, 200)).OTC
 }
 
+func TestOneTimeLoginLink(t *testing.T) {
+	f := newFixture(t)
+	d := f.issue()
+	f.call("HEAD", d.URL, "", nil, 405)
+	f.clock = f.clock.Add(59 * time.Second)
+	var wg sync.WaitGroup
+	results := make(chan int, 8)
+	for range cap(results) {
+		wg.Go(func() { results <- f.request("GET", d.URL, "", nil).Code })
+	}
+	wg.Wait()
+	close(results)
+	counts := map[int]int{}
+	for code := range results {
+		counts[code]++
+	}
+	if counts[302] != 1 || counts[410] != 7 {
+		t.Fatalf("concurrent link redemptions: %v", counts)
+	}
+	unopened := f.issue()
+	opened := f.begin()
+	f.clock = f.clock.Add(time.Minute)
+	f.call("GET", unopened.URL, "", nil, 410)
+	if f.poll(unopened).Status != "expired" {
+		t.Fatal("unopened link did not expire")
+	}
+	wrong := *opened.cookie
+	wrong.Value = token()
+	f.call("GET", "/auth/callback?state="+opened.params.Get("state")+"&error=access_denied", "", &wrong, 400)
+	f.signInBrowser(opened, "ada")
+	if f.poll(opened).Status != "approved" {
+		t.Fatal("redeemed link did not retain the sign-in window")
+	}
+}
+
 func TestDeviceLogin(t *testing.T) {
 	f := newFixture(t)
 	d := f.begin()
@@ -260,17 +320,12 @@ func TestDeviceLogin(t *testing.T) {
 	if f.poll(d).Status != "pending" {
 		t.Fatal("login was not pending")
 	}
-	form := f.form(d, "ada")
-	r := httptest.NewRequest("POST", "/auth/callback", strings.NewReader(form.Encode()))
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", "https://elsewhere.example")
-	w := httptest.NewRecorder()
-	f.handler.ServeHTTP(w, r)
-	if w.Code != 403 || f.poll(d).Status != "pending" {
-		t.Fatal("accepted foreign origin or authorized before user approval")
+	other := f.begin()
+	f.signInBrowser(d, "ada")
+	if f.poll(other).Status != "pending" {
+		t.Fatal("callback completed a different login")
 	}
-	f.call("POST", "/auth/callback", "", form, 200)
-	f.call("POST", "/auth/callback", "", form, 400)
+	f.call("POST", "/auth/callback", "", nil, 405)
 	f.call("HEAD", "/auth/status", d.Code, nil, 405)
 	var wg sync.WaitGroup
 	results := make(chan string, 8)
@@ -292,19 +347,12 @@ func TestDeviceLogin(t *testing.T) {
 		t.Fatalf("device authorization reused: %v", counts)
 	}
 	d = f.begin()
-	form = f.form(d, "ada")
-	form.Set("user_code", "wrong")
-	f.call("POST", "/auth/callback", "", form, 200)
-	if f.poll(d).Status != "denied" {
-		t.Fatal("wrong confirmation code")
-	}
-	d = f.begin()
-	f.call("GET", "/auth/callback?state="+d.params.Get("state")+"&error=access_denied", "", nil, 200)
+	f.call("GET", "/auth/callback?state="+d.params.Get("state")+"&error=access_denied", "", d.cookie, 200)
 	if f.poll(d).Status != "denied" {
 		t.Fatal("SSO denial was ignored")
 	}
 	d = f.begin()
-	f.call("GET", "/auth/callback?state="+d.params.Get("state")+"&code=bogus", "", nil, 502)
+	f.call("GET", "/auth/callback?state="+d.params.Get("state")+"&code=bogus", "", d.cookie, 502)
 	if f.poll(d).Status != "denied" {
 		t.Fatal("provider exchange failure was ignored")
 	}

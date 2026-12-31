@@ -4,7 +4,7 @@ import { version } from "../../frameworks/ts/package.json";
 import { planBuild, create, discover, requiresDesktop, outputs } from "./project";
 import { interactive } from "./ui";
 import { buildInShell, help, printReport, projectReport } from "./shell";
-import { releaseCommand } from "./commands";
+import { releaseCommand, resumePIN } from "./commands";
 
 const hasTerminal = process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== "dumb";
 const inline = process.stdout.isTTY && process.env.TERM !== "dumb";
@@ -16,6 +16,10 @@ function fail(error: unknown) {
 }
 
 async function main([command, ...args]: string[]) {
+  if (hasTerminal && !["logout", "--version", "verify"].includes(command)) {
+    const resumed = await resumePIN();
+    if (resumed && (command === "login" || command === "pin")) return;
+  }
   if (!command) return hasTerminal ? interactive("home", fail) : printReport(help);
   if (command === "new") {
     if (!args.length) {

@@ -81,13 +81,14 @@ internal sealed class MarketplaceBrowser(
 
     internal static MenuEntry Listing(MarketplaceItem item, Action select, Action manage)
     {
-        string action = item.InstalledVersion == null ? "Install" : item.SameRelease ? "Manage" :
-            Version.Parse(item.InstalledVersion) < Version.Parse(item.Version) ? "Update" : "Review";
-        var version = item.SameRelease ? $"{item.Version} installed" : item.InstalledVersion == null ? item.Version :
+        string action = item.SwitchProvider ? "Switch" : item.InstalledVersion == null ? "Install" : item.SameRelease ? "Manage" :
+            item.HasUpdate ? "Update" : "Review";
+        var version = (item.LocalBuild || item.SwitchProvider) && item.InstalledVersion == item.Version ? $"{item.Version} · Local copy" :
+            item.SameRelease ? $"{item.Version} installed" : item.InstalledVersion == null ? item.Version :
             item.InstalledVersion == item.Version ? $"{item.Version} · Different build" :
             $"{item.InstalledVersion} → {item.Version}";
         string rating = item.RatingCount == 0 ? "" : $"   ·   ★ {item.Rating:0.0} ({item.RatingCount})";
-        return new(item.Name, action, item.SameRelease ? manage : select, item.Desktop ? "\uEA18" : "\uE7F4")
+        return new(item.Name, action, item.SameRelease && !item.SwitchProvider ? manage : select, item.Desktop ? "\uEA18" : "\uE7F4")
         {
             Id = item.Id,
             Subtitle = $"{(item.Desktop ? "Desktop" : "Display")}   ·   {version}   ·   {item.Id}{rating}",
@@ -100,14 +101,14 @@ internal sealed class MarketplaceBrowser(
         if (closed || installing) return;
         installing = true;
         entries = [];
-        EmptyMessage = $"Installing {item.Name}…";
+        EmptyMessage = item.SwitchProvider ? $"Switching {item.Name} to Marketplace…" : $"Installing {item.Name}…";
         NavigationHint = "Review the installation in the host window.";
         repaint(null);
         string message;
         try
         {
             await install(item, stopping);
-            message = $"Installed {item.Name} {item.Version}";
+            message = item.SwitchProvider ? $"{item.Name} now uses Marketplace" : $"Installed {item.Name} {item.Version}";
         }
         catch (OperationCanceledException) { message = "Installation cancelled."; }
         catch (Exception e) { message = e.Message; }

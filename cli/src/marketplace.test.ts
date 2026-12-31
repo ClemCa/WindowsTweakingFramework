@@ -246,16 +246,23 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
     const plain = await artifact(await plan.run());
     const wtf = cli(dir, cwd, url);
     const pin = async (t: Terminal) => { await t.wait(/Security PIN/); t.send("87492016\r"); };
-    const approve = async (t: Terminal) => {
-      const [, authURL] = await t.wait(/(http:\/\/127\.0\.0\.1:\d+\/api\/oauth\/authorize\?\S+)/);
+    const signIn = async (t: Terminal) => {
+      const [, link] = await t.wait(/(http:\/\/127\.0\.0\.1:\d+\/auth\/start\?ticket=[\w-]{43})/);
+      expect(new URL(link).origin).toBe(url);
+      await t.wait(/Sign in using your browser/);
+      const start = await fetch(link, { redirect: "manual" });
+      expect(start.status).toBe(302);
+      const cookie = start.headers.get("set-cookie")!.split(";")[0];
+      const authURL = start.headers.get("location")!;
       expect(new URL(authURL).origin).toBe(sso.url.origin);
-      const [, code] = await t.wait(/Enter ([A-Z0-9_-]{8}) in your browser/);
-      const page = await (await fetch(authURL)).text();
-      const confirmation = page.match(/name="confirmation" value="([^"]+)"/)?.[1];
-      if (!confirmation) throw Error("Missing browser confirmation");
-      const response = await fetch(url + "/auth/callback", { method: "POST", headers: { Origin: url },
-        body: new URLSearchParams({ confirmation, user_code: code, decision: "allow" }) });
-      expect(await response.text()).toContain("authorized");
+      expect((await fetch(link, { redirect: "manual" })).status).toBe(410);
+      const ssoResponse = await fetch(authURL, { redirect: "manual" });
+      const callback = ssoResponse.headers.get("location")!;
+      expect(new URL(callback).origin).toBe(url);
+      const page = await (await fetch(callback, { headers: { cookie } })).text();
+      expect(page).not.toContain("user_code");
+      expect(page).not.toContain("<form");
+      expect(page).toContain("Signed in with ClemSSO");
     };
     await reservation.stop(true);
     const processHandle = Bun.spawn([server, "-test.run=^TestCLIService$"], { cwd: app, env: { ...process.env, CLEMSSO_CLIENT_ID: undefined,
@@ -266,22 +273,25 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
     service = processHandle;
     const start = await processHandle.stderr.getReader().read();
     expect(new TextDecoder().decode(start.value)).toContain("Serving marketplace");
-    // Abandoning first-use PIN setup must not leave a usable local session.
+    // Cancellation and mismatched PINs retain the authenticated session.
     expect(await wtf(["login", "--no-browser"], async t => {
-      await approve(t);
+      await signIn(t);
+      await t.wait(/Create PIN/);
+      t.send("\x03");
+    }, 130)).toContain("Cancelled");
+    expect(await wtf([], async t => {
       await t.wait(/Create PIN/);
       t.send("87492016\r");
       await t.wait(/Confirm PIN/);
       t.send("38261590\r");
     }, 1)).toContain("PINs did not match");
-    expect(await wtf(["keys"], undefined, 1)).toContain("Sign in with wtf login");
     expect(await wtf(["login", "--no-browser"], async t => {
-      await approve(t);
       await t.wait(/Create PIN/);
       t.send("87492016\r");
       await t.wait(/Confirm PIN/);
       t.send("87492016\r");
     })).toContain("Signed in");
+    expect(await wtf(["login", "--no-browser"], signIn)).toContain("Signed in");
     expect(await wtf(["certify", "sample"], async t => {
       await t.wait(/Security PIN/);
       t.send("13\r");

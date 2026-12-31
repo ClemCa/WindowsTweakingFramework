@@ -75,6 +75,13 @@ The demo key is disposable; keep it separate from production keys.
 
 ## Publishing and deployment
 
+To support **Settings → CLI** downloads, include `wtf.exe` at the root of
+the signed ZIP. Build the matching [CLI](../cli/README.md) with `bun run compile`
+in `cli/`, then run `dotnet publish TaskbarHost -c Release -p:IncludeCli=true`
+from the repository root before packaging. Use a clean publish directory.
+The host can extract just the CLI from this archive without activating a core
+update. Core updates that bundle it also refresh an existing managed CLI.
+
 1. On a protected signing machine, run `go run ./cmd/publish keygen PRIVATE PUBLIC`
    once. Keep the unencrypted PKCS#8 private key outside the repository and
    web server, with restricted filesystem permissions. Pin the public key

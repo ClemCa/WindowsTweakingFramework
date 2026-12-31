@@ -22,7 +22,7 @@ internal sealed record CoreRelease(string Version, string Arch, string Notes, lo
     internal static readonly Version Current = System.Version.Parse(
         System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(CoreRelease).Assembly.Location).FileVersion!);
 
-    internal static async Task<CoreRelease?> LatestAsync(CancellationToken token)
+    internal static async Task<CoreRelease?> LatestAsync(CancellationToken token, bool includeCurrent = false)
     {
         string arch = RuntimeInformation.ProcessArchitecture switch
         {
@@ -39,10 +39,11 @@ internal sealed record CoreRelease(string Version, string Arch, string Notes, lo
         byte[] signature = Convert.FromBase64String(response.Headers.GetValues("X-Manifest-Signature").Single());
         using var key = ECDsa.Create();
         key.ImportFromPem(PublicKey);
-        return Verify(body, signature, key, arch, Current);
+        return Verify(body, signature, key, arch, Current, includeCurrent);
     }
 
-    internal static CoreRelease? Verify(byte[] body, byte[] signature, ECDsa key, string arch, Version current)
+    internal static CoreRelease? Verify(byte[] body, byte[] signature, ECDsa key, string arch, Version current,
+        bool includeCurrent = false)
     {
         if (!key.VerifyData(body, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence))
             throw new InvalidDataException("Invalid update signature.");
@@ -54,10 +55,10 @@ internal sealed record CoreRelease(string Version, string Arch, string Notes, lo
             release.Size is <= 0 or > 512L * 1024 * 1024 || release.Sha256 is not { Length: 64 } ||
             !release.Sha256.All(char.IsAsciiHexDigit))
             throw new InvalidDataException("Invalid update metadata.");
-        return version > current ? release : null;
+        return version > current || (includeCurrent && release.Version == current.ToString(3)) ? release : null;
     }
 
-    internal async Task<string> InstallAsync(Action<int> progress, CancellationToken token)
+    private async Task DownloadAsync(Action<int> progress, Func<ZipArchive, Task> extract, CancellationToken token)
     {
         using var response = await Client.GetAsync(Download, HttpCompletionOption.ResponseHeadersRead, token);
         response.EnsureSuccessStatusCode();
@@ -68,13 +69,29 @@ internal sealed record CoreRelease(string Version, string Arch, string Notes, lo
         await using var source = await response.Content.ReadAsStreamAsync(token);
         await CopyVerifiedAsync(source, zip, progress, token);
         zip.Position = 0;
+        using var archive = new ZipArchive(zip, ZipArchiveMode.Read);
+        if (archive.Entries.Count > 4096 || archive.Entries.Sum(e => e.Length) > 1024L * 1024 * 1024)
+            throw new InvalidDataException("Update exceeds installation limits.");
+        await extract(archive);
+    }
+
+    internal Task DownloadCliAsync(string destination, CancellationToken token) =>
+        DownloadAsync(_ => { }, archive => ExtractCliAsync(archive, destination, token), token);
+
+    internal static Task ExtractCliAsync(ZipArchive archive, string destination, CancellationToken token)
+    {
+        if (archive.GetEntry("wtf.exe") is not { Length: > 0 } cli)
+            throw new FileNotFoundException("This release does not include the CLI.");
+        return cli.ExtractToFileAsync(destination, token);
+    }
+
+    internal async Task<string> InstallAsync(Action<int> progress, CancellationToken token)
+    {
+        string folder = Path.Combine(WindowsStartup.Root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
-            using var archive = new ZipArchive(zip, ZipArchiveMode.Read);
-            if (archive.Entries.Count > 4096 || archive.Entries.Sum(e => e.Length) > 1024L * 1024 * 1024)
-                throw new InvalidDataException("Update exceeds installation limits.");
-            await archive.ExtractToDirectoryAsync(folder, token);
+            await DownloadAsync(progress, archive => archive.ExtractToDirectoryAsync(folder, token), token);
             var actual = System.Diagnostics.FileVersionInfo.GetVersionInfo(Path.Combine(folder, "TaskbarHost.dll"));
             if (new Version(actual.FileMajorPart, actual.FileMinorPart, actual.FileBuildPart).ToString() != Version ||
                 !File.Exists(Path.Combine(folder, "TaskbarHost.exe")))

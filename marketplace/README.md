@@ -67,7 +67,7 @@ The service, CLI and TaskbarHost embed [origin.txt](origin.txt) at build time. T
 1. If your platform supports read-only secret mounts, you can omit the Base64 setting and mount the four issuer directory files instead. The service refuses to load a directory containing `root.key`.
 2. Restrict access with OS permissions or ACLs. The container runs as UID/GID `10001:10001` and needs read access to the secrets and outbound HTTPS to Turso and ClemSSO. No writable data volume is required.
 3. Give users the **public** `root.pem` through a trusted distribution channel. Publish its fingerprint independently, e.g. `Get-FileHash -Algorithm SHA512 .\root.pem` over the exact distributed PEM file. Never derive trust from a downloaded plugin.
-4. Run one instance so in-memory browser challenges and CLI polls reach the same server. Terminate HTTPS at the proxy, forward `Authorization` and `Origin`, disable request/response buffering to disk and allow up to 512 MiB plus 256 KiB for uploads. Apply request rate limits, especially on login and upload routes. Exclude credentials, request bodies and OAuth callback query strings from proxy logs. Keep server time accurate.
+4. Run one instance so in-memory browser challenges and CLI polls reach the same server. Terminate HTTPS at the proxy, forward `Authorization`, `Cookie`, `Set-Cookie` and `Origin`, disable request/response buffering to disk and allow up to 512 MiB plus 256 KiB for uploads. Apply request rate limits, especially on login and upload routes. Exclude credentials, cookies, request bodies and query strings for `/auth/start` and `/auth/callback` from proxy logs. Keep server time accurate.
 5. To rotate the issuer, run `ca issue` into a fresh directory using the same offline root, copy the existing `pin.key` there and re-export the credentials or replace the mounted files. Redeploy. Existing signatures carry their own issuer certificate and continue to verify until expiry.
 
 ### Storage and recovery
@@ -84,9 +84,9 @@ Use JSON for requests and responses unless noted. Binary JSON values use standar
 
 | Method and path | Request and result |
 | --- | --- |
-| `POST /auth/login` | `{}` → `login_url`, `user_code`, `device_code`, `expires_in`, `interval`. Open the URL in the browser. Display only the user code. |
-| `GET /auth/callback` | ClemSSO redirects here with `state` and `code` or denial. The server exchanges the code and gets `sub` from userinfo. |
-| `POST /auth/callback` | Same-origin browser form: `confirmation`, `user_code`, `decision=allow` or `deny`. Never enter the security PIN here. |
+| `POST /auth/login` | `{}` → `login_url`, `device_code`, `expires_in`, `interval`. Open the URL in the browser. Keep the polling credential `device_code` in the CLI. |
+| `GET /auth/start?ticket=…` | The first GET within 60 seconds consumes the link, sets an HttpOnly browser cookie and redirects to ClemSSO. Used or expired links return 410. The ten-minute overall login deadline still runs from issuance. |
+| `GET /auth/callback` | ClemSSO redirects here with `state` and `code` or denial. The original browser must present its cookie. A successful PKCE exchange and userinfo lookup complete the pending login for the initiating CLI. The browser only displays the result. |
 | `GET /auth/status` | `Authorization: Bearer <device_code>` with no query parameters. Poll at the returned interval. Status is `pending`, `denied`, `expired` or `approved`. Only the first successful poll returns credentials. |
 | `POST /auth/refresh` | `{"refresh_token":"…"}` → rotated access and refresh tokens. Both previous tokens and any outstanding approval are invalidated. |
 | `POST /auth/logout` | `{"refresh_token":"…"}` → end that session. |

@@ -49,7 +49,7 @@ export const stories = new Map<string, Scene[]>([
   ["wtf new", creation],
   ["wtf info", [{ screen: "Transcript", title: "Print project info and return to the shell" }]],
   ["wtf build", build],
-  ["wtf login", sequence(["Open ClemSSO in browser", "Enter X2DFK7QP in the browser", "Approve sign-in",
+  ["wtf login", sequence(["Open ClemSSO in browser", "Signed in with ClemSSO",
     "Create security PIN  ••••••", "Confirm security PIN  ••••••", "Account ready"])],
   ["wtf certify", sequence(["Certifying @cleme", "Security PIN  ••••••", "Generating a local ML-DSA-87 key",
     "Checking the issued certificate", "Author certified"])],

@@ -10,10 +10,11 @@ import { checkAuthor, type Project } from "./project";
 
 type Credentials = Pick<typeof Bun.secrets, "get" | "set" | "delete">;
 type Verified = ReturnType<typeof verifyRelease>;
-type Device = { login_url: string; device_code: string; user_code: string; interval: number; expires_in: number };
+type Device = { login_url: string; device_code: string; interval: number; expires_in: number };
 type Session = {
   status: "approved"; access_token: string; refresh_token: string; needs_pin: boolean; author: string;
 };
+const pendingPIN = "setup:";
 type Certificate = Chain & { id: string; keyType: string; key: string; expires_at: string; revoked: boolean };
 type Profile = { id: string; certificates: Certificate[] };
 
@@ -134,41 +135,74 @@ export class Marketplace {
     return result.status === 204 ? undefined as T : await result.json() as T;
   }
 
-  async login(show: (url: string, code: string) => void, createPIN: () => Promise<string>) {
+  async login(show: (url: string) => void, createPIN: () => Promise<string>) {
     const device = await this.request<Device>("/auth/login", undefined, {});
     const url = new URL(device.login_url);
-    origin(url);
-    const params = url.searchParams;
-    if ((this.url.startsWith("https:") && url.protocol !== "https:") || url.hash ||
-        url.pathname !== "/api/oauth/authorize" || params.get("redirect_uri") !== this.url + "/auth/callback" ||
-        params.get("response_type") !== "code" || params.get("code_challenge_method") !== "S256" ||
-        !/^[\w-]{43}$/.test(params.get("code_challenge") ?? "") || !/^[\w-]{43}$/.test(params.get("state") ?? "") ||
-        !/^[A-Z0-9_-]{8}$/.test(device.user_code) || !/^[\w-]{43}$/.test(device.device_code) ||
+    if (origin(url) !== this.url || url.hash || url.pathname !== "/auth/start" ||
+        !/^\?ticket=[\w-]{43}$/.test(url.search) ||
+        !/^[\w-]{43}$/.test(device.device_code) ||
         !Number.isInteger(device.expires_in) || device.expires_in < 1 ||
         !Number.isInteger(device.interval) || device.interval < 1) throw Error("Invalid login response.");
     const until = Date.now() + Math.min(device.expires_in, 600) * 1000;
-    show(url.href, device.user_code);
+    show(url.href);
     while (Date.now() < until) {
       await delay(Math.min(10, Math.max(1, device.interval)) * 1000, undefined, { signal: this.signal });
       const reply = await this.request<Session | { status: "pending" | "denied" | "expired" }>("/auth/status", device.device_code);
       if (reply.status === "pending") continue;
       if (reply.status !== "approved") throw Error(reply.status === "denied" ? "Sign-in denied." : "Sign-in expired.");
       validateSession(reply);
-      if (reply.needs_pin) await this.request("/auth/pin", reply.access_token, { pin: await createPIN() });
-      await this.wallet.save(this.#session, reply.refresh_token);
+      await this.saveSession(reply);
+      if (reply.needs_pin) await this.enroll(reply, createPIN);
       return reply.author;
     }
     throw Error("Sign-in expired.");
   }
 
+  // Persist the setup flag and rotating refresh token in one credential before
+  // showing any cancellable prompt. Never persist the PIN or access token.
+  private saveSession({ refresh_token, needs_pin }: Session) {
+    return this.wallet.save(this.#session, needs_pin ? pendingPIN + refresh_token : refresh_token);
+  }
+
+  private async savedSession() {
+    const raw = await this.wallet.get(this.#session);
+    if (!raw) return;
+    const needs_pin = raw.startsWith(pendingPIN);
+    return { needs_pin, refresh_token: needs_pin ? raw.slice(pendingPIN.length) : raw };
+  }
+
+  private async enroll(s: Session, createPIN: () => Promise<string>) {
+    await this.request("/auth/pin", s.access_token, { pin: await createPIN() });
+    await this.saveSession({ ...s, needs_pin: false });
+  }
+
+  async resumePIN(createPIN: () => Promise<string>) {
+    const saved = await this.savedSession();
+    if (!saved?.needs_pin) return false;
+    // Another device may already have completed enrollment or revoked this session.
+    let s: Session;
+    try { s = await this.refresh(saved.refresh_token); }
+    catch (e) {
+      if (!(e instanceof APIError && e.status === 401)) throw e;
+      await this.wallet.remove(this.#session);
+      return false;
+    }
+    if (s.needs_pin) await this.enroll(s, createPIN);
+    return true;
+  }
+
+  private async refresh(refresh_token: string) {
+    const session = await this.request<Session>("/auth/refresh", undefined, { refresh_token });
+    validateSession(session);
+    await this.saveSession(session);
+    return session;
+  }
+
   private async session() {
-    const refresh_token = await this.wallet.get(this.#session);
-    if (!refresh_token) throw Error("Sign in with wtf login first.");
+    const saved = await this.savedSession();
+    if (!saved) throw Error("Sign in with wtf login first.");
     try {
-      const session = await this.request<Session>("/auth/refresh", undefined, { refresh_token });
-      validateSession(session);
-      await this.wallet.save(this.#session, session.refresh_token);
-      return session;
+      return await this.refresh(saved.refresh_token);
     } catch (e) {
       if (e instanceof APIError && e.status === 401) throw Error("Session expired. Run wtf login.");
       throw e;
@@ -176,9 +210,9 @@ export class Marketplace {
   }
 
   async logout() {
-    const refresh_token = await this.wallet.get(this.#session);
-    if (!refresh_token) return;
-    try { await this.request("/auth/logout", undefined, { refresh_token }); }
+    const saved = await this.savedSession();
+    if (!saved) return;
+    try { await this.request("/auth/logout", undefined, { refresh_token: saved.refresh_token }); }
     catch (e) { if (!(e instanceof APIError && e.status === 401)) throw e; }
     await this.wallet.remove(this.#session);
   }
@@ -192,7 +226,8 @@ export class Marketplace {
 
   async changePIN(current: () => Promise<string>, create: () => Promise<string>) {
     const s = await this.session();
-    const otc = s.needs_pin ? undefined : await this.approve(s, "/auth/pin", current);
+    if (s.needs_pin) return this.enroll(s, create);
+    const otc = await this.approve(s, "/auth/pin", current);
     await this.request("/auth/pin", s.access_token, { otc, pin: await create() });
   }
 

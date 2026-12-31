@@ -16,7 +16,7 @@ Open **Settings → General → Start with Windows** and confirm the change. If 
 
 ## Install and update plugins
 
-**Upgrading from 1.0.x:** Unsigned plugins no longer start automatically. Install a signed release to restore a plugin at startup. For development, run `TaskbarHost.exe debug <file>` for a display plugin or `TaskbarHost.exe debug-desktop <file>` for a one-time desktop session.
+**Upgrading from 1.0.x:** Review each existing plugin once. **Keep plugin** approves that specific local build. Declining leaves it disabled; choose **Enable** in Manage Plugins to review it again. Desktop copies must match their previous Windows approval. After acceptance the host removes matching old copies from its managed `App\Plugins` folders. Display plugins stay at the reviewed path. For development, use `TaskbarHost.exe debug <file>` or `TaskbarHost.exe debug-desktop <file>`.
 
 Marketplace uses `https://wtf-marketplace.clemcastuff.com` by default. Set `WTF_MARKETPLACE_URL` to use another origin.
 
@@ -27,9 +27,11 @@ $env:WTF_MARKETPLACE_ROOT = 'C:\Trusted\WTF\root.pem'
 & $hostExe
 ```
 
-For launches from Explorer or at sign-in, set the variables in your Windows user environment and restart the host in a session that has picked them up. The framework never obtains its trust root from a downloaded plugin.
+For launches from Explorer or at sign-in, set the variables in your Windows user environment. When the host has no process-level root setting it checks the Windows user setting at installation time. The framework never obtains its trust root from a downloaded plugin.
 
-Open **Marketplace** from the tray, Quick Actions or **Manage Plugins**. Search by name, ID, author or description. Each result shows the permission level, version and available action. Select **Install** or **Update** and review the verified identity in the host window. **Manage** opens an installed plugin. **Review** lets you compare an older or different build. Use **Next page** and **Previous page** to browse more results.
+Open **Marketplace** from the tray, Quick Actions or **Manage Plugins**. With the search box empty, installed plugins with a newer compatible version appear first. Search by name, ID, author or description for the usual alphabetical results. Each result shows the permission level, version and available action. Select **Install** or **Update** and review the verified identity in the host window. **Manage** opens an installed plugin. **Review** lets you compare an older or different build. Use **Next page** and **Previous page** to browse more results.
+
+**Switch** selects Marketplace for future updates to a local installation. Check the author and both IDs before confirming. For the same version, an approved unsigned copy stays local and unsigned; a signed copy can be reused when its payload and signing keys match. Neither needs a download or restart. Replacements go through the normal signature and permission checks.
 
 For a local [signed release](PluginSigning.md), run `& $hostExe register 'C:\Downloads\example.weather.exe'`. This works for a single `.dll`, `.exe` or bundled `.mjs`. A [C# bundle](ExecutablePlugins.md) also registers itself when run directly. For a downloaded EXE, use a trusted host’s `register` command to check the file before running any code in it. The CLI’s `wtf verify` also works without an installed host.
 

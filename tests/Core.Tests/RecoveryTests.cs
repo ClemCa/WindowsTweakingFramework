@@ -5,6 +5,62 @@ namespace WindowsTweakingFramework.Tests;
 
 public class RecoveryTests
 {
+    [Fact]
+    public async Task PreviousDesktopBuildDeclineIsRememberedAndEnableRetriesWithoutTrustingPath()
+    {
+        using var temp = new TemporaryDirectory();
+        var settings = new LocalSettingsStore(temp.Path);
+        var installed = new PluginStore(Path.Combine(temp.Path, "installed"));
+        var key = Guid.NewGuid();
+        await settings.WriteAsync("core.plugins", new
+        {
+            Plugins = new[] { new { Id = "weather", Path = @"C:\untrusted.dll", Build = key, Debug = false } },
+            Disabled = Array.Empty<string>()
+        });
+        var requests = new List<string>();
+        Task<string> Request(string text)
+        {
+            requests.Add(text);
+            return Task.FromResult("declined");
+        }
+        await using (var first = new Catalog((_, e) => throw e, settings, request: Request, installed: installed))
+        {
+            await first.ReadAsync();
+            await first.RestoreAsync();
+            Assert.Empty(requests);
+            await first.ReviewPreviousAsync();
+            Assert.Equal($"review:weather:{key:N}", Assert.Single(requests));
+        }
+        await using var next = new Catalog((_, e) => throw e, settings, request: Request, installed: installed);
+        await next.ReadAsync();
+        await next.ReviewPreviousAsync();
+        Assert.Single(requests);
+        await ((IPluginManagement)next).SetEnabledAsync("weather", true);
+        Assert.Equal(2, requests.Count);
+        Assert.Equal(requests[0], requests[1]);
+        Assert.Null(installed.Current("weather"));
+    }
+
+    [Fact]
+    public async Task PreviousDisplayApprovalPinsOnlyTheSelectedDisplayFile()
+    {
+        using var temp = new TemporaryDirectory();
+        var store = new PluginStore(temp.Path);
+        var source = typeof(HelloWorld).Assembly.Location;
+        var item = await PreviousDisplay.DescribeAsync("sample.hello", source);
+        var json = System.Text.Json.JsonSerializer.Serialize(item);
+        Assert.Equal("declined", await PreviousDisplay.ReviewAsync(json, store, (_, _) => false, default));
+        Assert.Null(store.Current(item.Id));
+        Assert.Equal("accepted", await PreviousDisplay.ReviewAsync(json, store, (p, _) => p.Details.Contains(source), default));
+        var plugin = store.Current(item.Id)!;
+        Assert.False(plugin.Desktop);
+        Assert.True(plugin.LocalApproval);
+        Assert.Equal(source, plugin.DisplaySource);
+        Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(source))), plugin.Hash);
+        Assert.Throws<InvalidDataException>(() => (plugin with { Desktop = true }).Validate(item.Id));
+        Assert.Throws<UnauthorizedAccessException>(() => store.Open(plugin));
+    }
+
     // Model an already verified build in a private test installation. The
     // end-to-end CLI test exercises verification with real signed releases.
     private static async Task<InstalledPlugin> InstallHelloAsync(PluginStore installed, string source, Catalog catalog)
