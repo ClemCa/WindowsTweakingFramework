@@ -6,6 +6,8 @@ Customize the Windows desktop with plugins in C#, Go or TypeScript. Build a task
 
 Use the [WTF CLI](cli/README.md) to choose a plugin language and output format, initialize Git and build locally.
 
+The [plugin marketplace](marketplace/README.md) contains the backend skeleton and feature checklist.
+
 ## Run Hello World
 
 Use the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows. Open a **non-elevated PowerShell** session in the repository root.

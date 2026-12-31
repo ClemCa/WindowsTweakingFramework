@@ -1,0 +1,6 @@
+/.env
+/.env.*
+/data/
+*.key
+*.exe
+/marketplace
