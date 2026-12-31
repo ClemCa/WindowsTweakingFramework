@@ -42,7 +42,9 @@ tb.Run(tb.Metadata{ID: "sample.clock", Name: "Clock"}, initialize)
 run({ id: 'sample.clock', name: 'Clock' }, initialize);
 ```
 
-Register the Go `.exe` or the Node `.js`, `.mjs` or `.cjs` entry file. The host runs it with `--taskbar-describe` to read the metadata and [SDK API version](Compatibility.md). The SDK exits before calling `initialize`, so keep startup work inside that callback. Optional fields include name, author, description, version and website.
+Register the Go `.exe` or a `.js`, `.mjs`, `.cjs` or `.ts` entry file. The host runs it with `--taskbar-describe` to read the metadata and [SDK API version](Compatibility.md). The SDK exits before calling `initialize`, so keep startup work inside that callback. Optional fields include name, author, description, version and website.
+
+Scripts use Node.js by default. An exact first line of `#!/usr/bin/env bun` selects Bun for registration and execution. Put the runtime on the host’s `PATH`. The [CLI](../cli/README.md) writes this line for `--runtime bun`. For `.ts` with Node.js, use Node.js 22.18+ and erasable types. Register the `.ts` entry and keep its SDK and package files alongside it.
 
 The Go example imports the local module. For a separate module, point a `replace` directive for `windows-tweaking-framework/frameworks/go` at your checkout’s `frameworks/go` directory and run `go mod tidy`. For a separate TypeScript project, build the SDK first, install the local `frameworks/ts` directory with npm and import from `windows-tweaking-framework`.
 
@@ -106,7 +108,7 @@ UI.onDemand(async signal => {
 
 ## Desktop plugins
 
-For global shortcuts, overlays, tray menus and palettes, use one `DesktopPlugin` per desktop. The [Go probe](../frameworks/go/testdata/desktop/main.go) and [Node probe](../frameworks/ts/desktop.mjs) show both entry points.
+Use `DesktopPlugin` for direct Windows interaction requiring standard-user permissions. [Global shortcuts and overlays](Plugins.md#global-shortcuts-and-overlays) also work on display plugins: Go exposes `HotkeyWithOptions` and `ShowOverlay`, and TypeScript exposes `hotkey` and `showOverlay`. Durations are in milliseconds. The [Go probe](../frameworks/go/testdata/desktop/main.go) and [Node probe](../frameworks/ts/desktop.mjs) show both entry points.
 
 ```go
 tb.RunDesktop(func(p *tb.DesktopPlugin) {

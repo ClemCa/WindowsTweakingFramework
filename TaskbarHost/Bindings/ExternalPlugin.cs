@@ -8,7 +8,7 @@ using WindowsTweakingFramework.Queries;
 
 // One ordered conversation per child. Await pipe traffic on the screen context
 // so host operations retain thread affinity without occupying the message pump.
-internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudgetMs) : Plugin
+internal sealed class ExternalPlugin(string entry, int confidenceBudgetMs) : Plugin
 {
     private IDisposable? child;
     private Task<int>? exit;
@@ -40,21 +40,20 @@ internal sealed class ExternalPlugin(string entry, bool node, int confidenceBudg
     internal static async Task<PluginRegistration> ReadAsync(string path, int confidenceBudgetMs = 50)
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) throw new PlatformNotSupportedException();
-        bool node = !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-        var declaration = await ExecutableProbe.ReadBindingAsync(path, node);
-        return new(declaration, () => new ExternalPlugin(path, node, confidenceBudgetMs));
+        var declaration = await ExecutableProbe.ReadBindingAsync(path);
+        return new(declaration, () => new ExternalPlugin(path, confidenceBudgetMs));
     }
 
     public override void Initialize()
     {
         if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) throw new PlatformNotSupportedException();
-        session = new(this, node);
+        session = new(this, !entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase));
         var stdin = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
         AnonymousPipeServerStream? stdout = null;
         try
         {
             stdout = new(PipeDirection.In, HandleInheritability.Inheritable);
-            var process = RuntimeProcess.StartPlugin(entry, node, PluginDirectory, stdin, stdout);
+            var process = RuntimeProcess.StartPlugin(entry, PluginDirectory, stdin, stdout);
             child = process;
             exit = process.WaitForExitAsync();
         }

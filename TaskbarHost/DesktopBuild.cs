@@ -127,7 +127,7 @@ internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Ex
         {
             try
             {
-                process = RuntimeProcess.StartPlugin(exe, false, directory, input, output);
+                process = RuntimeProcess.StartPlugin(exe, directory, input, output);
             }
             catch { input.Dispose(); output.Dispose(); throw; }
         }

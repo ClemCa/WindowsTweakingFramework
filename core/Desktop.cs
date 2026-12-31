@@ -163,7 +163,7 @@ internal sealed partial class Desktop(Action<string, Exception> report)
         private readonly Desktop desktop;
         internal BarWindow? Native;
         internal readonly TaskCompletionSource FirstShown = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal readonly KeyboardBindings Keyboard = new();
+        internal readonly KeyboardBindings Keyboard = new(bar: true);
         internal BarWindow Window => Native ?? throw new InvalidOperationException("Bar is not displayed.");
         internal bool? AutoHide;
         internal Color Background;

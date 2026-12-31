@@ -4,6 +4,45 @@ namespace WindowsTweakingFramework.Tests;
 
 public class LifetimeTests
 {
+    [Plugin("surfaces")]
+    public sealed class Surfaces : Plugin
+    {
+        internal static Hotkey Shortcut = null!;
+        internal static List<(int X, int Y)> Origins = [];
+        public override void Initialize()
+        {
+            ShowOverlay((_, x, y) => Origins.Add((x, y)), TimeSpan.FromSeconds(1));
+            HideOverlay();
+            Shortcut = Hotkey((Key)0x86, () => { }, Modifiers.Ctrl | Modifiers.Shift | Modifiers.Alt); // F23
+        }
+    }
+
+    [Fact]
+    public async Task DisplayOverlayIsLocalAndGlobalShortcutFollowsPrimary()
+    {
+        await using var host = new ScreenFixture(typeof(Surfaces));
+        await host.Screen.InvokeAsync(() =>
+        {
+            var screen = host.Screen;
+            Surfaces.Origins.Clear();
+            screen.UpdateDesktop(new(screen.Monitor.Id, -800, 30, 800, 600, 1, false), false, [], 0);
+            host.Manager.Load("surfaces");
+            Assert.Equal((-800, 30), Assert.Single(Surfaces.Origins));
+            Assert.False(Surfaces.Shortcut.IsRegistered);
+            if (OperatingSystem.IsWindows())
+            {
+                screen.UpdateDesktop(screen.Display! with { Primary = true }, false, [], 0);
+                Assert.True(Surfaces.Shortcut.IsRegistered);
+                screen.UpdateDesktop(screen.Display! with { Primary = false }, false, [], 0);
+                Assert.False(Surfaces.Shortcut.IsRegistered);
+                screen.UpdateDesktop(screen.Display! with { Primary = true }, false, [], 0);
+                Assert.True(Surfaces.Shortcut.IsRegistered);
+            }
+            host.Manager.Unload("surfaces");
+            Assert.False(Surfaces.Shortcut.IsRegistered);
+        });
+    }
+
     [Plugin("watcher")]
     public sealed class Watcher : Plugin
     {

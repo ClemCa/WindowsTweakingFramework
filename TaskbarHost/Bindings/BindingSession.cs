@@ -131,8 +131,14 @@ internal sealed partial class BindingSession(ExternalPlugin plugin, bool node) :
             }
             if (invoke.ReturnType == typeof(void) && !values.Any(v => v is DrawContext))
             {
-                _ = plugin.CallbackAsync(lease.Id, Encode());
+                // A one-shot delegate may become unreachable before the queued call is sent.
+                _ = InvokeVoidAsync(plugin.CallbackAsync(lease.Id, Encode()), lease);
                 return null;
+                static async Task InvokeVoidAsync(Task<JsonElement> call, CallbackLease callback)
+                {
+                    try { await call; }
+                    finally { GC.KeepAlive(callback); }
+                }
             }
             return snapshot.Read(values, args);
         }

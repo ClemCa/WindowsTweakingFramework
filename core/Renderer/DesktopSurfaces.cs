@@ -51,7 +51,7 @@ internal sealed class DesktopSurfaces : IDisposable
             if (palette != popup) return;
             if (theme.Custom is { Backdrop.A: > 0 } style && SettingsContrast.Read() == null)
                 foreach (var display in displays.Values.Where(d => !d.Primary))
-                    DrawLayer(displays, display, c => c.Fill(style.Backdrop), backdrops);
+                    DrawLayer(Monitor(displays, display), display, c => c.Fill(style.Backdrop), backdrops);
         }
         catch { popup.Dispose(); throw; }
     }
@@ -63,14 +63,21 @@ internal sealed class DesktopSurfaces : IDisposable
 
     internal void ShowOverlay(Action<DrawContext, int, int> draw, TimeSpan duration)
     {
+        var displays = DesktopNative.Displays();
+        ShowOverlay(draw, duration, displays.Values.Select(d => (Monitor(displays, d), d)));
+    }
+
+    internal void ShowOverlay(Action<DrawContext, int, int> draw, TimeSpan duration,
+        IEnumerable<(MonitorContext Monitor, DisplayInfo Display)> targets)
+    {
+        ArgumentNullException.ThrowIfNull(draw);
         ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(duration, TimeSpan.Zero);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(duration, TimeSpan.FromMilliseconds(int.MaxValue));
         HideOverlay();
-        var displays = DesktopNative.Displays();
         try
         {
-            foreach (var display in displays.Values)
-                DrawLayer(displays, display, c => draw(c, display.X, display.Y), layers);
+            foreach (var (monitor, display) in targets)
+                DrawLayer(monitor, display, c => draw(c, display.X, display.Y), layers);
             expiry = new();
             _ = Expire(expiry.Token);
         }
@@ -84,10 +91,10 @@ internal sealed class DesktopSurfaces : IDisposable
         }
     }
 
-    private static void DrawLayer(Dictionary<nint, DisplayInfo> displays, DisplayInfo display,
+    private static void DrawLayer(MonitorContext monitor, DisplayInfo display,
         Action<DrawContext> draw, List<Layer> target)
     {
-        var chain = new DrawChain(Monitor(displays, display), display.Width / display.Scale,
+        var chain = new DrawChain(monitor, display.Width / display.Scale,
             display.Height / display.Scale, display.Scale);
         var area = new DrawContext(chain);
         draw(area);

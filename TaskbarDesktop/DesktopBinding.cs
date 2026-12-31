@@ -54,7 +54,7 @@ internal sealed class DesktopBinding(bool node) : WireSession(node), IDisposable
             }
             string extension = node ? ".mjs" : ".exe";
             var entry = Extract("wtf.desktop" + extension, "entry" + extension);
-            session.process = RuntimeProcess.StartPlugin(entry, node, folder, session.input, session.output);
+            session.process = RuntimeProcess.StartPlugin(entry, folder, session.input, session.output);
             session.writer = new(session.input, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
             _ = Task.Run(session.ReadAsync);
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));

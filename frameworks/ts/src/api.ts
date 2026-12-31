@@ -1794,6 +1794,12 @@ export class Plugin extends Remote {
   every(intervalMs: number, work: (signal: AbortSignal) => Promise<void>): IDisposable {
     return call(this.ref, 'Plugin.Every(TimeSpan,Func<CancellationToken,Task>)', [intervalMs, () => deferred(work)]);
   }
+  hideOverlay(): void {
+    return call(this.ref, 'Plugin.HideOverlay()', []);
+  }
+  hotkey(key: Key, press: (() => void), modifiers?: Modifiers): Hotkey {
+    return call(this.ref, 'Plugin.Hotkey(Key,Action,Modifiers)', [key, press, modifiers]);
+  }
   id(): string {
     return call(this.ref, 'Plugin.get_Id()', []);
   }
@@ -1835,6 +1841,9 @@ export class Plugin extends Remote {
   }
   shared(): PluginData {
     return call(this.ref, 'Plugin.get_Shared()', []);
+  }
+  showOverlay(draw: ((a0: DrawContext, a1: number, a2: number) => void), duration: number): void {
+    return call(this.ref, 'Plugin.ShowOverlay(Action<DrawContext,Int32,Int32>,TimeSpan)', [draw, duration]);
   }
   startMenu(content: UiNode, anchor?: StartAnchor): IDisposable {
     return call(this.ref, 'Plugin.StartMenu(UiNode,StartAnchor)', [content, anchor]);

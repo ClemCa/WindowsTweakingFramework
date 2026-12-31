@@ -12,7 +12,7 @@ The host runs in the background. On a fresh profile, look for **Windows Tweaking
 
 ## Start with Windows
 
-Open **Settings → General → Start with Windows** and confirm the change. Windows launches the installed host at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTweakingFramework\App\<build>`, with plugin builds under `App\Plugins\<build>`.
+Open **Settings → General → Start with Windows** and confirm the change. If you’re running the portable version, the dialog shows where the framework will copy the host. Your portable files stay in place. Windows launches the installed copy at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTweakingFramework\App\<build>`, with plugin builds under `App\Plugins\<build>`.
 
 Keep each plugin in a dedicated folder. When startup is enabled, the host copies existing and newly registered plugins with their dependencies (up to 10,000 files and 512 MiB per folder, skipping links). Register again to update a copy. `debug` keeps watching the original files. Turning startup off leaves your copies and preferences in place.
 

@@ -96,10 +96,21 @@ internal static class WindowsStartup
     internal static void Set(bool enabled, bool confirm)
     {
         if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        if (confirm && MessageBoxW(0, enabled
-            ? "Install Windows Tweaking Framework in Local AppData and start it when you sign in?"
-            : "Stop starting Windows Tweaking Framework when you sign in?",
-            "Start with Windows", 0x10000 | 0x100 | 0x24) != 6) return;
+        string source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
+        bool installed = string.Equals(Path.GetDirectoryName(source), Root, StringComparison.OrdinalIgnoreCase);
+        if (confirm)
+        {
+            string message = enabled switch
+            {
+                false => "Stop starting Windows Tweaking Framework when you sign in?",
+                true when installed => "Start Windows Tweaking Framework when you sign in?",
+                true => "You're running the portable version of Windows Tweaking Framework.\n\n" +
+                    $"Turning on Start with Windows will copy the host to a new folder under:\n{Root}\n\n" +
+                    "Windows will run that copy when you sign in. Your portable files will stay where they are.\n\n" +
+                    "Turn on Start with Windows?"
+            };
+            if (MessageBoxW(0, message, "Start with Windows", 0x10000 | 0x100 | 0x24) != 6) return;
+        }
 
         using var key = Registry.CurrentUser.CreateSubKey(Run);
         if (key.GetValue(Name) is { } value && (value is not string command || !IsOurs(command)))
@@ -110,9 +121,7 @@ internal static class WindowsStartup
             return;
         }
 
-        string source = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
         Directory.CreateDirectory(Plugins);
-        bool installed = string.Equals(Path.GetDirectoryName(source), Root, StringComparison.OrdinalIgnoreCase);
         string folder = installed ? source : Path.Combine(Root, Guid.NewGuid().ToString("N"));
         string exe = Path.Combine(folder, "TaskbarHost.exe");
         if (exe.Length + 2 > 260) throw new IOException("Startup command exceeds the Windows Run limit.");

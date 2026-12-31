@@ -4,6 +4,8 @@ Customize the Windows desktop with plugins in C#, Go or TypeScript. Build a task
 
 **Display plugins** run once per display and can contribute Settings pages. **Desktop plugins** run once for the whole desktop and can register global shortcuts, draw overlays and manage windows. They require your approval for each build.
 
+Use the [WTF CLI](cli/README.md) to choose a plugin language and output format, initialize Git and build locally.
+
 ## Run Hello World
 
 Use the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows. Open a **non-elevated PowerShell** session in the repository root.

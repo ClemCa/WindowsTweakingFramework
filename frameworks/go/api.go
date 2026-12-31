@@ -1911,6 +1911,15 @@ func (self *Plugin) Every(intervalMs float64, work func(context.Context) error) 
 		return deferred(func(ctx context.Context) (func() any, error) { return func() any { return nil }, work(ctx) })
 	}})
 }
+func (self *Plugin) HideOverlay() {
+	invoke(&self.Reference, "Plugin.HideOverlay()", []any{})
+}
+func (self *Plugin) Hotkey(key Key, press func()) *Hotkey {
+	return get[*Hotkey](&self.Reference, "Plugin.Hotkey(Key,Action,Modifiers)", []any{key, press})
+}
+func (self *Plugin) HotkeyWithOptions(key Key, press func(), modifiers Modifiers) *Hotkey {
+	return get[*Hotkey](&self.Reference, "Plugin.Hotkey(Key,Action,Modifiers)", []any{key, press, modifiers})
+}
 func (self *Plugin) Id() string {
 	return get[string](&self.Reference, "Plugin.get_Id()", []any{})
 }
@@ -1964,6 +1973,9 @@ func (self *Plugin) Settings() *SettingsPage {
 }
 func (self *Plugin) Shared() *PluginData {
 	return get[*PluginData](&self.Reference, "Plugin.get_Shared()", []any{})
+}
+func (self *Plugin) ShowOverlay(draw func(*DrawContext, int, int), duration float64) {
+	invoke(&self.Reference, "Plugin.ShowOverlay(Action<DrawContext,Int32,Int32>,TimeSpan)", []any{draw, duration})
 }
 func (self *Plugin) StartMenu(content *UiNode) *IDisposable {
 	return get[*IDisposable](&self.Reference, "Plugin.StartMenu(UiNode,StartAnchor)", []any{content})

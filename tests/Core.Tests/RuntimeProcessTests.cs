@@ -6,6 +6,22 @@ namespace WindowsTweakingFramework.Tests;
 
 public sealed class RuntimeProcessTests
 {
+    [Theory]
+    [InlineData("#!/usr/bin/env bun\n", "bun.exe")]
+    [InlineData("#!/usr/bin/env bun\r\n", "bun.exe")]
+    [InlineData("#!/usr/bin/env node\n", "node.exe")]
+    [InlineData("#!/usr/bin/env bunx\n", "node.exe")]
+    [InlineData("", "node.exe")]
+    public void TypeScriptUsesOnlyKnownRuntimes(string header, string runtime)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393)) return;
+        using var temp = new ModuleTests.TemporaryDirectory();
+        var entry = Path.Combine(temp.Path, "plugin.ts");
+        File.WriteAllText(entry, header + "const x: number = 1;");
+        PluginCopy.ValidateEntry(entry);
+        Assert.Equal(runtime, RuntimeProcess.ScriptRuntime(entry));
+    }
+
     [Fact]
     public async Task ClosingPluginJobEndsChildEvenWithInputStillOpen()
     {
@@ -13,7 +29,7 @@ public sealed class RuntimeProcessTests
         using var input = new AnonymousPipeServerStream(PipeDirection.Out, HandleInheritability.Inheritable);
         using var output = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
         using var child = RuntimeProcess.StartPlugin(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-            false, Environment.SystemDirectory, input, output);
+            Environment.SystemDirectory, input, output);
         var exit = child.WaitForExitAsync();
         Assert.False(exit.IsCompleted);
         child.Dispose();

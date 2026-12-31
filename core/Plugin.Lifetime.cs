@@ -139,6 +139,9 @@ public abstract partial class Plugin
     internal void Stop()
     {
         screen.DesktopChanged -= PublishDesktop;
+        screen.DesktopChanged -= RefreshShortcuts;
+        ReleaseShortcuts();
+        surfaces?.Dispose();
         Rendering.ExplorerTaskbar.Changed -= OnReplacementChanged;
         desktopHandlers = [];
         try { lifetime.Cancel(); }

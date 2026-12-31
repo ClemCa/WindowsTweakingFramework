@@ -3,8 +3,8 @@ internal static class PluginCopy
     internal static void ValidateEntry(string path)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\") ||
-            Path.GetExtension(path).ToLowerInvariant() is not (".dll" or ".exe" or ".js" or ".mjs" or ".cjs"))
-            throw new ArgumentException("Expected an absolute local DLL, EXE or JavaScript path.");
+            Path.GetExtension(path).ToLowerInvariant() is not (".dll" or ".exe" or ".js" or ".mjs" or ".cjs" or ".ts"))
+            throw new ArgumentException("Expected an absolute local DLL, EXE, JavaScript or TypeScript path.");
         if (!File.Exists(path)) throw new FileNotFoundException("Plugin not found.", path);
     }
 

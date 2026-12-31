@@ -3,8 +3,8 @@
 For a working example, [build the C# Greeting plugin](PluginDevelopment.md) or try the [Go and TypeScript counters](Bindings.md).
 For installation and launcher commands, see [Using TaskbarHost](UsingTaskbarHost.md).
 
-This guide covers display plugins. For a single instance with global shortcuts,
-overlays and desktop permissions, see [desktop plugins](PrivilegeSeparation.md#desktop-plugins).
+This guide covers display plugins. For direct Windows interaction requiring
+standard-user permissions, see [desktop plugins](PrivilegeSeparation.md#desktop-plugins).
 
 ## C# module and metadata
 
@@ -242,6 +242,27 @@ Pass `queries: session` to `ShowPalette` to display previews. `QueryResult`
 can supply an action for Enter or click, and `QueryInput` can handle right-drag
 and scroll events. Both types live in `WindowsTweakingFramework.Queries`.
 See [HelloWorld.cs](../examples/HelloWorld/HelloWorld.cs) for a result with an action.
+
+## Global shortcuts and overlays
+
+Display plugins can register a global shortcut and draw a temporary click-through
+layer without desktop approval. In `Initialize`, for example:
+
+```csharp
+Hotkey(Key.K, () => ShowOverlay((draw, x, y) =>
+    draw.Text("Ready", 28, WindowsTweakingFramework.Drawing.Colors.White),
+    TimeSpan.FromSeconds(2)), Modifiers.Ctrl | Modifiers.Shift);
+```
+
+Only the primary display instance registers the shortcut. Its handle exposes
+`IsRegistered`; dispose it to release the shortcut early. Windows can suppress
+low-integrity shortcuts when another application has focus. Use `bar.Hotkey`
+for a shortcut that only applies during bar hover or focus.
+
+`ShowOverlay` draws on the calling instance’s display. The origin `(x, y)` is
+in physical desktop pixels. Calling it again replaces that instance’s layer.
+Use `HideOverlay()` to dismiss it early. Calling `ShowOverlay` directly in
+`Initialize` draws once on each display.
 
 ## Settings pages
 

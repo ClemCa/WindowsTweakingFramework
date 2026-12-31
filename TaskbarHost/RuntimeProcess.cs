@@ -111,16 +111,28 @@ internal sealed class RuntimeProcess : IDisposable
 
     public void Dispose() => job.Dispose();
 
+    // Only the explicit Bun shebang opts into Bun. Never execute arbitrary shebang commands.
+    internal static string ScriptRuntime(string entry)
+    {
+        ReadOnlySpan<byte> bun = "#!/usr/bin/env bun"u8;
+        Span<byte> header = stackalloc byte[bun.Length + 2];
+        using var stream = File.OpenRead(entry);
+        var prefix = header[..stream.ReadAtLeast(header, header.Length, throwOnEndOfStream: false)];
+        return prefix.StartsWith(bun) && (prefix.Length == bun.Length ||
+            prefix[bun.Length] == '\n' || prefix[bun.Length..].SequenceEqual("\r\n"u8)) ? "bun.exe" : "node.exe";
+    }
+
     // Each plugin gets a job owned only by the runtime. Attach it at creation so even
     // a runtime crash during launch cannot leave an unowned plugin running.
-    internal static RuntimeProcess StartPlugin(string entry, bool node, string directory,
+    internal static RuntimeProcess StartPlugin(string entry, string directory,
         AnonymousPipeServerStream input, AnonymousPipeServerStream output, bool describe = false)
     {
         try
         {
-            string arguments = node ? $"\"{entry}\"" : "";
+            bool script = !entry.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+            string arguments = script ? $"\"{entry}\"" : "";
             if (describe) arguments = (arguments + " " + PluginExecutable.DescribeArgument).TrimStart();
-            return Launch(node ? "node.exe" : entry, arguments, null, directory,
+            return Launch(script ? ScriptRuntime(entry) : entry, arguments, null, directory,
                 new StandardHandles(input.ClientSafePipeHandle.DangerousGetHandle(),
                     output.ClientSafePipeHandle.DangerousGetHandle()), allowBreakaway: !describe);
         }

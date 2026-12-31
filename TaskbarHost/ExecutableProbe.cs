@@ -22,9 +22,9 @@ internal static class ExecutableProbe
     }
 
     [SupportedOSPlatform("windows10.0.14393")]
-    internal static Task<PluginAttribute> ReadBindingAsync(string path, bool node) =>
+    internal static Task<PluginAttribute> ReadBindingAsync(string path) =>
         DescribeAsync((input, output) =>
-            RuntimeProcess.StartPlugin(path, node, Path.GetDirectoryName(path)!, input, output, describe: true));
+            RuntimeProcess.StartPlugin(path, Path.GetDirectoryName(path)!, input, output, describe: true));
 
     [SupportedOSPlatform("windows10.0.14393")]
     private static async Task<PluginAttribute> DescribeAsync(

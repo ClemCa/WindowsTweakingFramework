@@ -285,11 +285,24 @@ public class BindingTests
     [BindingTheory]
     [InlineData(GoProbe)]
     [InlineData(TypeScriptProbe)]
-    public async Task ForeignCallbacks(string entry)
+    [InlineData(TypeScriptProbe, "node", ".ts")]
+    [InlineData(TypeScriptProbe, "bun", ".mjs")]
+    [InlineData(TypeScriptProbe, "bun", ".ts")]
+    public async Task ForeignCallbacks(string entry, string? runtime = null, string? extension = null)
     {
         using var temp = new TemporaryDirectory();
+        var path = StageProbe(temp.Path, entry);
+        if (runtime != null)
+        {
+            string source = File.ReadAllText(path);
+            path = Path.ChangeExtension(path, extension);
+            string type = extension == ".ts" ? ": boolean" : "";
+            File.WriteAllText(path, $"#!/usr/bin/env {runtime}\nconst bun{type} = !!process.versions.bun;\n" +
+                $"if (bun !== {(runtime == "bun" ? "true" : "false")}) throw Error('Wrong runtime');\n" + source);
+        }
+        PluginCopy.ValidateEntry(path);
         // Exercise callback ordering even when a shared runner deschedules the child for a frame.
-        var registration = await ExternalPlugin.ReadAsync(StageProbe(temp.Path, entry), confidenceBudgetMs: 1000);
+        var registration = await ExternalPlugin.ReadAsync(path, confidenceBudgetMs: 1000);
         registration.Directory = temp.Path;
         await using var host = new ScreenFixture(typeof(Observer));
         await host.Screen.InvokeAsync(() =>

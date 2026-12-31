@@ -4,7 +4,7 @@
 
 The [Windows tests workflow](../.github/workflows/ci.yml) runs the Release suite on pushes and pull requests. It builds both counters and the Go and TypeScript probes, and uploads a `windows-test-results` artifact containing TRX results and any test-hang diagnostics.
 
-The process security tests require a standard, non-elevated Windows session. CI runs them under a temporary local user. To run the suite locally, install the .NET 10 SDK, Go 1.26 and Node.js (CI uses Node.js 26), then run from the repository root in non-elevated PowerShell:
+The process security tests require a standard, non-elevated Windows session. CI runs them under a temporary local user. To run the suite locally, install the .NET 10 SDK, Go 1.26, Node.js 22.18+ and Bun (CI uses Node.js 26 and Bun 1.5.0), then run from the repository root in non-elevated PowerShell:
 
 ```powershell
 go -C frameworks/go test ./...

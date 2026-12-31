@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "scripts": {
+    "wtf": "bun cli/src/dev.ts"
+  }
+}

@@ -33,16 +33,17 @@ public sealed class Hotkey : IDisposable
 /// <summary>Registrations belong to the owning UI thread.</summary>
 public sealed class KeyboardBindings
 {
-    internal KeyboardBindings() { }
+    internal KeyboardBindings(bool bar = false) => this.bar = bar;
+    private readonly bool bar;
     private readonly Dictionary<int, (Key Key, Modifiers Mods, Action Press, Hotkey Token)> shortcuts = [];
     private readonly List<Action<KeyEvent>> listeners = [];
     private nint window;
     private int next;
     internal static Func<nint, int, bool, bool>? ActionsBroker;
 
-    private static bool Bind(nint window, int id, Key key, Modifiers mods, bool enable)
+    private bool Bind(nint window, int id, Key key, Modifiers mods, bool enable)
     {
-        if (key == Key.A && mods == Modifiers.None && ActionsBroker is { } broker)
+        if (bar && key == Key.A && mods == Modifiers.None && ActionsBroker is { } broker)
             return broker(window, id, enable);
         return enable ? RegisterHotKey(window, id, mods | NoRepeat, key) : UnregisterHotKey(window, id);
     }
@@ -82,11 +83,12 @@ public sealed class KeyboardBindings
         public void Dispose() => Interlocked.Exchange(ref cleanup, null)?.Invoke();
     }
 
-    internal void Activate(nint handle)
+    internal void Activate(nint handle, bool retry = false)
     {
-        if (window == handle) return;
+        if (window == handle && !retry) return;
         foreach (var (id, binding) in shortcuts)
         {
+            if (window == handle && binding.Token.IsRegistered) continue;
             if (binding.Token.IsRegistered) Bind(window, id, binding.Key, binding.Mods, false);
             binding.Token.IsRegistered = handle != 0 && Bind(handle, id, binding.Key, binding.Mods, true);
         }
