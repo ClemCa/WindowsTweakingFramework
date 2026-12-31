@@ -33,9 +33,10 @@ import (
 var defaultOrigin string
 
 type config struct {
-	address, clientID, origin, provider string
-	ca                                  *signing.Authority
-	pepper                              []byte
+	address, origin, provider string
+	clientID, clientSecret    string
+	ca                        *signing.Authority
+	pepper                    []byte
 }
 
 func originOK(s string) bool {
@@ -48,13 +49,17 @@ func originOK(s string) bool {
 func settings() (config, error) {
 	dir := cmp.Or(os.Getenv("MARKETPLACE_CA"), "private")
 	c := config{
-		address:  cmp.Or(os.Getenv("MARKETPLACE_ADDR"), "127.0.0.1:8081"),
-		clientID: os.Getenv("CLEMSSO_CLIENT_ID"),
-		origin:   cmp.Or(os.Getenv("MARKETPLACE_ORIGIN"), strings.TrimSpace(defaultOrigin)),
-		provider: cmp.Or(os.Getenv("CLEMSSO_ORIGIN"), "https://sso.clemcastuff.com"),
+		address:      cmp.Or(os.Getenv("MARKETPLACE_ADDR"), "127.0.0.1:8081"),
+		clientID:     os.Getenv("CLEMSSO_CLIENT_ID"),
+		clientSecret: os.Getenv("CLEMSSO_CLIENT_SECRET"),
+		origin:       cmp.Or(os.Getenv("MARKETPLACE_ORIGIN"), strings.TrimSpace(defaultOrigin)),
+		provider:     cmp.Or(os.Getenv("CLEMSSO_ORIGIN"), "https://sso.clemcastuff.com"),
 	}
 	if strings.TrimSpace(c.clientID) == "" {
-		return c, errors.New("set CLEMSSO_CLIENT_ID to the public OAuth client ID")
+		return c, errors.New("set CLEMSSO_CLIENT_ID to the confidential OAuth client ID")
+	}
+	if strings.TrimSpace(c.clientSecret) == "" {
+		return c, errors.New("set CLEMSSO_CLIENT_SECRET for the confidential OAuth client")
 	}
 	if !originOK(c.origin) || !originOK(c.provider) {
 		return c, errors.New("set valid HTTPS origins (HTTP allowed on loopback only)")

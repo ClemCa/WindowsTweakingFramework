@@ -84,8 +84,9 @@ func providerJSON(req *http.Request, dst any) error {
 
 func (m *market) exchange(r *http.Request, code, verifier string) (string, error) {
 	params := url.Values{
-		"client_id": {m.clientID}, "redirect_uri": {m.origin + "/auth/callback"},
-		"grant_type": {"authorization_code"}, "code": {code}, "code_verifier": {verifier},
+		"client_id": {m.clientID}, "client_secret": {m.clientSecret},
+		"redirect_uri": {m.origin + "/auth/callback"},
+		"grant_type":   {"authorization_code"}, "code": {code}, "code_verifier": {verifier},
 	}
 	req, err := http.NewRequestWithContext(r.Context(), "POST", m.provider+"/api/oauth/token", strings.NewReader(params.Encode()))
 	if err != nil {

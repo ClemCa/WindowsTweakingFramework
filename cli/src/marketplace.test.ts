@@ -52,6 +52,7 @@ function provider() {
     }
     if (url.pathname === "/api/oauth/token") {
       const params = new URLSearchParams(await req.text());
+      if (params.get("client_secret") !== "fixture-secret") return new Response(null, { status: 401 });
       const hash = createHash("sha256").update(params.get("code_verifier")!).digest("base64url");
       if (hash === challenge && params.get("code") === "test-code") return Response.json({ access_token: "sso-test" });
     }
@@ -235,7 +236,7 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
     mkdirSync(app);
     const secretFile = join(app, ".env");
     run([ca, "export", issuerDir, secretFile], dir);
-    writeFileSync(secretFile, `# BEGIN CLEMPLOY PROJECT SECRETS\nCLEMSSO_CLIENT_ID=wtf-test\n${readFileSync(secretFile, "utf8")}# END CLEMPLOY PROJECT SECRETS\n`);
+    writeFileSync(secretFile, `# BEGIN CLEMPLOY PROJECT SECRETS\nCLEMSSO_CLIENT_ID=wtf-test\nCLEMSSO_CLIENT_SECRET=fixture-secret\n${readFileSync(secretFile, "utf8")}# END CLEMPLOY PROJECT SECRETS\n`);
     const root = await trustedRoot(join(rootDir, "root.pem"));
     const market = new Marketplace(new Wallet(root), new AbortController().signal, "");
     expect(market.url).toBe(readFileSync(join(backend, "origin.txt"), "utf8").trim());
@@ -258,7 +259,7 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
     };
     await reservation.stop(true);
     const processHandle = Bun.spawn([server, "-test.run=^TestCLIService$"], { cwd: app, env: { ...process.env, CLEMSSO_CLIENT_ID: undefined,
-      CLEMSSO_ORIGIN: sso.url.origin, MARKETPLACE_ORIGIN: url, MARKETPLACE_ADDR: new URL(url).host,
+      CLEMSSO_CLIENT_SECRET: undefined, CLEMSSO_ORIGIN: sso.url.origin, MARKETPLACE_ORIGIN: url, MARKETPLACE_ADDR: new URL(url).host,
       DB_URL: undefined, DB_TOKEN: undefined, WTF_TEST_MARKET_SERVICE: "1",
       MARKETPLACE_CA: undefined, MARKETPLACE_PIN_KEY: undefined, MARKETPLACE_CREDENTIALS_BASE64: undefined,
     }, stderr: "pipe" });

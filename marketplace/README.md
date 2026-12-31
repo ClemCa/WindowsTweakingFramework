@@ -16,13 +16,12 @@ The service uses a remote **Turso** database. Put `DB_URL=libsql://…` and `DB_
 
 `go run . --init-db` creates the [tables and indexes](schema.sql) without setting the marketplace identity. Startup also runs this idempotent step. You can check the connection, schema, binary uploads and transaction rollback with `$env:WTF_TEST_TURSO='1'` and `go test -run '^TestTursoRollback$' -count=1 .` The normal Go and CLI tests use temporary SQLite databases and never load `.env`.
 
-For a **disposable local instance**, use a separate development database. The first server start binds it to the root, PIN secret and identity provider. Register a public ClemSSO OAuth client with `openid`, authorization code + PKCE (S256), and the exact callback `http://127.0.0.1:8081/auth/callback`. Generate the following files once. The commands require new output paths and refuse to overwrite existing keys.
+For a **disposable local instance**, use a separate development database. The first server start binds it to the root, PIN secret and identity provider. Register a confidential ClemSSO OAuth client with `openid`, authorization code + PKCE (S256), and the exact callback `http://127.0.0.1:8081/auth/callback`. Set `CLEMSSO_CLIENT_ID` and `CLEMSSO_CLIENT_SECRET` in the local `.env`. Generate the following files once. The commands require new output paths and refuse to overwrite existing keys.
 
 ```powershell
 go run ./cmd/ca init offline
 go run ./cmd/ca issue offline private
 go run ./cmd/ca pin private/pin.key
-$env:CLEMSSO_CLIENT_ID = 'your-public-client-id'
 $env:MARKETPLACE_ORIGIN = 'http://127.0.0.1:8081'
 go run .
 ```
@@ -31,9 +30,9 @@ go run .
 
 ## Deploy with ClemPloy
 
-Route `https://wtf-marketplace.clemcastuff.com` to the container. Register `https://wtf-marketplace.clemcastuff.com/auth/callback` as the exact redirect URI for the public ClemSSO client.
+Route `https://wtf-marketplace.clemcastuff.com` to the container. Register `https://wtf-marketplace.clemcastuff.com/auth/callback` as the exact redirect URI for the confidential ClemSSO client with `openid` and PKCE (S256).
 
-Set **four project secrets**: `DB_URL`, `DB_TOKEN`, `CLEMSSO_CLIENT_ID` and `MARKETPLACE_CREDENTIALS_BASE64`. ClemPloy writes `/app/.env` and injects the environment. No file mount is needed with this configuration.
+Set **five project secrets**: `DB_URL`, `DB_TOKEN`, `CLEMSSO_CLIENT_ID`, `CLEMSSO_CLIENT_SECRET` and `MARKETPLACE_CREDENTIALS_BASE64`. ClemPloy writes `/app/.env` and injects the environment. No file mount is needed with this configuration.
 
 Build `go build -o ca.exe ./cmd/ca` from `marketplace/`. On a protected offline machine, use these commands for a **new** marketplace:
 
@@ -44,7 +43,7 @@ Build `go build -o ca.exe ./cmd/ca` from `marketplace/`. On a protected offline 
 .\ca.exe export private private/.env
 ```
 
-For an existing deployment run only `export` with the original issuer directory containing `root.pem`, `issuer.pem`, `issuer.key` and `pin.key`, choosing a new output file. In **Projects → Secrets → Import from .env → From File**, select the exported `private/.env` and click **Import .env**. It merges one secret with the other three. Treat the export as a private key: Base64 is reversible. Keep `offline/root.key` off the server and back it up separately. Restrict access to the project and its builders, which also receive project secrets. The Dockerfile does not copy them into the image.
+For an existing deployment run only `export` with the original issuer directory containing `root.pem`, `issuer.pem`, `issuer.key` and `pin.key`, choosing a new output file. In **Projects → Secrets → Import from .env → From File**, select the exported `private/.env` and click **Import .env**. It merges one secret with the other four. Treat the export as a private key: Base64 is reversible. Keep `offline/root.key` off the server and back it up separately. Restrict access to the project and its builders, which also receive project secrets. The Dockerfile does not copy them into the image.
 
 Deploy a fresh container after changing secrets. The server validates configuration, certificates and Turso **before** listening. If ClemPloy reports `connection refused`, check the candidate's startup stderr for missing settings, invalid credentials or a database error. Success logs `Serving marketplace on ...:8080`; verify `GET /healthz` returns 200 and `/plugin/list` returns JSON. `/` is not a health endpoint.
 
@@ -53,7 +52,8 @@ Deploy a fresh container after changing secrets. The server validates configurat
 | Dockerfile / build context | `marketplace/Dockerfile` / `marketplace` |
 | Container port / health check | `8080` behind HTTPS / `GET /healthz` |
 | `MARKETPLACE_ORIGIN` | Defaults to `https://wtf-marketplace.clemcastuff.com`. Override with an HTTPS origin without a path or trailing slash. |
-| `CLEMSSO_CLIENT_ID` | Public client with `${MARKETPLACE_ORIGIN}/auth/callback` registered exactly |
+| `CLEMSSO_CLIENT_ID` | Confidential client with `${MARKETPLACE_ORIGIN}/auth/callback` registered exactly |
+| `CLEMSSO_CLIENT_SECRET` | Required matching ClemSSO secret. Only the server sends it in the token request alongside the PKCE verifier. |
 | `CLEMSSO_ORIGIN` | Defaults to `https://sso.clemcastuff.com` |
 | `MARKETPLACE_ADDR` | Container `:8080`; local `127.0.0.1:8081` |
 | `MARKETPLACE_CREDENTIALS_BASE64` | Single-line `ca export` value. Takes precedence over both file settings; invalid values stop startup. |
