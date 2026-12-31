@@ -362,4 +362,6 @@ fails, the host tries to restore the working registration. Check
 The host reads managed assemblies from streams, so `Assembly.Location` is
 empty. Use `PluginDirectory` to find files beside the DLL. In debug mode the
 host also loads adjacent PDBs. Native libraries can stay locked until you stop
-the host. Run `register` on the same DLL to turn off automatic reloads.
+the host. Debug sessions end when the runtime stops. To install a release,
+disable the debug session and [register the signed file](UsingTaskbarHost.md#install-and-update-plugins).
+Embed assets in that file; the installer does not copy adjacent files.

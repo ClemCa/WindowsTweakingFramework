@@ -5,11 +5,14 @@ using WindowsTweakingFramework;
 // Inspect the assembly as data. Never load a third-party assembly into the supervisor.
 internal static class PluginDeclaration
 {
-    internal static PluginAttribute? Read(string path)
+    internal static PluginAttribute Read(string path) => Declarations(path).SingleOrDefault()
+        ?? throw new InvalidDataException("Expected one public plugin declaration.");
+
+    internal static IEnumerable<PluginAttribute> Declarations(string path, bool includePrivate = false)
     {
         using var file = File.OpenRead(path);
         using var pe = new PEReader(file);
-        if (!pe.HasMetadata) return null;
+        if (!pe.HasMetadata) yield break;
         var metadata = pe.GetMetadataReader();
         foreach (var handle in metadata.CustomAttributes)
         {
@@ -21,10 +24,11 @@ internal static class PluginDeclaration
             var type = metadata.GetTypeReference((TypeReferenceHandle)parent);
             if (!metadata.StringComparer.Equals(type.Name, nameof(PluginAttribute)) ||
                 !metadata.StringComparer.Equals(type.Namespace, typeof(PluginAttribute).Namespace!)) continue;
-            var declaration = Decode(metadata.GetBlobReader(attribute.Value));
-            if (declaration.Permissions != PluginPermissions.None) return declaration;
+            var visibility = metadata.GetTypeDefinition((TypeDefinitionHandle)attribute.Parent).Attributes &
+                System.Reflection.TypeAttributes.VisibilityMask;
+            if (includePrivate || visibility is System.Reflection.TypeAttributes.Public or System.Reflection.TypeAttributes.NestedPublic)
+                yield return Decode(metadata.GetBlobReader(attribute.Value));
         }
-        return null;
     }
 
     // PluginAttribute has a string constructor and string, int or enum named properties.

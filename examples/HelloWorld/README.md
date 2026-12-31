@@ -13,7 +13,7 @@ dotnet build examples/HelloWorld -c Release
 dotnet publish TaskbarHost -c Release
 $hostExe = (Resolve-Path .\TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe).Path
 $plugin = (Resolve-Path .\examples\HelloWorld\bin\Release\net10.0\HelloWorld.dll).Path
-& $hostExe register $plugin
+& $hostExe debug $plugin
 ```
 
 Click **Say hello** on the top bar to open the palette. Choose **Say hello**

@@ -1,4 +1,9 @@
 **
 !Dockerfile
 !go.mod
-!main.go
+!go.sum
+!schema.sql
+!*.go
+!internal/
+!internal/**/*.go
+**/*_test.go

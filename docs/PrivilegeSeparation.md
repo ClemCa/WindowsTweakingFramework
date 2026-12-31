@@ -14,7 +14,8 @@ Windows normally prevents the runtime from writing to higher-integrity objects. 
 
 - [Shell requests](../TaskbarHost/ShellChannel.cs) read the auto-hide preference, reserve space for fixed bars and can keep a revealed Explorer taskbar open while the pointer or keyboard focus is on a bottom bar.
 - [Guard requests](../TaskbarHost/GuardChannel.cs) start `TaskbarGuard.exe` when a plugin asks to replace Explorer’s taskbars.
-- The supervisor registers tray icons, confirms sign-in changes, allocates low-integrity plugin folders and manages approved desktop processes.
+- The supervisor registers tray icons, confirms sign-in changes and manages approved desktop processes.
+- A Marketplace install request contains only a plugin ID and version. The supervisor downloads from its configured origin, checks [the signature and signer history](PluginSigning.md#installation-and-updates) and asks for confirmation. The runtime cannot supply a path, root, URL or consent decision.
 - The runtime can request a core update check or change its schedule. Only the supervisor downloads releases from the fixed HTTPS origin, verifies the manifest against its pinned public key, asks for consent and installs the verified ZIP. The runtime cannot supply a URL, executable path or approval. A dedicated pipe tells the runtime when to shut down for a verified update.
 - Start requests return pins, packaged apps and usage data. The supervisor matches requests against Start and taskbar entries and checks the shortcut file before passing it to Windows. Windows resolves the target, arguments, working directory and file association stored in the shortcut. Plugins cannot supply additional arguments, but can trigger a known shortcut without a click. Only keep shortcuts you trust in these locations. The supervisor can also reveal files in Explorer or open their Windows properties.
 
@@ -25,7 +26,7 @@ Each launch uses new pipe names. The channels check process identity and accept 
 For a window manager that needs to control other windows, declare desktop access on the plugin class:
 
 ```csharp
-[Plugin("example", Permissions = PluginPermissions.Desktop)]
+[Plugin("example.windows", Name = "Example", Permissions = PluginPermissions.Desktop)]
 public sealed class Example : DesktopPlugin
 {
     private bool paused;
@@ -37,9 +38,9 @@ public sealed class Example : DesktopPlugin
 }
 ```
 
-Run `TaskbarHost.exe register Example.dll`. To [ship a single EXE](ExecutablePlugins.md), publish a bundle that registers its embedded DLL or implement the independent executable protocol. The host reads DLL metadata without loading the assembly. It asks independent executables to describe themselves at low integrity. Both use the same permission check and consent dialog. Review the source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. The publisher label is informational. Choose **Do not run** if unsure.
+Use `TaskbarHost.exe debug-desktop Example.dll` for a one-time development run. For distribution, [sign the DLL or EXE](../cli/README.md#sign-and-publish) and run `TaskbarHost.exe register <signed-file>`. To [ship a single EXE](ExecutablePlugins.md), publish a bundle or implement the independent executable protocol. The host reads DLL metadata without loading the assembly. It asks independent executables to describe themselves at low integrity. Review the verified namespace, source and hash before choosing **Allow**. Desktop access grants full standard-user permissions, including file access and launching programs. Choose **Do not run** if unsure.
 
-The supervisor checks the private copy against the approved SHA-256 before launching each desktop plugin. Bundle resources in that single file. Register updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants are stored by build under `HKCU\Software\WindowsTweakingFramework\DesktopPlugins`.
+The supervisor checks the private copy against the approved SHA-256 before launching each desktop plugin. Bundle resources in that single file. Install updates explicitly; live reload is unavailable. **Disable** stops the process and keeps the approval for later use. Grants and signing keys’ fingerprints are stored under `%LOCALAPPDATA%\WindowsTweakingFramework\App\Installed`, outside the runtime’s writable settings folder. Standard-user software, including an approved desktop plugin, can modify files at that integrity level.
 
 For [Go and TypeScript desktop plugins](Bindings.md#desktop-plugins), approval covers the package DLL, including its embedded entry file and any embedded SDK modules. `TaskbarDesktop` extracts them into the build directory and starts a job-managed child with the same standard-user permissions. Node itself comes from the machine’s installation. Ordinary display plugins continue to run at low integrity.
 
@@ -90,7 +91,7 @@ The runtime writes to `WindowsTweakingFramework` in the Windows `LocalAppDataLow
 
 | File | Contents |
 | --- | --- |
-| `settings-core.plugins.json` | Plugin paths, watch settings and which plugins start enabled |
+| `settings-core.plugins.json` | Installed IDs and which plugins start enabled |
 | `settings-plugin-config.json` | Preferences grouped by plugin ID |
 | `host.log` | Runtime errors and plugin diagnostics |
 

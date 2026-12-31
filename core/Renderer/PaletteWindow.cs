@@ -19,6 +19,11 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
 
     private const int Width = 680, Footer = 46;
     private int Header = 88, Row = 44;
+    internal int RowHeight { get; init; } = 44;
+    internal string InitialQuery { get; init; } = "";
+    internal string? NavigationHint { get; set; }
+    internal string EmptyMessage { get; set; } = "No matches. Try another name.";
+    internal bool DismissOnDeactivate { get; set; } = true;
     private float inset = 12, boxTop, boxHeight, inputLeft;
     private string queryText = "";
     private PaletteTheme.Layout? layout;
@@ -72,6 +77,7 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
         var (monitor, dpi) = display == 0 ? NativeWindow.Monitor(bar)
             : NativeWindow.TryGetMonitorInfo(display, out var info) ? (info, displayScale) : throw new Win32Exception();
         scale = dpi;
+        Row = RowHeight;
         contrast = ReadContrast();
         layout = contrast == null ? theme.Custom : null;
         int left = monitor.WorkLeft + Px(8), top = monitor.WorkTop + Px(8);
@@ -104,7 +110,7 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
             0x82000000, x, y, width, height, bar, 0, 0, 0);
         if (window == 0 || !NativeWindow.SetWindowSubclass(window, callback, 1, 0)) throw new Win32Exception();
         float size = layout?.QuerySize ?? 16;
-        edit = NativeWindow.CreateWindowExW(0, "EDIT", "", 0x50000080,
+        edit = NativeWindow.CreateWindowExW(0, "EDIT", InitialQuery, 0x50000080,
             Px(layout == null ? 49 : inputLeft), Px(layout == null ? 23 : boxTop + boxHeight / 2 - size * .65f),
             width - Px(layout == null ? 80 : inputLeft + inset + 10), Px(size * 1.5f), window, 0, 0, 0);
         if (edit == 0 || !NativeWindow.SetWindowSubclass(edit, callback, 2, 0)) throw new Win32Exception();
@@ -295,7 +301,7 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
             new(22, 57, w - 44, 30), 12, Quiet, Bold, Alignment.Left);
         c.Line(1, h - 39, w - 1, h - 39, contrast?.Text ?? Quiet with { A = 42 });
         if (Count == 0)
-            c.Text("No matches. Try another name.", new(12, Header, w - 24, Row * rows), 14, Quiet, alignment: Alignment.Center);
+            c.Text(EmptyMessage, new(12, Header, w - 24, Row * rows), 14, Quiet, alignment: Alignment.Center);
         for (int i = first; i < Math.Min(first + rows, Count); i++)
         {
             int y = Header + Row * (i - first);
@@ -307,8 +313,28 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
             var foreground = i == selected ? contrast?.HighlightText ?? Text : Text;
             if (entry.Icon == null)
                 c.Text(entry.Glyph, new(26, y, 24, Row), 17, i == selected ? contrast?.HighlightText ?? Accent : Quiet, Icons, Alignment.Left);
-            Label(c, entry.Label, y, foreground);
-            c.Text(entry.Category, new(w - 98, y, 70, Row), 13, i == selected ? contrast?.HighlightText ?? Quiet : Quiet, alignment: Alignment.Right);
+            var secondary = i == selected ? contrast?.HighlightText ?? Quiet : Quiet;
+            if (entry.Subtitle is { } subtitle)
+            {
+                float width = w - 166;
+                bool description = !string.IsNullOrWhiteSpace(entry.Description);
+                float top = y + (Row - (description ? 60 : 42)) / 2f;
+                c.Text(renderer!.Ellipsize(entry.Label, width, 15, Bold), new(58, top, width, 22),
+                    15, foreground, Bold, Alignment.Left);
+                c.Text(renderer.Ellipsize(subtitle, width, 12), new(58, top + 22, width, 19),
+                    12, i == selected ? contrast?.HighlightText ?? Accent : secondary, alignment: Alignment.Left);
+                if (description)
+                    c.Text(renderer.Ellipsize(entry.Description!, width, 13), new(58, top + 41, width, 19),
+                        13, secondary, alignment: Alignment.Left);
+                var ink = i == selected ? contrast?.HighlightText ?? Accent : secondary;
+                c.Rectangle(w - 99, y + (Row - 30) / 2, 74, 30, null, ink, cornerRadius: 6);
+                c.Text(entry.Category, new(w - 99, y, 74, Row), 13, ink, Bold, Alignment.Center);
+            }
+            else
+            {
+                Label(c, entry.Label, y, foreground);
+                c.Text(entry.Category, new(w - 98, y, 70, Row), 13, secondary, alignment: Alignment.Right);
+            }
         }
         if (Count > rows)
         {
@@ -321,9 +347,9 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
                 (w >= 580 && result.InputHint != null ? $"     ·     {result.InputHint}" : ""), new(22, h - 39, w - 135, 39),
                 13, Accent, Bold, Alignment.Left);
         else
-            c.Text(feedback ?? (w < 440 ? "↑ ↓   Enter   Esc" : theme.TabToConfirm
+            c.Text(feedback ?? (w < 440 ? "↑ ↓   Enter   Esc" : NavigationHint ?? (theme.TabToConfirm
                 ? "↑ ↓  Navigate     ·     Tab  Select / confirm     ·     Enter  Switch     ·     Esc  Close"
-                : "↑ ↓  Navigate      ·      Enter to run      ·      Esc to close"),
+                : "↑ ↓  Navigate      ·      Enter to run      ·      Esc to close")),
                 new(22, h - 39, w - 115, 39), 13, Quiet, alignment: Alignment.Left);
         c.Text(Expanded ? "Esc to close" : $"{(Count == 0 ? 0 : selected + 1)} / {Count}",
             new(w - 110, h - 37, 90, 37), 12, Quiet, alignment: Alignment.Right);
@@ -380,7 +406,7 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
                     bounds.Right - bounds.Left, Px(height)), actionable, false));
         }
         automation.Update(elements);
-        string status = PaletteAccessibility.Status(Count, selected, Count == 0 ? "" : ResultName(selected), feedback);
+        string status = Count == 0 ? EmptyMessage : PaletteAccessibility.Status(Count, selected, ResultName(selected), feedback);
         if (status == announcement) return;
         announcement = status;
         try { UiaRaiseNotificationEvent(automation, 4, 1, status, "PaletteResults"); }
@@ -559,8 +585,8 @@ internal sealed class PaletteWindow(MonitorContext monitorContext, Action<Action
                 case 0xF: NativeWindow.ValidateRect(hwnd, 0); return 0;
                 case 0x14: return 1;
                 case 0x10 or 0x2E0:
-                case 0x1F when IsWindowVisible(window):
-                case 6 when (w & 0xFFFF) == 0 && IsWindowVisible(window):
+                case 0x1F when DismissOnDeactivate && IsWindowVisible(window):
+                case 6 when DismissOnDeactivate && (w & 0xFFFF) == 0 && IsWindowVisible(window):
                     Queue(Dispose); return 0;
                 case 0x15 or 0x1A:
                     Queue(() =>

@@ -4,11 +4,23 @@ using System.Text;
 
 namespace WindowsTweakingFramework.Hosting;
 
-/// <summary>Short-lived launcher for the restricted runtime. Use TaskbarHost register for desktop consent.</summary>
+/// <summary>Short-lived launcher. Registration always goes through the standard-user installer.</summary>
 public static class PluginLauncher
 {
-    public static Task RegisterAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default) =>
-        SendAsync("register", Path.GetFullPath(assemblyPath), hostPath, token);
+    public static async Task RegisterAsync(string pluginPath, string? hostPath = null, CancellationToken token = default)
+    {
+        token.ThrowIfCancellationRequested();
+        hostPath ??= Path.Combine(AppContext.BaseDirectory, "TaskbarHost.exe");
+        using var installer = Process.Start(new ProcessStartInfo(Path.GetFullPath(hostPath))
+        {
+            ArgumentList = { "register", Path.GetFullPath(pluginPath) }, UseShellExecute = false, CreateNoWindow = true
+        }) ?? throw new InvalidOperationException("Could not start the plugin installer.");
+        await installer.WaitForExitAsync(token).ConfigureAwait(false);
+        if (installer.ExitCode != 0) throw new InvalidOperationException("Plugin installation declined or failed.");
+    }
+
+    internal static Task ActivateAsync(string id, Guid build, string? hostPath) =>
+        SendAsync("activate", $"{id}:{build:N}", hostPath, default);
 
     public static Task DebugAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default) =>
         SendAsync("debug", Path.GetFullPath(assemblyPath), hostPath, token);
@@ -31,7 +43,7 @@ public static class PluginLauncher
         using var pipe = new NamedPipeClientStream(".", LaunchPipe.Name, PipeDirection.InOut,
             PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly, System.Security.Principal.TokenImpersonationLevel.Anonymous);
         try { await pipe.ConnectAsync(150, timeout.Token).ConfigureAwait(false); }
-        catch (TimeoutException) when (command is "register" or "debug" or "start")
+        catch (TimeoutException) when (command is "activate" or "debug" or "start")
         {
             hostPath ??= Path.Combine(AppContext.BaseDirectory, "TaskbarHost.exe");
             using var child = Process.Start(new ProcessStartInfo(Path.GetFullPath(hostPath), "--watch")

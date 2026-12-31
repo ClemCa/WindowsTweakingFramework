@@ -8,6 +8,20 @@ internal sealed class PluginRuntime(Action<string, Exception> report)
     private readonly HashSet<string> enabled = Engine.BuiltInPlugins.Where(p => p.EnabledByDefault).Select(p => p.Id).ToHashSet();
     internal event Action? Changed;
 
+    internal PluginRegistration? Registration(string id)
+    {
+        lock (screens) return catalog.GetValueOrDefault(id);
+    }
+
+    // Installers must not retire the previous release until asynchronous
+    // external plugin initialization has succeeded on every attached display.
+    internal Task InitializedAsync(string id)
+    {
+        lock (screens)
+            return Task.WhenAll(screens.Values.Select(manager => manager.Initialization(id)
+                ?? throw new InvalidOperationException($"Plugin {id} failed to start.")));
+    }
+
     internal PluginState State(string id)
     {
         lock (screens)

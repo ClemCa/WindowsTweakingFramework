@@ -8,7 +8,6 @@ internal static class WindowsStartup
     private const string Name = "WindowsTweakingFramework";
     internal static readonly string Root = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Name, "App");
-    internal static readonly string Plugins = Path.Combine(Root, "Plugins");
     private const string Settings = @"Software\WindowsTweakingFramework";
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
@@ -52,24 +51,6 @@ internal static class WindowsStartup
             if (previous != null) run!.SetValue(Name, $"\"{previous}\"");
             throw;
         }
-    }
-
-    internal static string AllocatePlugin()
-    {
-        string restricted = Path.Combine(Plugins, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(restricted);
-        try
-        {
-            using var tool = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "icacls.exe"))
-            {
-                UseShellExecute = false, CreateNoWindow = true,
-                ArgumentList = { restricted, "/setintegritylevel", "(OI)(CI)L" }
-            })!;
-            tool.WaitForExit();
-            if (tool.ExitCode != 0) throw new IOException("Cannot prepare the restricted plugin directory.");
-            return restricted;
-        }
-        catch { Directory.Delete(restricted); throw; }
     }
 
     internal static bool Enabled => InstalledHost != null;
@@ -121,7 +102,7 @@ internal static class WindowsStartup
             return;
         }
 
-        Directory.CreateDirectory(Plugins);
+        Directory.CreateDirectory(Root);
         string folder = installed ? source : Path.Combine(Root, Guid.NewGuid().ToString("N"));
         string exe = Path.Combine(folder, "TaskbarHost.exe");
         if (exe.Length + 2 > 260) throw new IOException("Startup command exceeds the Windows Run limit.");
@@ -145,7 +126,7 @@ internal static class WindowsStartup
             "TaskbarHost.exe", "TaskbarHost.dll", "TaskbarHost.deps.json", "TaskbarHost.runtimeconfig.json",
             "TaskbarGuard.exe", "TaskbarGuard.dll", "TaskbarGuard.deps.json", "TaskbarGuard.runtimeconfig.json",
             "TaskbarDesktop.exe", "TaskbarDesktop.dll", "TaskbarDesktop.deps.json", "TaskbarDesktop.runtimeconfig.json",
-            "WindowsTweakingFramework.Core.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
+            "WindowsTweakingFramework.Core.dll", "BouncyCastle.Cryptography.dll", "SharpGen.Runtime.dll", "SharpGen.Runtime.COM.dll",
             "Vortice.Direct2D1.dll", "Vortice.Direct3D11.dll", "Vortice.DirectComposition.dll",
             "Vortice.DirectX.dll", "Vortice.DXGI.dll", "Vortice.Mathematics.dll"
         ];

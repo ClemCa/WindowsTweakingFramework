@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Globalization;
 using static WindowsTweakingFramework.Rendering.NativeWindow;
 using static WindowsTweakingFramework.Rendering.Chrome;
 
@@ -131,18 +130,7 @@ internal sealed class AppMenuWindow(MonitorContext monitorContext, Action<Action
     private void Label(DrawContext c, string text, float x, float y, float width, float height, float size,
         Color color, Typeface? face = null, Alignment? alignment = null)
     {
-        if (renderer!.MeasureText(text, size, face).Width.Value > width)
-        {
-            var starts = StringInfo.ParseCombiningCharacters(text);
-            int low = 0, high = starts.Length - 1;
-            while (low < high)
-            {
-                int mid = (low + high + 1) / 2;
-                if (renderer.MeasureText(text[..starts[mid]] + "…", size, face).Width.Value <= width) low = mid;
-                else high = mid - 1;
-            }
-            text = text[..starts[low]].TrimEnd() + "…";
-        }
+        text = renderer!.Ellipsize(text, width, size, face);
         c.Text(text, new(x, y, width, height), size, color, face, alignment ?? Alignment.Left);
     }
 

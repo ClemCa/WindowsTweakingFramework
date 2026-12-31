@@ -14,7 +14,8 @@ const sample = { id: "sample.weather", name: "Weather Station", language: "go", 
 test("never overwrites existing folders or creates paths from invalid names", () => {
   for (const name of ["../outside", "NUL", "a/b"])
     expect(() => create({ ...sample, name }, parent)).toThrow();
-  expect(() => create({ ...sample, id: "core.weather" }, parent)).toThrow();
+  for (const id of ["core.weather", "wtf.weather", "marketplace.weather", "nul.weather", "a".repeat(64) + ".weather"])
+    expect(() => create({ ...sample, id }, parent)).toThrow();
   create(sample, parent);
   expect(() => create(sample, parent)).toThrow("already exists");
 });
@@ -24,6 +25,8 @@ test("rejects mismatched output and desktop Settings requests", () => {
   expect(() => create({ ...sample, output: "dll", desktop: true }, parent)).toThrow("Unsupported feature");
   expect(() => create({ ...sample, features: ["unknown"] }, parent)).toThrow("Unsupported feature");
   expect(() => create({ ...sample, desktop: true }, parent)).toThrow("Desktop access");
+  expect(() => create({ ...sample, id: "ada." + "a".repeat(61), language: "csharp", output: "dll",
+    desktop: true, features: [] }, parent)).toThrow("at most 64");
   expect(() => create({ ...sample, runtime: "bun" }, parent)).toThrow("--runtime");
   expect(() => create({ ...sample, language: "typescript", output: "ts", runtime: "other" }, parent)).toThrow("node or bun");
 });

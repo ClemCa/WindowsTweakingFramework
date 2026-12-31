@@ -4,10 +4,12 @@ Choose the entry point that matches your plugin:
 
 | What you build | What the user runs or registers |
 | --- | --- |
-| C# `DesktopPlugin` with the bundled host | Run the published EXE directly, or register its plugin DLL |
+| C# display or desktop plugin with the bundled host | Register the signed EXE or run it directly |
 | Go or TypeScript `DesktopPlugin` | Register the [desktop package DLL](Bindings.md#desktop-plugins) |
 | Independent Windows application using the protocol below | Register its standalone EXE |
-| Go or TypeScript display plugin | Register the [Go EXE or JavaScript entry file](Bindings.md#write-a-plugin) |
+| Go or TypeScript display plugin | Register the signed [Go EXE or bundled `.mjs`](Bindings.md#write-a-plugin) |
+
+`register` requires a [signed release](PluginSigning.md) and a configured [marketplace root](UsingTaskbarHost.md#install-and-update-plugins). Use `debug` for an unsigned display DLL, Go EXE or script, and `debug-desktop` for a one-time desktop test.
 
 ## Ship a C# desktop plugin as one EXE
 
@@ -17,11 +19,11 @@ Keep the usual `[Plugin]` declaration and `DesktopPlugin.Initialize()`. In a .NE
 <Import Project="../WindowsTweakingFramework/build/DesktopPlugin.targets" />
 ```
 
-Run `dotnet publish -c Release -o bin/Standalone`. Distribute the resulting EXE to users with the x64 .NET 10 Desktop Runtime. They run it directly. The framework supplies the entry point, so omit `Main` from the plugin project.
+The framework supplies the entry point, so omit `Main` from the plugin project. To build and sign with the [CLI](../cli/README.md#sign-and-publish), choose C# and EXE, run `wtf build` and `wtf sign --version 1.0.0`, then distribute the file in `dist/signed`. Users need the x64 .NET 10 Desktop Runtime. For manual builds, `dotnet publish -c Release -o bin/Standalone` produces an unsigned bundle.
 
-.NET extracts the bundle to its per-user cache. The launcher passes its managed assembly to `TaskbarHost register`. The running framework takes priority, followed by the host installed for Windows startup, then the bundled host. Only the plugin assembly goes into the desktop plugin store; keep plugin resources embedded. A matching approved copy is reused after verifying its hash. The same DLL from the build directory also works with `TaskbarHost register`.
+.NET extracts the bundle to its per-user cache. The launcher passes the original EXE path to `TaskbarHost register`. The installer verifies the complete signed bundle, compares the keys with any previous installation and extracts the managed entry assembly from the verified file. Keep resources embedded in that assembly. The running framework takes priority for activation, followed by the host installed for Windows startup, then the bundled host. Marketplace installation reads the bundle directly without launching the EXE.
 
-Running a downloaded EXE already gives its launcher your Windows account permissions. Only run bundles you trust. The framework prompt controls whether the host will run the plugin.
+Windows executes the launcher before it can request installation. To verify an unfamiliar download before any of its code runs, use a trusted `TaskbarHost.exe register <path>` or `wtf verify <path>` first. The host's confirmation controls registration and desktop access.
 
 ## Independent executable processes
 
@@ -29,7 +31,7 @@ A desktop executable plugin is one Windows `.exe`. Bundle or link its dependenci
 so it can run from a private copy without sidecar files. For .NET, for example,
 publish with `dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true`.
 
-Register it with `TaskbarHost.exe register path\to\Example.exe` in a standard
+Register the signed file with `TaskbarHost.exe register path\to\Example.exe` in a standard
 Windows session. The host runs the copied executable once at verified low
 integrity to read its metadata before asking for desktop access. Low integrity
 still permits file reads and network access. After approval, the supervisor
@@ -43,7 +45,7 @@ start of `Main`, before starting UI, background work, or other application code:
 ```csharp
 using WindowsTweakingFramework;
 
-if (!PluginExecutable.Request("example", "Example", "1.0", PluginPermissions.Desktop))
+if (!PluginExecutable.Request("example.windows", "Example", "1.0.0", PluginPermissions.Desktop))
     return;
 
 // Start the application here.
@@ -58,7 +60,7 @@ Stdin is closed and stderr is discarded. The response and process exit must
 complete within five seconds, and stdout may contain at most 4,096 bytes.
 
 ```json
-{"id":"example","name":"Example","version":"1.0","permissions":"desktop"}
+{"id":"example.windows","name":"Example","version":"1.0.0","permissions":"desktop"}
 ```
 
 All four fields are required strings; field names and the permission value are
@@ -67,3 +69,4 @@ or hyphens, beginning with a letter or digit. The prefix `core.` is reserved.
 `name` is 1–80 letters, digits, spaces, dots, underscores, or hyphens, beginning
 with a letter or digit. `version` has two to four non-negative numeric
 components separated by dots. The only supported permission is `desktop`.
+For distribution, use the narrower [signed name and ID rules](PluginSigning.md#certificates).

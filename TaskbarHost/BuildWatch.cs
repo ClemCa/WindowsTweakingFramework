@@ -6,7 +6,7 @@ internal sealed partial class Catalog
         var id = previous.Registration.Id;
         try
         {
-            await EnableAsync(path, debug: true, id);
+            await EnableDebugAsync(path, id);
             Program.Log(id, $"Reloaded {path}");
         }
         catch (Exception e) { Program.Log(id, $"Reload failed for {path}: {e}"); }

@@ -14,19 +14,20 @@ public class BindingTests
     public async Task DisabledIdCanImmediatelyMoveToAnotherPath()
     {
         using var temp = new TemporaryDirectory();
-        await using var catalog = new Catalog((_, error) => throw error, new LocalSettingsStore(temp.Path));
+        await using var catalog = new Catalog((_, error) => throw error, new LocalSettingsStore(temp.Path),
+            installed: new PluginStore(temp.Path));
         var first = Path.Combine(temp.Path, "first.dll");
         var second = Path.Combine(temp.Path, "second.dll");
         File.Copy(typeof(HelloWorld).Assembly.Location, first);
         File.Copy(first, second);
 
-        await catalog.RegisterAsync(first);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.RegisterAsync(second));
+        await catalog.DebugAsync(first);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.DebugAsync(second));
         await catalog.DisableAsync("sample.hello");
-        await catalog.RegisterAsync(second);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.RegisterAsync(first));
+        await catalog.DebugAsync(second);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => catalog.DebugAsync(first));
         File.Copy(typeof(Counter).Assembly.Location, first, overwrite: true);
-        await catalog.RegisterAsync(first);
+        await catalog.DebugAsync(first);
         await catalog.DisableAsync("sample.hello");
         File.Delete(first);
         await ((IPluginManagement)catalog).SetEnabledAsync("sample.hello", true);
@@ -149,10 +150,10 @@ public class BindingTests
             if (id == "probe" && error.Message.EndsWith("broken init", StringComparison.Ordinal))
                 Interlocked.Increment(ref failures);
             else writeError.TrySetResult(error);
-        }, store);
+        }, store, installed: new PluginStore(temp.Path));
         await catalog.AttachAsync(host.Screen);
         IPluginManagement management = catalog;
-        await catalog.SerializeAsync(() => catalog.RegisterAsync(path));
+        await catalog.SerializeAsync(() => catalog.DebugAsync(path));
         using var locked = File.OpenRead(Path.Combine(temp.Path, "settings-core.plugins.json"));
         async Task<PluginState> State() => (await management.ListAsync()).Single(p => p.Id == "probe").State;
         Assert.Equal(PluginState.Starting, await State());
@@ -300,7 +301,7 @@ public class BindingTests
             File.WriteAllText(path, $"#!/usr/bin/env {runtime}\nconst bun{type} = !!process.versions.bun;\n" +
                 $"if (bun !== {(runtime == "bun" ? "true" : "false")}) throw Error('Wrong runtime');\n" + source);
         }
-        PluginCopy.ValidateEntry(path);
+        Catalog.ValidateEntry(path);
         // Exercise callback ordering even when a shared runner deschedules the child for a frame.
         var registration = await ExternalPlugin.ReadAsync(path, confidenceBudgetMs: 1000);
         registration.Directory = temp.Path;

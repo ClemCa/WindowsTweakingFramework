@@ -48,14 +48,26 @@ export function requiresDesktop(p: Pick<Project, "language" | "output">) {
 
 const config = ".wtf/project.json";
 const quote = JSON.stringify;
+// The first component of an ID also starts a Windows filename, e.g. sample.rain.exe.
+const deviceName = /^(con|prn|aux|nul|com\d|lpt\d)$/i;
+
+export function checkAuthor(id: string) {
+  if (typeof id !== "string" || !/^[a-z][a-z0-9-]{0,62}$/.test(id) || deviceName.test(id) ||
+      ["wtf", "core", "marketplace"].includes(id))
+    throw Error("Use an unreserved, lowercase author namespace of at most 63 characters.");
+}
+
+export function checkIdentity({ name, id, desktop }: Pick<Project, "name" | "id" | "desktop">) {
+  if (typeof name !== "string" || !/^[A-Za-z]([A-Za-z0-9 _-]{0,62}[A-Za-z0-9])?$/.test(name) || deviceName.test(name))
+    throw Error("Use a short project name starting with a letter, e.g. Weather.");
+  if (typeof id !== "string" || id.length > 128 || !/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(id))
+    throw Error("Use a lowercase ID like cleme.weather.");
+  if (desktop && id.length > 64) throw Error("Desktop plugins require an ID of at most 64 characters.");
+  checkAuthor(id.split(".")[0]);
+}
 
 export function validate(p: Project) {
-  if (typeof p.name !== "string" || !/^[A-Za-z][A-Za-z0-9 _-]{0,62}[A-Za-z0-9]$|^[A-Za-z]$/.test(p.name)
-      || /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(p.name))
-    throw Error("Use a short project name starting with a letter, e.g. Weather.");
-  if (typeof p.id !== "string" || !/^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)+$/.test(p.id)
-      || p.id.startsWith("core.") || p.id.length > 128)
-    throw Error("Use a lowercase ID like cleme.weather. The core namespace is reserved.");
+  checkIdentity(p);
   if (typeof p.desktop !== "boolean" || !Array.isArray(p.features))
     throw Error("Set desktop (boolean) and features (array) in .wtf/project.json.");
   if (!outputs(p.language).some(o => o.value === p.output))
@@ -65,8 +77,6 @@ export function validate(p: Project) {
   } else if (p.runtime !== undefined) throw Error("--runtime requires TypeScript.");
   if (p.language !== "csharp" && requiresDesktop(p) !== p.desktop)
     throw Error("Desktop access requires C# or a Go DLL. Go DLLs require desktop access.");
-  if (requiresDesktop(p) && p.id.length > 64)
-    throw Error("Go desktop packages require an ID of at most 64 characters.");
   for (const key of p.features)
     if (!featureOptions(p.desktop).some(f => f.value === key)) throw Error(`Unsupported feature: ${key}`);
   if (new Set(p.features).size !== p.features.length) throw Error("Duplicate features.");

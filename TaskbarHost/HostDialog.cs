@@ -13,6 +13,7 @@ internal sealed class HostDialog(string heading, string subtitle, string dismiss
     private readonly PixelRect[] buttons = new PixelRect[accept == null ? 1 : 2];
     private readonly string[] labels = accept == null ? [dismiss] : [dismiss, accept];
     internal string? Details { get; init; }
+    internal string DetailsHeading { get; init; } = "What’s new";
     private (string Publisher, string Source, string Hash)? permission;
     private int percent, displayed = -1, focus;
     private Task? operation;
@@ -26,8 +27,8 @@ internal sealed class HostDialog(string heading, string subtitle, string dismiss
     private int invoked = -1;
     private bool dirty = true;
 
-    internal static bool Allow(string name, string identity, string publisher, string source, string hash) =>
-        new HostDialog(name, identity, "Do not run", "Allow") { permission = (publisher, source, hash) }.Show();
+    internal static bool Allow(string name, string identity, string publisher, string source, string hash, CancellationToken token) =>
+        new HostDialog(name, identity, "Do not run", "Allow") { permission = (publisher, source, hash) }.Show(token);
 
     private void Wake()
     {
@@ -114,7 +115,7 @@ internal sealed class HostDialog(string heading, string subtitle, string dismiss
         else if (!string.IsNullOrWhiteSpace(Details))
         {
             y = panel + 12;
-            Paragraph("What’s new", 14, 24, 38, Semibold);
+            Paragraph(DetailsHeading, 14, 24, 38, Semibold);
             int limit = lines.Count + 9;
             foreach (var line in Details.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
             {

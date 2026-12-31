@@ -1,117 +1,42 @@
-using WindowsTweakingFramework.Rendering;
-using System.Security.Cryptography;
-using System.Security.Cryptography.X509Certificates;
-using System.Text.Json;
-using Microsoft.Win32;
 using WindowsTweakingFramework.Hosting;
 using WindowsTweakingFramework;
 using System.IO.Pipes;
 
-internal sealed record DesktopBuild(string Id, string Name, string Hash, bool Executable)
+internal static class DesktopBuild
 {
-    private const string Grants = @"Software\WindowsTweakingFramework\DesktopPlugins";
-    internal static string PathFor(Guid build, bool executable) => Path.Combine(WindowsStartup.Plugins,
-        build.ToString("N"), executable ? "plugin.exe" : "plugin.dll");
-
-    internal static DesktopBuild Read(Guid build)
-    {
-        if (!OperatingSystem.IsWindows()) throw new PlatformNotSupportedException();
-        using var grants = Registry.CurrentUser.OpenSubKey(Grants);
-        if (grants?.GetValue(build.ToString("N")) is string value && value.StartsWith('{') &&
-            JsonSerializer.Deserialize<DesktopBuild>(value) is { } grant) return grant;
-        throw new UnauthorizedAccessException("Register the desktop plugin to grant permission.");
-    }
-
     internal static void Validate(PluginAttribute plugin)
     {
         Framework.Require(plugin.Id, plugin.ApiVersion);
         PluginExecutable.Describe(plugin.Id, plugin.Name ?? plugin.Id, plugin.Version ?? "1.0", plugin.Permissions);
     }
 
-    // Only the standard-user CLI installs a build. Never take source paths from the runtime.
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
-    internal static async Task<string> PrepareAsync(string source)
+    internal static async Task<Session> StartAsync(string id, Guid build, CancellationToken token)
     {
-        RuntimeProcess.VerifySupervisor();
-        source = Path.GetFullPath(source);
-        bool executable = source.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-        if (!executable && !source.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) return source;
-        if (source.StartsWith(@"\\") || source.Any(char.IsControl) ||
-            source.Any(c => char.GetUnicodeCategory(c) == System.Globalization.UnicodeCategory.Format))
-            throw new ArgumentException("Expected a local plugin path.");
-        var build = Guid.NewGuid();
-        string target = PathFor(build, executable);
-        string folder = Path.GetDirectoryName(target)!;
-        Directory.CreateDirectory(folder);
-        try
-        {
-            File.Copy(source, target);
-            var plugin = executable ? await ExecutableProbe.ReadAsync(target) : PluginDeclaration.Read(target);
-            if (plugin == null || plugin.Permissions == PluginPermissions.None)
-            {
-                Directory.Delete(folder, true);
-                return source;
-            }
-            Validate(plugin);
-            string hash = Digest(target);
-            var grant = new DesktopBuild(plugin.Id, plugin.Name ?? plugin.Id, hash, executable);
-            if (ApprovedCopy(grant) is { } approved)
-            {
-                Directory.Delete(folder, true);
-                return approved;
-            }
-            string signer = "Unknown";
-            try
-            {
-                using var cert = X509CertificateLoader.LoadCertificateFromFile(target);
-                signer = cert.GetNameInfo(X509NameType.SimpleName, false) + " (unverified)";
-            }
-            catch (CryptographicException) { }
-            if (!HostDialog.Allow(grant.Name, $"{plugin.Id}  •  {plugin.Version}", signer, source, hash))
-                throw new UnauthorizedAccessException("Desktop access declined.");
-            using var grants = Registry.CurrentUser.CreateSubKey(Grants);
-            grants.SetValue(build.ToString("N"), JsonSerializer.Serialize(grant));
-            return target;
-        }
-        catch { Directory.Delete(folder, true); throw; }
-    }
-
-    private static string Digest(string path)
-    {
-        using var file = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(file));
-    }
-
-    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static string? ApprovedCopy(DesktopBuild grant)
-    {
-        using var grants = Registry.CurrentUser.OpenSubKey(Grants);
-        foreach (var key in grants?.GetValueNames() ?? [])
-        {
-            if (!Guid.TryParseExact(key, "N", out var build)) continue;
-            try
-            {
-                string path = PathFor(build, grant.Executable);
-                if (Read(build) == grant && Digest(path) == grant.Hash) return path;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException) { }
-        }
-        return null;
+        var store = PluginStore.Default;
+        var grant = store.Require(id, build);
+        if (!grant.Desktop) throw new UnauthorizedAccessException("Desktop access has not been granted.");
+        using var file = store.Open(grant);
+        return await LaunchAsync(store.Entry(grant), token);
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
-    internal static async Task<Session> StartAsync(Guid build, CancellationToken token)
+    internal static async Task RunDebugAsync(string path)
     {
-        var grant = Read(build);
-        string path = PathFor(build, grant.Executable);
-        using var file = File.OpenRead(path);
-        if (Convert.ToHexString(SHA256.HashData(file)) != grant.Hash)
-            throw new UnauthorizedAccessException("Desktop build changed. Register again to review permissions.");
-        string exe = grant.Executable ? path : Path.Combine(AppContext.BaseDirectory, "TaskbarDesktop.exe");
+        using var session = await LaunchAsync(path, default);
+        int exit = await session.WaitForExitAsync();
+        if (exit != 0) throw new IOException($"Desktop plugin exited with code {exit}.");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
+    private static async Task<Session> LaunchAsync(string path, CancellationToken token)
+    {
+        bool executable = path.EndsWith(".exe", StringComparison.Ordinal);
+        string exe = executable ? path : Path.Combine(AppContext.BaseDirectory, "TaskbarDesktop.exe");
         var session = new Session(exe, Path.GetDirectoryName(path)!);
         try
         {
-            await session.ReadyAsync(grant.Executable, token);
+            await session.ReadyAsync(executable, token);
             return session;
         }
         catch { session.Dispose(); throw; }

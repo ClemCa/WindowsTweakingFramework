@@ -6,6 +6,10 @@ internal sealed record PluginStatus(string Id, string Name, PluginState State)
     internal bool Enabled => State == PluginState.Enabled;
 }
 
+internal sealed record MarketplaceItem(string Id, string Name, string Version, bool Desktop, string Description,
+    double Rating, long RatingCount, string? InstalledVersion, bool SameRelease);
+internal sealed record MarketplacePage(IReadOnlyList<MarketplaceItem> Items, int Page, int Total, bool HasNext);
+
 internal interface IPluginManagement
 {
     event Action Changed;
@@ -16,6 +20,8 @@ internal interface IPluginManagement
     Task CheckForUpdatesAsync(CancellationToken token);
     Task<IReadOnlyList<PluginStatus>> ListAsync();
     Task SetEnabledAsync(string id, bool enabled);
+    Task<MarketplacePage> SearchMarketplaceAsync(string filter, int page, CancellationToken token);
+    Task InstallAsync(MarketplaceItem item, CancellationToken token);
 }
 
 /// <summary>Plugin-facing controls for plugins already registered by the host.</summary>

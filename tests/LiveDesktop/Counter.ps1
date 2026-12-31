@@ -43,7 +43,7 @@ $catalog = Join-Path $env:USERPROFILE 'AppData\LocalLow\WindowsTweakingFramework
 $backup = if (Test-Path $catalog) { [IO.File]::ReadAllBytes($catalog) }
 Launch ''
 try {
-    Launch ('register "' + $dll + '"')
+    Launch ('debug "' + $dll + '"')
     $server = Get-CimInstance Win32_Process -Filter "Name='TaskbarHost.exe'" | Where-Object CommandLine -Match '\-\-runtime '
     if (!$server) { throw 'No server process.' }
     $filter = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$server.ProcessId)

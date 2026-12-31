@@ -1,50 +1,103 @@
 # Plugin marketplace
 
-Go 1.26 service for the [WTF CLI](../cli/README.md). Only the health check is implemented. The interface, API contracts and storage design are open.
+The [WTF CLI](../cli/README.md) uses this Go service for ClemSSO sign-in, author certificates, publishing and discovery. An offline root certifies an online issuer. The issuer binds an author namespace to a public key. Authors keep their private keys, delegate a separate key per plugin and sign releases locally. See [the signing profile](../docs/PluginSigning.md) for the exact bytes, validation rules and trust boundaries.
 
 ## Run locally
 
-From `marketplace/`:
+Use Go 1.27.5 or a compatible later toolchain. From `marketplace/`, run the tests without credentials:
 
 ```powershell
-go test ./...
+go mod verify
 go vet ./...
+go test ./...
+```
+
+The service uses a remote **Turso** database. Put `DB_URL=libsql://…` and `DB_TOKEN=…` on separate lines in `marketplace/.env`, or supply them in the process environment. Keep the token out of URLs. The service loads `.env` from the working directory; existing environment variables take precedence. Git and the Docker build both exclude this file.
+
+`go run . --init-db` creates the [tables and indexes](schema.sql) without setting the marketplace identity. Startup also runs this idempotent step. You can check the connection, schema, binary uploads and transaction rollback with `$env:WTF_TEST_TURSO='1'` and `go test -run '^TestTursoRollback$' -count=1 .` The normal Go and CLI tests use temporary SQLite databases and never load `.env`.
+
+For a **disposable local instance**, use a separate development database. The first server start binds it to the root, PIN secret and identity provider. Register a public ClemSSO OAuth client with `openid`, authorization code + PKCE (S256), and the exact callback `http://127.0.0.1:8081/auth/callback`. Generate the following files once. The commands require new output paths and refuse to overwrite existing keys.
+
+```powershell
+go run ./cmd/ca init offline
+go run ./cmd/ca issue offline private
+go run ./cmd/ca pin private/pin.key
+$env:CLEMSSO_CLIENT_ID = 'your-public-client-id'
 go run .
 ```
 
-`curl.exe -i http://127.0.0.1:8081/healthz` returns `200 OK`. Set `MARKETPLACE_ADDR` to override the listener. Port 8081 leaves 8080 available for the [core update server](../update-server/README.md).
+`curl.exe -i http://127.0.0.1:8081/healthz` returns `200 OK`. To point the CLI at this instance, set `WTF_MARKETPLACE_URL=http://127.0.0.1:8081` and `WTF_MARKETPLACE_ROOT` to the absolute path of `private/root.pem`. Use separate trust roots for development and production.
 
 ## Deploy with ClemPloy
 
 | Setting | Value |
 | --- | --- |
-| Dockerfile | `marketplace/Dockerfile` |
-| Build context | `marketplace` |
-| Container port | `8080` behind HTTPS |
-| Health check | `/healthz` |
+| Dockerfile / build context | `marketplace/Dockerfile` / `marketplace` |
+| Container port / health check | `8080` behind HTTPS / `GET /healthz` |
+| `MARKETPLACE_ORIGIN` | Required for deployment: public HTTPS origin with no path or trailing slash |
+| `CLEMSSO_CLIENT_ID` | Public client with `${MARKETPLACE_ORIGIN}/auth/callback` registered exactly |
+| `CLEMSSO_ORIGIN` | Defaults to `https://sso.clemcastuff.com` |
+| `MARKETPLACE_ADDR` | Container `:8080`; local `127.0.0.1:8081` |
+| `MARKETPLACE_CA` | Read-only secret directory: container `/run/secrets/marketplace`; local `private` |
+| `MARKETPLACE_PIN_KEY` | Defaults to `pin.key` under `MARKETPLACE_CA` |
+| `DB_URL` | Turso database URL (`libsql://` or HTTPS, without credentials or query parameters) |
+| `DB_TOKEN` | Secret with read/write and schema creation access to that database |
 
-The skeleton needs no secrets or persistent volume.
+1. Build `./cmd/ca` for a protected **offline** machine. Run `ca init <root-dir>` there. Secure and back up `root.key` offline. Run `ca issue <root-dir> <new-issuer-dir>` there too. Transfer only `root.pem`, `issuer.pem` and `issuer.key` from the issuer directory to the server. The service refuses to load a directory containing `root.key`.
+2. Generate `ca pin <new-file>` once for this marketplace and mount the 32-byte PIN secret separately from the database. Restrict key access with OS permissions or ACLs. The container runs as UID/GID `10001:10001` and needs read access to the secrets and outbound HTTPS to Turso and ClemSSO. Configure `DB_URL` and `DB_TOKEN` as runtime settings. No writable data volume is required.
+3. Give users the **public** `root.pem` through a trusted distribution channel. Publish its fingerprint independently, e.g. `Get-FileHash -Algorithm SHA512 .\root.pem` over the exact distributed PEM file. Never derive trust from a downloaded plugin.
+4. Run one instance so in-memory browser challenges and CLI polls reach the same server. Terminate HTTPS at the proxy, forward `Authorization` and `Origin`, disable request/response buffering to disk and allow up to 512 MiB plus 256 KiB for uploads. Apply request rate limits, especially on login and upload routes. Exclude credentials, request bodies and OAuth callback query strings from proxy logs. Keep server time accurate.
+5. To rotate the issuer, run `ca issue` into a fresh directory using the same offline root, deploy the new issuer files and restart. Preserve `pin.key`. Existing signatures carry their own issuer certificate and continue to verify until expiry.
 
-## Feature checklist
+### Storage and recovery
 
-### Accounts and authors
+Turso stores accounts keyed by a digest of the provider and `sub`, session token hashes, PIN verifiers, certificates, revocations, listings, releases, ratings, reports and audit events. The server stages signed files in 512 KiB BLOBs under random upload IDs while hashing the stream. Only the final transaction, after verification, publishes a version and consumes its approval. Failed uploads are discarded; an hourly sweep removes interrupted uploads older than an hour. Range downloads read only the required chunks. Archived files still count toward Turso storage, and downloads consume database reads and transfer.
 
-- [ ] `wtf login`: open ClemSSO in the browser, bind approval to the initiating CLI session, and handle denial, expiry and cancellation.
-- [ ] Create and confirm a security PIN in the CLI on first use. Require fresh PIN confirmation for publishing, key changes and recovery. Limit retries and keep PINs and tokens out of logs.
-- [ ] Support session renewal, sign-out and revocation.
-- [ ] Claim a unique author namespace, enforce reserved names and check ownership of plugin IDs.
-- [ ] Verify control of the author's public key and certify its association with the namespace. Support renewal, key rotation, revocation and account recovery.
+Back up the whole Turso database, including the chunks. Back up the PIN secret and issuer credentials separately. Restore the data and matching secrets together before starting. The service refuses a different root, PIN secret or identity provider for an existing database. Restoring stale data can resurrect old sessions or lose revocations; reconcile those before reopening access. The service has no automated PIN reset, root migration or moderator UI. Reports are recorded for operator review.
 
-### Publishing and distribution
+## HTTP interface
 
-- [ ] Register plugin metadata, permissions, runtime requirements and compatible framework versions.
-- [ ] `wtf publish`: stage a signed artifact, check publisher authorization, verify the certificate chain and payload integrity without executing the plugin, then confirm publication with the PIN.
-- [ ] Publish immutable versioned artifacts and metadata together. Reject conflicting uploads, bound upload sizes and clean up interrupted transfers.
-- [ ] Support catalog search, author and plugin details, release history, compatibility filtering and downloads with integrity information.
-- [ ] Handle abuse reports, withdrawn releases and compromised keys. Record administrative and publishing actions.
-- [ ] Protect signing credentials, back up persistent data and test recovery.
+Use JSON for requests and responses unless noted. Binary JSON values use standard padded base64. Errors carry `{"error":"…"}`. The server sends `Cache-Control: no-store`. **Session** means `Authorization: Bearer <access_token>`. **PIN** means a session plus an `otc` from `/auth/otc` for the exact route. Input is limited to 256 KiB per request except uploads. Treat readmes, descriptions and reviews as untrusted text.
 
-### Offline CLI responsibilities
+### Authentication
 
-- [ ] `wtf sign`: the author delegates a plugin key and signs releases locally. Keep both private keys with the author. The marketplace certifies the author only.
-- [ ] `wtf verify`: verify the embedded author certificate, plugin delegation and release signature offline using only the cached marketplace root. Define how clients learn about revocations when online.
+| Method and path | Request and result |
+| --- | --- |
+| `POST /auth/login` | `{}` → `login_url`, `user_code`, `device_code`, `expires_in`, `interval`. Open the URL in the browser. Display only the user code. |
+| `GET /auth/callback` | ClemSSO redirects here with `state` and `code` or denial. The server exchanges the code and gets `sub` from userinfo. |
+| `POST /auth/callback` | Same-origin browser form: `confirmation`, `user_code`, `decision=allow` or `deny`. Never enter the security PIN here. |
+| `GET /auth/status` | `Authorization: Bearer <device_code>` with no query parameters. Poll at the returned interval. Status is `pending`, `denied`, `expired` or `approved`. Only the first successful poll returns credentials. |
+| `POST /auth/refresh` | `{"refresh_token":"…"}` → rotated access and refresh tokens. Both previous tokens and any outstanding approval are invalidated. |
+| `POST /auth/logout` | `{"refresh_token":"…"}` → end that session. |
+| `POST /auth/pin` | Session. `{"pin":"012345"}` on first use; include an `otc` for changes. Invalidates other sessions. |
+| `POST /auth/otc` | Session. `{"pin":"012345","operation":"/plugin/publish"}` → `otc`, `expires_in`. |
+
+Approval and refresh responses include `status`, `access_token`, `refresh_token`, `expires_in` (access lifetime in seconds), `author` and `needs_pin`. A login challenge lasts 10 minutes, an access token up to 15 minutes and a session 30 days. Each session has one outstanding approval, valid for five minutes and consumed atomically with the successful change. The PIN is a string of 6–12 digits. Its verifier uses HMAC-SHA-512 with a server secret followed by Argon2id with a random salt. Five failures lock PIN approval across the account for 15 minutes.
+
+### Authors
+
+| Method and path | Request and result |
+| --- | --- |
+| `GET /author/info?id=example` | Public `id`, `readme`, `certificates`. Omit `id` and use a session to fetch your own profile. |
+| `POST /author/info` | Session. Replace your profile `readme` (32 KiB maximum). |
+| `POST /author/certify` | PIN. `id`, `keyType: "ML-DSA-87"`, `key`, `proof`, `otc` → `201` with the certificate record. First certification claims the namespace. Repeat with the same key to renew, or a new key to rotate. |
+| `POST /author/revoke` | PIN. `key`, `otc` → permanently revoke this author key and withdraw releases signed under it. |
+| `POST /author/verify` | Public. `key`, `content`, `signature` → `valid`, `author`, `revoked`, `expires_at`. Checks an author signature against its recorded key and certificate. The CLI sends only the signed delegation for `verify --online`. |
+
+A certificate record contains `id`, `keyType`, `key` (DER SubjectPublicKeyInfo), `issuer` and `certificate` (DER X.509), `expires_at` and `revoked`. The profile holds the latest certificate per key. A maximum of 128 distinct keys, including revoked keys, can be registered per namespace.
+
+### Plugins
+
+| Method and path | Request and result |
+| --- | --- |
+| `POST /plugin/publish` | PIN. Multipart form: `otc`, optional JSON `metadata` for a new listing, then `plugin` as the last part. The server streams, verifies and stores the signed file. Returns `201` and the release record. |
+| `GET /plugin/list` | Public. Optional `filter`, `author`, `api`, `sort_by` (`name`, `id`, `rating`, `published_at`), `sort_order` (`asc`, `desc`), `page` (1-based), `per_page` (default 20, max 100). Returns `items`, `page`, `per_page`, `total`. |
+| `GET /plugin/get?id=example.weather` | Public. Latest available release, author, listing metadata and aggregate rating. Optional `version`. |
+| `GET /plugin/versions?id=example.weather` | Public. Available releases in descending numeric version order. |
+| `GET /plugin/download?id=example.weather` | Public. Signed bytes with `Repr-Digest`, `ETag` and range support. Optional `version`. Verify the downloaded file locally. |
+| `POST /plugin/edit` | PIN. `id`, `metadata`, `otc` → replace the listing description and readme. |
+| `POST /plugin/delete` | PIN. `id`, `otc`, optional `reason` and `version` → permanently archive a release or the entire listing. |
+| `POST /plugin/rate` | Session. `id`, integer `rating` (1–5), optional `comment` (4 KiB). One editable review per account. Authors cannot rate their own plugins. |
+| `POST /plugin/report` | Session. `id`, `reason` (1–4096 bytes). The latest report per account and plugin is kept. |
+
+Listing `metadata` contains a `description` (512 bytes) and `readme` (32 KiB). Release records contain the signed metadata plus `file_sha512`, `size`, `author_key` and `plugin_key` fingerprints, `expires_at`, `published_at` and `archived`. Archived, expired and revoked releases are unavailable for download. Reusing an ID/version pair returns `409`, including after withdrawal.

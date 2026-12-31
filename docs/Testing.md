@@ -72,9 +72,15 @@ For the other checks, replace `--check-ui` with one of these flags:
 
 During taskbar replacement, **Ctrl+Alt+Shift+F10** requests emergency restoration.
 
+## Marketplace and plugin installation
+
+Use Bun 1.5, .NET 10, Node.js and Go 1.27.5. From `cli/`, run `bun install --frozen-lockfile` and `bun test src/marketplace.test.ts`. The test creates a disposable issuer, local OAuth provider, temporary SQLite database and plugin projects. It runs the host's `CliSignedReleases` test against those files and the loopback service. It exercises file and Marketplace installs, key changes, cancellation and rollback without installing plugins in your profile. The standalone .NET test run skips that fixture.
+
+Run `go test ./...` from `marketplace/` for the server tests. The [live Turso rollback check](../marketplace/README.md) requires a separate opt-in.
+
 ## Test the published host
 
-The [Counter script](../tests/LiveDesktop/Counter.ps1) registers the example, invokes **Increment** through UI Automation and looks for **Count: 1**. It disables the plugin, checks that the button disappears, stops the host and restores the catalog.
+The [Counter script](../tests/LiveDesktop/Counter.ps1) starts the example with `debug`, invokes **Increment** through UI Automation and looks for **Count: 1**. It disables the plugin, checks that the button disappears, stops the host and restores the catalog.
 
 ```powershell
 dotnet publish TaskbarHost -c Release
@@ -92,4 +98,4 @@ dotnet build tests/RuntimeProbe -c Release
 .\tests\LiveDesktop\RuntimeProbe.ps1
 ```
 
-The probe briefly hides and restores Explorer’s taskbars, then saves a count of `1`. The script kills the runtime. After the supervisor restarts it, the probe must read the saved count and write `2`.
+The probe briefly hides and restores Explorer’s taskbars, then saves a count of `1`. The script kills the runtime, waits for the supervisor to start a replacement and reattaches the unsigned probe with `debug`. The probe must read the saved count and write `2`.

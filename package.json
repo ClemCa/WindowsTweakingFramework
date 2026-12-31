@@ -1,6 +1,6 @@
 {
   "private": true,
   "scripts": {
-    "wtf": "bun cli/src/dev.ts"
+    "wtf": "bun --no-env-file cli/src/dev.ts"
   }
 }

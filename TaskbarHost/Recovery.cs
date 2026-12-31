@@ -19,7 +19,7 @@ internal sealed class CrashWindow
 internal sealed partial class Catalog
 {
     private readonly Dictionary<string, CrashWindow> crashes = [];
-    private readonly HashSet<string> pending = [];
+    private readonly HashSet<PluginRegistration> pending = [];
 
     // Screen callbacks must return before we can unload their owner. Never block a screen here.
     private void Background(string id, Func<Task> action) => _ = Task.Run(async () =>
@@ -30,10 +30,12 @@ internal sealed partial class Catalog
 
     private void Failed(string id, Exception error)
     {
+        var failed = runtime.Registration(id);
         report(id, error);
+        if (failed == null) return;
         var thread = Thread.CurrentThread.Name ?? $"thread {Environment.CurrentManagedThreadId}";
         lock (pending)
-            if (!pending.Add(id)) return;
+            if (!pending.Add(failed)) return;
         Background(id, async () =>
         {
             bool released = false;
@@ -42,7 +44,9 @@ internal sealed partial class Catalog
                 var builtin = Engine.BuiltInPlugins.FirstOrDefault(p => p.Id == id && IsEnabled(p));
                 var module = modules.Values.FirstOrDefault(m => m.Expiry == null && m.Registration.Id == id);
                 var registration = module?.Registration ?? builtin;
-                if (registration == null) return;
+                // A failed update can have rolled back while this callback was
+                // waiting for the installer. Never restart its replacement.
+                if (!ReferenceEquals(registration, failed)) return;
                 if (registration.Debug)
                     Program.Log(id, $"Debug: {registration.Directory}, {thread}, method {error.TargetSite}, HRESULT 0x{error.HResult:X8}");
 
@@ -57,12 +61,12 @@ internal sealed partial class Catalog
                 Program.Log(id, "Restarting plugin.");
                 try { await runtime.DisableAsync(id); }
                 catch (Exception e) { report(id, e); }
-                lock (pending) pending.Remove(id);
+                lock (pending) pending.Remove(failed);
                 released = true;
                 try { await runtime.EnableAsync(registration); }
                 catch (Exception e) { Failed(id, e); }
             }
-            finally { if (!released) lock (pending) pending.Remove(id); }
+            finally { if (!released) lock (pending) pending.Remove(failed); }
         });
     }
 }

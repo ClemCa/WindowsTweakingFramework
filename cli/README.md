@@ -14,7 +14,7 @@ wtf
 
 **Development only:** Run `bun run wtf preview` from the repository root or `cli/` to explore every command using a sample Weather project. The scripts use `src/dev.ts`. The release executable starts at `src/main.tsx` and excludes the preview command, player and sample stories.
 
-Inline commands appear in a simulated PowerShell session with history and a prompt that returns when the command finishes. `info` and `help` show a single frame. Longer commands loop. With the command list focused, ←/→ pauses and steps one frame, P toggles playback, and ↑/↓ starts the next selected preview from its first frame. Tab into the wizard to try its controls and exit with Ctrl+C. Preview never creates files, builds plugins or contacts the marketplace. Planned commands such as `verify` show mock output. Redirecting output prints all previews as text.
+Inline commands appear in a simulated PowerShell session with history and a prompt that returns when the command finishes. `info` and `help` show a single frame. Longer commands loop. With the command list focused, ←/→ pauses and steps one frame, P toggles playback, and ↑/↓ starts the next selected preview from its first frame. Tab into the wizard to try its controls and exit with Ctrl+C. Preview never creates files, builds plugins, reads credentials or contacts the marketplace. Redirecting output prints all previews as text.
 
 In the [ClemTUI](https://github.com/ClemCa/ClemTUI) dashboard, choose **New plugin** or run `wtf new` directly. The wizard walks through **Identity → Language → Output → Permissions → Features → Review**. Tab moves between controls. Browse the checklist with ↑/↓ to read each description, then press Space to toggle an item. Back preserves your choices. Only **Create project** writes files and initializes Git, without making a commit.
 
@@ -47,7 +47,7 @@ In interactive menus, drag across project details, feature descriptions, paths o
 | Language | `--output` | Build and run |
 | --- | --- | --- |
 | `csharp` | `dll` (default) | Build with .NET 10 SDK. Register the managed plugin DLL. |
-| `csharp` | `exe` | Run the EXE to install the plugin into the running or installed framework. If neither is available, the bundled host runs it without a separate framework installation. Requires the x64 .NET 10 Desktop Runtime. |
+| `csharp` | `exe` | Run the signed EXE to install the plugin into the running or installed framework. If neither is available, the bundled host runs it without a separate framework installation. Requires the x64 .NET 10 Desktop Runtime. |
 | `go` | `exe` (default) | Build with Go 1.26+. Register the EXE with TaskbarHost for per-display execution. |
 | `go` | `dll` | Go 1.26+ and .NET 10 SDK. The managed [desktop package](../docs/Bindings.md#desktop-plugins) embeds the Go executable. Register the DLL and approve desktop access. |
 | `typescript` | `ts` (default) | TypeScript entry with `sdk.mjs` and `package.json`. Run with Node.js 22.18+ or Bun. |
@@ -63,8 +63,47 @@ wtf new --name Weather --id example.weather --language typescript --runtime bun 
 
 The wizard records `output`, `desktop` and `features` in `.wtf/project.json` and generates matching sources. Builds write `dist/<id>.<output>`. For existing projects, set `desktop` to match their permissions and replace `settings` with a `features` array describing the generated code. Editing the array does not rewrite your sources.
 
-Generated projects reference the local framework checkout. If you move `wtf.exe` outside `cli/dist`, set `WTF_ROOT` to the checkout before creating projects. Keep the relative layout when moving projects or update their SDK references. See [running plugins](../docs/UsingTaskbarHost.md) for registration.
+Generated projects reference the local framework checkout. If you move `wtf.exe` outside `cli/dist`, set `WTF_ROOT` to the checkout before creating projects. Keep the relative layout when moving projects or update their SDK references.
 
-This version builds unsigned plugins for local development. Signing, signature verification, ClemSSO login and marketplace publishing are pending. It stores no credentials.
+For development, use `TaskbarHost.exe debug <entry>` for a display DLL, Go EXE or script, or `TaskbarHost.exe debug-desktop <file>` for a one-time desktop run. For a bundled C# display EXE, debug the managed DLL from the build directory. Installation uses the signed output under `dist/signed/`. See [running plugins](../docs/UsingTaskbarHost.md#install-and-update-plugins).
 
-Run `bunx tsc --noEmit` and `bun test` in `cli/` to check the CLI. The tests use all three toolchains and Node.js.
+## Verify a download
+
+Get the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Confirm its fingerprint independently and keep the file outside plugin folders. Supply the absolute path and the marketplace's HTTPS origin in your shell:
+
+```powershell
+$env:WTF_MARKETPLACE_ROOT = 'C:\Trusted\WTF\root.pem'
+$env:WTF_MARKETPLACE_URL = 'https://marketplace.example'
+wtf verify .\example.weather-1.0.0.exe
+wtf verify .\example.weather-1.0.0.exe --online
+```
+
+The first check works with just the root file, with no login, network, framework checkout or installed host. `--online` also checks the author key for revocation. Check the reported ID, author, version and permissions against what you expected. A valid signature authenticates the signed bytes; you still decide whether to run the code. TaskbarHost verifies signatures when installing through Marketplace, `register` or the bundled C# launcher and asks before accepting changes to either signing key.
+
+## Sign and publish
+
+For a project with ID `example.weather`, the author namespace is `example`. Use a namespace you own. Run these commands in the project directory:
+
+```powershell
+wtf login
+wtf certify example
+wtf build
+wtf sign --version 1.0.0
+wtf verify
+wtf publish
+```
+
+1. `login` opens ClemSSO. Use `--no-browser` to open the URL yourself. Enter the **one-time sign-in code** from the terminal in your browser. Create and confirm a **6–12 digit security PIN** in the terminal on first use. Never put the PIN in a command, environment variable or web form.
+2. `certify` creates a local ML-DSA-87 author key, proves possession, and claims the namespace on first use. The marketplace signs a certificate for the public key. An account can own one namespace.
+3. `sign` works offline. It signs the existing build and writes `dist/signed/<id>.<output>`, leaving the unsigned file intact. Use a numeric `major.minor.patch` version. Releases support `.exe`, `.dll` and bundled `.mjs`. A `.ts` build depends on separate SDK files; choose `mjs` in `.wtf/project.json` and rebuild before signing.
+4. `verify` and `publish` default to that signed file. Both also accept an explicit file path. `publish` verifies it, checks the account and prompts for your PIN. Each published ID and version is immutable. Use a new version for an update.
+
+### Keys and sessions
+
+`wtf keys` lists SHA-512 fingerprints for your author keys. `wtf certify example` renews a certificate for an existing local key. To replace a lost key or move to another machine, sign in, run `wtf certify example --rotate` and confirm your PIN. This creates a new key and leaves existing releases available. `wtf revoke <fingerprint>` permanently blocks the old key and hides all its releases on the marketplace. Offline checks cannot detect revocation. Certificates expire, and renewing a certificate does not change copies embedded in old files. See [the signing profile and lifetimes](../docs/PluginSigning.md).
+
+`wtf pin` sets or changes your PIN. Changing it invalidates other sessions. `wtf logout` ends this session and removes the local refresh token. You can still sign offline. The CLI keeps private keys and refresh tokens in the OS credential store (Windows Credential Manager) on this device. It caches **public** certificates under `~/.wtf/certificates/`. Keep the account, PIN and machine protected. There is no automated forgotten-PIN reset or marketplace copy of your private keys.
+
+## Tests
+
+Run `bunx tsc --noEmit`, `bun run compile` and `bun test` in `cli/`. Tests use the three plugin toolchains, Node.js, and Go 1.27.5 for the marketplace. The integration test starts a temporary local provider and service with disposable credentials. It does not require a ClemSSO account.

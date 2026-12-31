@@ -12,9 +12,29 @@ The host runs in the background. On a fresh profile, look for **Windows Tweaking
 
 ## Start with Windows
 
-Open **Settings → General → Start with Windows** and confirm the change. If you’re running the portable version, the dialog shows where the framework will copy the host. Your portable files stay in place. Windows launches the installed copy at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTweakingFramework\App\<build>`, with plugin builds under `App\Plugins\<build>`.
+Open **Settings → General → Start with Windows** and confirm the change. If you’re running the portable version, the dialog shows where the framework will copy the host. Your portable files stay in place. Windows launches the installed copy at sign-in using your account’s `Run` key. The host lives under `%LOCALAPPDATA%\WindowsTweakingFramework\App\<build>`. Turning startup off leaves your copies and preferences in place.
 
-Keep each plugin in a dedicated folder. When startup is enabled, the host copies existing and newly registered plugins with their dependencies (up to 10,000 files and 512 MiB per folder, skipping links). Register again to update a copy. `debug` keeps watching the original files. Turning startup off leaves your copies and preferences in place.
+## Install and update plugins
+
+Obtain the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Check its fingerprint independently. Keep it outside plugin folders in a location that low-integrity processes cannot change. Set these variables before starting the host, substituting your actual paths and origin:
+
+```powershell
+$env:WTF_MARKETPLACE_ROOT = 'C:\Trusted\WTF\root.pem'
+$env:WTF_MARKETPLACE_URL = 'https://marketplace.example'
+& $hostExe
+```
+
+For launches from Explorer or at sign-in, set the variables in your Windows user environment and restart the host in a session that has picked them up. The framework never obtains its trust root from a downloaded plugin.
+
+Open **Marketplace** from the tray, Quick Actions or **Manage Plugins**. Search by name, ID, author or description. Each result shows the permission level, version and available action. Select **Install** or **Update** and review the verified identity in the host window. **Manage** opens an installed plugin. **Review** lets you compare an older or different build. Use **Next page** and **Previous page** to browse more results.
+
+For a local [signed release](PluginSigning.md), run `& $hostExe register 'C:\Downloads\example.weather.exe'`. This works for a single `.dll`, `.exe` or bundled `.mjs`. A [C# bundle](ExecutablePlugins.md) also registers itself when run directly. For a downloaded EXE, use a trusted host’s `register` command to check the file before running any code in it. The CLI’s `wtf verify` also works without an installed host.
+
+Every installation checks the certificate chain, author’s delegation to this plugin ID, signature and file digest. With `WTF_MARKETPLACE_URL` set, the host also requires a successful revocation check. With only `WTF_MARKETPLACE_ROOT` set, local registration works offline and cannot detect revocations. The Marketplace browser needs both settings to install.
+
+The host remembers both signing keys by plugin ID, even across renames, different download folders and disabled plugins. If a key changes, the warning shows the previous and new fingerprints for each changed key. Check these with the author before accepting. A downgrade or changed contents at the same version also requires confirmation. **Cancel** keeps the previous installation. [Desktop access](PrivilegeSeparation.md#desktop-plugins) requires separate approval for a new build.
+
+The host stores verified builds and approvals under `%LOCALAPPDATA%\WindowsTweakingFramework\App\Installed`, even in portable mode. You can remove the original download. Keep dependencies and assets embedded in the signed file. Debug sessions use the original development files instead.
 
 ## Core updates
 
@@ -63,14 +83,15 @@ Run `& $hostExe` followed by the arguments below. Starting the host restores ena
 | Arguments | Effect |
 | --- | --- |
 | *none* | Start the host or connect to the running instance. |
-| `startup on` / `startup off` | Install this host for sign-in or remove the sign-in entry. Existing plugins are copied on the next host start when enabled. |
-| `register <path>` | Load a local C# DLL, [Go executable or JavaScript entry file](Bindings.md), or [desktop plugin](PrivilegeSeparation.md#desktop-plugins). |
-| `debug <path>` | Register a display plugin and watch its entry file for changes. The watch setting persists across launches. Desktop builds require `register` and approval. |
+| `startup on` / `startup off` | Install this host for sign-in or remove the sign-in entry. |
+| `register <path>` | Verify and install a signed release or update an existing plugin by ID. |
+| `debug <path>` | Run a development display plugin for this runtime session and watch its entry file for changes. Accepts DLLs, independent EXEs and [script entries](Bindings.md). |
+| `debug-desktop <path>` | Run a development desktop DLL or EXE once after consent. The launcher waits for the plugin to exit. No installation or approval is saved. |
 | `disable <id>` | Unload a plugin’s UI and keep the plugin disabled on subsequent launches. |
 | `enable <built-in>` | Enable a built-in plugin by ID. |
 | `stop` | Stop the host and all plugins, preserving the catalog and preferences. |
 
-For example, `& $hostExe enable core.taskbar` enables the built-in bar and `& $hostExe enable core.start-clock` enables the Start clock. To re-enable an external plugin, use **Manage Plugins** or register its path again. To move a plugin, disable its ID first. You can then register the same ID from the new path.
+For example, `& $hostExe enable core.taskbar` enables the built-in bar and `& $hostExe enable core.start-clock` enables the Start clock. To re-enable an external plugin, use **Manage Plugins** or register its signed release again. Use a separate development ID if a signed plugin is already installed. Disable an active debug session before installing a release with its ID.
 
 TaskbarHost is a Windows GUI executable. In PowerShell scripts, pipe a command to `Out-Null` to wait for the launcher to finish before sending another command. Check `$LASTEXITCODE` for success (`0`) or failure (`1`).
 

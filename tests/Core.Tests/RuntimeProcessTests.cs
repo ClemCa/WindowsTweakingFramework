@@ -18,7 +18,7 @@ public sealed class RuntimeProcessTests
         using var temp = new ModuleTests.TemporaryDirectory();
         var entry = Path.Combine(temp.Path, "plugin.ts");
         File.WriteAllText(entry, header + "const x: number = 1;");
-        PluginCopy.ValidateEntry(entry);
+        Catalog.ValidateEntry(entry);
         Assert.Equal(runtime, RuntimeProcess.ScriptRuntime(entry));
     }
 
@@ -99,5 +99,37 @@ public sealed class RuntimeProcessTests
             Assert.Equal("original", await File.ReadAllTextAsync(file));
         }
         finally { File.Delete(file); }
+    }
+
+    [Fact]
+    [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
+    public async Task RuntimeCanReadAnApprovedCandidateOnlyDuringActivation()
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 14393) || LowIntegrityStorage.IsLowIntegrity()) return;
+        using var temp = new ModuleTests.TemporaryDirectory();
+        var store = new PluginStore(temp.Path);
+        var plugin = new InstalledPlugin(Guid.NewGuid(), "sample.clock", "Clock", "1.0.0", "dll", 1, true,
+            new string('a', 64), new string('b', 128), new string('c', 128), new string('d', 128));
+        await Assert.ThrowsAsync<OperationCanceledException>(() => store.InstallAsync(plugin, _ => Task.CompletedTask, async candidate =>
+        {
+            string path = Assert.Single(Directory.GetFiles(temp.Path, "*.pending"));
+            string script = $$"""
+                $ErrorActionPreference = 'Stop'
+                $file = '{{path.Replace("'", "''")}}'
+                $stream = [IO.File]::Open($file, 'Open', 'Read', [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)
+                try {
+                    $data = (New-Object IO.StreamReader $stream).ReadToEnd() | ConvertFrom-Json
+                    if ($data.Build -ne '{{candidate.Build}}' -or $data.Id -ne '{{candidate.Id}}') { exit 2 }
+                } finally { $stream.Dispose() }
+                exit 0
+                """;
+            string shell = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+            string encoded = Convert.ToBase64String(System.Text.Encoding.Unicode.GetBytes(script));
+            using var child = RuntimeProcess.Start(shell, $"-NoProfile -NonInteractive -EncodedCommand {encoded}");
+            Assert.Equal(0, await child.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15)));
+            throw new OperationCanceledException();
+        }));
+        Assert.Empty(Directory.GetFiles(temp.Path));
+        Assert.Throws<UnauthorizedAccessException>(() => store.Require(plugin.Id, plugin.Build));
     }
 }

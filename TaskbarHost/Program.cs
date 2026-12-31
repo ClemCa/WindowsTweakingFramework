@@ -32,7 +32,8 @@ internal static class Program
                         ShellLinks.UsageBroker = startApps.ReadUsageAsync;
                         ShellLinks.AppAction = startApps.Invoke;
                         using var update = await GuardChannel.AcceptAsync("update." + channel);
-                        await ServeAsync(startup.RequestAsync, update);
+                        using var marketplace = await GuardChannel.AcceptAsync("marketplace." + channel);
+                        await ServeAsync(startup.RequestAsync, update, marketplace);
                     }
                     break;
                 case ["--watch"]:
@@ -49,19 +50,24 @@ internal static class Program
                 case ["startup", "off"]: WindowsStartup.Set(false, confirm: false); break;
                 case []: await PluginLauncher.StartAsync(); break;
                 case ["register", var path]:
-                    await PluginLauncher.RegisterAsync(await DesktopBuild.PrepareAsync(path), WindowsStartup.InstalledHost);
+                    await PluginInstaller.Default.RegisterAsync(path);
+                    break;
+                case ["debug-desktop", var path]:
+                    await PluginInstaller.Default.DebugDesktopAsync(path, DesktopBuild.RunDebugAsync);
                     break;
                 case ["debug", var path]: await PluginLauncher.DebugAsync(path); break;
                 case ["disable", var id]: await PluginLauncher.DisableAsync(id); break;
                 case ["enable", var id]: await PluginLauncher.EnableBuiltInAsync(id); break;
                 case ["stop"]: await PluginLauncher.StopAsync(); break;
-                default: throw new ArgumentException("Expected register <path>, debug <path>, disable <id>, enable <built-in>, startup on|off, stop or no arguments.");
+                default: throw new ArgumentException("Expected register <path>, debug <path>, debug-desktop <path>, disable <id>, enable <built-in>, startup on|off, stop or no arguments.");
             }
             return 0;
         }
         catch (Exception e)
         {
             Report("host", e);
+            if (args is ["register" or "debug-desktop", _] && e is not OperationCanceledException)
+                new HostDialog("Plugin installation failed", e.Message, "Close").Show();
             return 1;
         }
     }
@@ -114,7 +120,7 @@ internal static class Program
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows10.0.14393")]
-    private static async Task ServeAsync(Func<string, Task<string>> request, GuardChannel update)
+    private static async Task ServeAsync(Func<string, Task<string>> request, GuardChannel update, GuardChannel marketplace)
     {
         // Claim the endpoint before touching the desktop or loading DLLs. Simultaneous
         // first launchers may spawn competitors; only the winner can create this pipe.
@@ -129,7 +135,8 @@ internal static class Program
         using (var shutdown = new CancellationTokenSource())
         {
             AppDomain.CurrentDomain.UnhandledException += (_, e) => Log("fatal", $"{e.ExceptionObject}");
-            var plugins = new Catalog(Report, changeStartup: enabled => request(enabled ? "on" : "off"), request: request);
+            var plugins = new Catalog(Report, changeStartup: enabled => request(enabled ? "on" : "off"),
+                request: request, install: marketplace.RequestAsync);
             await using var host = await plugins.StartAsync();
             await using var lifetime = plugins;
             var requests = ListenAsync(pipe, plugins, shutdown.Token);
@@ -163,8 +170,9 @@ internal static class Program
                         switch (request.Split('\n', 2))
                         {
                             case ["start", ""]: break;
-                            case ["register", var path]: await plugins.RegisterAsync(path); break;
-                            case ["debug", var path]: await plugins.RegisterAsync(path, debug: true); break;
+                            case ["activate", var release] when release.Split(':') is [var id, var key] &&
+                                Guid.TryParseExact(key, "N", out var build): await plugins.ActivateAsync(id, build); break;
+                            case ["debug", var path]: await plugins.DebugAsync(path); break;
                             case ["disable", var id]: await plugins.DisableAsync(id); break;
                             case ["enable", var id]: await plugins.EnableBuiltInAsync(id); break;
                             case ["stop", ""]: stop = true; break;

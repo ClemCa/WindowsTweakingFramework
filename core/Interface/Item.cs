@@ -6,6 +6,8 @@ public sealed record MenuEntry(string Label, string Category, Action Run, string
     public double Confidence { get; init; }
     public string? Icon { get; init; }
     public string? Id { get; init; }
+    internal string? Subtitle { get; init; }
+    internal string? Description { get; init; }
 }
 
 public sealed record AppMenu(string Name, string Icon, string? Description, string LastLaunch,

@@ -1,9 +1,23 @@
+using System.Security.Cryptography;
 using TemporaryDirectory = WindowsTweakingFramework.Tests.ModuleTests.TemporaryDirectory;
 
 namespace WindowsTweakingFramework.Tests;
 
 public class RecoveryTests
 {
+    // Model an already verified build in a private test installation. The
+    // end-to-end CLI test exercises verification with real signed releases.
+    private static async Task<InstalledPlugin> InstallHelloAsync(PluginStore installed, string source, Catalog catalog)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(source)));
+        var plugin = new InstalledPlugin(Guid.NewGuid(), "sample.hello", "Hello World", "1.0.0", "dll", 1, false,
+            hash, new string('a', 128), new string('b', 128), new string('c', 128));
+        Directory.CreateDirectory(installed.Folder(plugin.Build));
+        File.Copy(source, installed.Entry(plugin));
+        await installed.InstallAsync(plugin, _ => Task.CompletedTask, p => catalog.ActivateAsync(p.Id, p.Build));
+        return plugin;
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -11,18 +25,19 @@ public class RecoveryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new LocalSettingsStore(Path.Combine(temp.Path, "profile"));
+        var installed = new PluginStore(Path.Combine(temp.Path, "installed"));
         var source = Directory.CreateDirectory(Path.Combine(temp.Path, "source")).FullName;
         var path = Path.Combine(source, "sample.dll");
         File.Copy(typeof(HelloWorld).Assembly.Location, path);
         bool enabled = enabledAtRegistration;
         await using (var catalog = new Catalog((_, e) => throw e, store,
-            value => { enabled = value; return Task.CompletedTask; }, () => enabled))
+            value => { enabled = value; return Task.CompletedTask; }, () => enabled, installed: installed))
         {
-            await catalog.RegisterAsync(path);
+            await InstallHelloAsync(installed, path, catalog);
             if (!enabled) await catalog.SetStartWithWindowsAsync(true);
         }
         Directory.Delete(source, true);
-        await using var restored = new Catalog((_, e) => throw e, store, startupEnabled: () => true);
+        await using var restored = new Catalog((_, e) => throw e, store, startupEnabled: () => true, installed: installed);
         await restored.ReadAsync();
         await restored.RestoreAsync();
         IPluginManagement management = restored;
@@ -41,13 +56,14 @@ public class RecoveryTests
     [Fact]
     public void DesktopDiscoveryReadsDeclarationsWithoutInitializingThePlugin()
     {
-        var plugin = PluginDeclaration.Read(typeof(DesktopExample).Assembly.Location);
+        var plugin = PluginDeclaration.Declarations(typeof(DesktopExample).Assembly.Location, includePrivate: true)
+            .Single(p => p.Id == "test.desktop");
         Assert.NotNull(plugin);
         Assert.Equal("test.desktop", plugin.Id);
         Assert.Equal("Example", plugin.Name);
         Assert.Equal("1.0", plugin.Version);
         DesktopBuild.Validate(plugin);
-        Assert.Null(PluginDeclaration.Read(typeof(Plugin).Assembly.Location));
+        Assert.Throws<InvalidDataException>(() => PluginDeclaration.Read(typeof(Plugin).Assembly.Location));
     }
 
     [Theory]
@@ -71,13 +87,16 @@ public class RecoveryTests
     {
         using var temp = new TemporaryDirectory();
         var store = new LocalSettingsStore(temp.Path);
-        var path = Path.Combine(temp.Path, "missing.dll");
-        await store.WriteAsync("core.plugins", new
+        var installed = new PluginStore(Path.Combine(temp.Path, "installed"));
+        string path;
+        await using (var original = new Catalog((_, e) => throw e, store, installed: installed))
         {
-            Plugins = new[] { new { Id = "sample.hello", Path = path } }, Disabled = Array.Empty<string>()
-        });
+            var plugin = await InstallHelloAsync(installed, typeof(HelloWorld).Assembly.Location, original);
+            path = installed.Entry(plugin);
+        }
+        File.Delete(path);
         List<Exception> errors = [];
-        await using var catalog = new Catalog((_, e) => errors.Add(e), store);
+        await using var catalog = new Catalog((_, e) => errors.Add(e), store, installed: installed);
         IPluginManagement management = catalog;
         await catalog.ReadAsync();
         await catalog.RestoreAsync();
@@ -86,9 +105,36 @@ public class RecoveryTests
         Assert.False(failed.Enabled);
         Assert.Equal(PluginState.Failed, failed.State);
         await Assert.ThrowsAsync<FileNotFoundException>(() => management.SetEnabledAsync("sample.hello", true));
-        File.Copy(typeof(HelloWorld).Assembly.Location, path);
+        File.Copy(typeof(Counter).Assembly.Location, path);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => management.SetEnabledAsync("sample.hello", true));
+        File.Copy(typeof(HelloWorld).Assembly.Location, path, overwrite: true);
         await management.SetEnabledAsync("sample.hello", true);
         Assert.True((await management.ListAsync()).Single(p => p.Id == "sample.hello").Enabled);
+    }
+
+    [Fact]
+    public async Task UntrustedSettingsCannotSupplyABuildOrRestoreADebugPath()
+    {
+        using var temp = new TemporaryDirectory();
+        var installed = new PluginStore(Path.Combine(temp.Path, "installed"));
+        var store = new LocalSettingsStore(temp.Path);
+        string path = typeof(HelloWorld).Assembly.Location;
+        await using (var session = new Catalog((_, e) => throw e, store, installed: installed))
+            await session.DebugAsync(path);
+        Assert.DoesNotContain("sample.hello", File.ReadAllText(Path.Combine(temp.Path, "settings-core.plugins.json")));
+        await store.WriteAsync("core.plugins", new
+        {
+            Plugins = new[] { new { Id = "sample.hello", Path = path, Debug = true, Build = Guid.NewGuid() } },
+            Disabled = Array.Empty<string>()
+        });
+        List<Exception> errors = [];
+        await using var catalog = new Catalog((_, e) => errors.Add(e), store, installed: installed);
+        await catalog.ReadAsync();
+        await catalog.RestoreAsync();
+        Assert.IsType<UnauthorizedAccessException>(Assert.Single(errors));
+        IPluginManagement management = catalog;
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => management.SetEnabledAsync("sample.hello", true));
+        Assert.Equal(PluginState.Failed, (await management.ListAsync()).Single(p => p.Id == "sample.hello").State);
     }
 
     [Fact]

@@ -3,6 +3,7 @@ import { parseArgs } from "node:util";
 import { planBuild, create, discover, requiresDesktop, outputs } from "./project";
 import { interactive } from "./ui";
 import { buildInShell, help, printReport, projectReport } from "./shell";
+import { releaseCommand } from "./commands";
 
 const hasTerminal = process.stdin.isTTY && process.stdout.isTTY && process.env.TERM !== "dumb";
 const inline = process.stdout.isTTY && process.env.TERM !== "dumb";
@@ -30,6 +31,8 @@ async function main([command, ...args]: string[]) {
     return console.log(`Created ${create({ name, id, ...target, desktop: desktop ?? requiresDesktop(target),
       features: features?.split(",").map(key => key.trim()) ?? [] })}`);
   }
+  if (["login", "logout", "pin", "keys", "certify", "revoke", "sign", "verify", "publish"].includes(command))
+    return releaseCommand(command, args, !!hasTerminal);
   if (args.length) throw Error("Unexpected arguments. See wtf help.");
   switch (command) {
     case "-h": case "--help": case "help": return printReport(help);
@@ -49,15 +52,13 @@ async function main([command, ...args]: string[]) {
       const path = await plan.run();
       return console.log(`Unsigned development build: ${path}`);
     }
-    case "login": case "publish": case "verify": case "sign":
-      throw Error(`wtf ${command} is not available yet.`);
     default: throw Error(`Unknown command: ${command}. See wtf help.`);
   }
 }
 
 main(process.argv.slice(2)).catch(error => {
-  if (error?.name === "AbortError" && process.argv[2] === "build") {
-    console.error("Build cancelled.");
+  if (error?.name === "AbortError") {
+    console.error(process.argv[2] === "build" ? "Build cancelled." : "Cancelled.");
     process.exitCode = 130;
     return;
   }

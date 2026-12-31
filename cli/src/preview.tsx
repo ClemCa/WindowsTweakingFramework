@@ -3,11 +3,10 @@ import { dirname, join } from "node:path";
 import { CreateSignal, CreateTUI, List, Panel, ScrollBox, Spinner } from "clemtui";
 import { brand, keys, mint, muted, peach, tag, violet } from "./controls";
 import { buildTrace, help, projectReport, reportView } from "./shell";
-import { planned, sampleBuild, sampleRoot, stories, weather, type Scene } from "./stories";
+import { examples, sampleBuild, sampleRoot, stories, weather, type Scene } from "./stories";
 import { workspace } from "./ui";
 
 export function shellPreview(command: string, scene: Scene, last: boolean, playing: boolean, width: number, height: number) {
-  const plan = planned.get(command);
   const prompt = (input?: string) => <horizontal>
     <text color={mint}>PS </text><text color={violet}>{`${sampleRoot}> `}</text>
     <text bold color={input ? peach : mint}>{input ?? "▌"}</text>
@@ -30,8 +29,7 @@ export function shellPreview(command: string, scene: Scene, last: boolean, playi
     {history && <vertical><text color={muted}>PS C:\Plugins&gt; cd Weather</text>
       <text color={muted}>{`PS ${sampleRoot}> git status -sb`}</text>
       <text color={muted}>## main</text></vertical>}
-    {prompt(command)}
-    {plan && tag(`Planned · ${plan}`, peach)}
+    {prompt(examples.get(command) ?? command)}
     {scrollable ? <ScrollBox key={command} height={Math.max(1, space - 1)}>{result}</ScrollBox> : result}
     {last && prompt()}
   </vertical>;
@@ -42,8 +40,7 @@ export function preview() {
   if (!process.stdin.isTTY || !process.stdout.isTTY || process.env.TERM === "dumb") {
     console.log("Preview only · Sample data");
     for (const [name, scenes] of stories) {
-      console.log(`\n$ ${name}`);
-      if (planned.has(name)) console.log(`Planned · ${planned.get(name)}`);
+      console.log(`\n$ ${examples.get(name) ?? name}`);
       for (const scene of scenes) console.log(scene.title);
     }
     return;
@@ -93,7 +90,7 @@ export function preview() {
       const width = Math.max(12, ui.columns.value - (sidebar ? 25 : 21));
       const count = timeline().length;
       const last = frame.value === count - 1;
-      const shell = planned.has(command.value) || ["wtf info", "wtf help", "wtf build"].includes(command.value)
+      const shell = !["wtf", "wtf new", "wtf preview"].includes(command.value)
         ? shellPreview(command.value, scene(), last, playing.value, width, ui.rows.value - 6)
         : undefined;
       const hints: [string, string][] = [["↑↓", "Browse"]];

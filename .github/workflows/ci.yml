@@ -11,6 +11,24 @@ permissions:
   contents: read
 
 jobs:
+  marketplace:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: marketplace
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: marketplace/go.mod
+          cache-dependency-path: marketplace/go.sum
+      - run: go mod verify
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: docker build -t wtf-marketplace:test .
+
   test:
     if: github.event_name != 'schedule'
     runs-on: windows-2025
@@ -52,6 +70,16 @@ jobs:
           npm.cmd --prefix frameworks/ts ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm.cmd --prefix frameworks/ts run build
+      - name: Test CLI and marketplace interoperability
+        working-directory: cli
+        run: |
+          bun install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bunx tsc --noEmit
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun run compile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          bun test
       - name: Build tests
         run: dotnet build tests/Core.Tests -c Release
       - name: Test packaged desktop plugins

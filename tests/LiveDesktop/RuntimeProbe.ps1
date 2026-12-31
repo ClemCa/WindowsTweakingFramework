@@ -25,13 +25,22 @@ function Check([int]$expected) {
 $previous = $env:WTF_VERIFY_RUNTIME
 try {
     $env:WTF_VERIFY_RUNTIME = '1'
-    Launch ('register "' + $dll + '"')
+    Launch ('debug "' + $dll + '"')
     Check 1
     $runtime = Get-CimInstance Win32_Process -Filter "Name='TaskbarHost.exe'" | Where-Object CommandLine -Match '\-\-runtime '
     if (@($runtime).Count -ne 1) { throw 'Expected a single runtime.' }
     Stop-Process -Id $runtime.ProcessId -Force
+    $limit = [datetime]::UtcNow.AddSeconds(12)
+    do {
+        Start-Sleep -Milliseconds 100
+        $replacement = Get-CimInstance Win32_Process -Filter "Name='TaskbarHost.exe'" |
+            Where-Object { $_.CommandLine -match '\-\-runtime ' -and $_.ProcessId -ne $runtime.ProcessId }
+    } while (!$replacement -and [datetime]::UtcNow -lt $limit)
+    if (@($replacement).Count -ne 1) { throw 'Supervisor did not restart the runtime.' }
+    # Debug paths are deliberately not restored. Reattach to the new runtime.
+    Launch ('debug "' + $dll + '"')
     Check 2
-    'Guard startup, restoration, runtime restart and config persistence passed.'
+    'Guard startup, runtime restart, debug reattachment and config persistence passed.'
 } finally {
     $env:WTF_VERIFY_RUNTIME = $previous
     if (Get-Process TaskbarHost -ErrorAction SilentlyContinue) { Launch 'stop' }

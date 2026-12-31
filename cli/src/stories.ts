@@ -49,16 +49,25 @@ export const stories = new Map<string, Scene[]>([
   ["wtf new", creation],
   ["wtf info", [{ screen: "Transcript", title: "Print project info and return to the shell" }]],
   ["wtf build", build],
-  ["wtf login", sequence(["Open ClemSSO in browser", "Approve sign-in", "Signed in as @cleme",
+  ["wtf login", sequence(["Open ClemSSO in browser", "Enter X2DFK7QP in the browser", "Approve sign-in",
     "Create security PIN  ••••••", "Confirm security PIN  ••••••", "Account ready"])],
-  ["wtf sign", sequence(["Read executable", "Check author delegation", "Sign with plugin key", "Embed signature", "Signature attached"], ["Weather.exe   1.2.0", "Author        @cleme"])],
-  ["wtf verify", sequence(["Read embedded certificate", "Verify author @cleme", "Verify cleme.weather", "Check executable integrity", "Signature valid offline"], ["Weather.exe   1.2.0"])],
-  ["wtf publish", sequence(["Verify signed executable", "Stage Weather.exe", "Check author permissions", "Confirm with PIN  ••••••", "Published cleme.weather 1.2.0"], ["Release   cleme.weather 1.2.0", "Author    @cleme"])],
+  ["wtf certify", sequence(["Certifying @cleme", "Security PIN  ••••••", "Generating a local ML-DSA-87 key",
+    "Checking the issued certificate", "Author certified"])],
+  ["wtf sign", sequence(["Reading unsigned build", "Signing release with ML-DSA-87", "Writing signed plugin", "Signed offline"],
+    ["cleme.weather.dll   1.2.0", "Author              @cleme"])],
+  ["wtf verify", sequence(["Reading signed plugin", "Checking certificates and delegation", "Checking SHA-512 digest",
+    "Valid offline · Revocation unchecked"], ["cleme.weather.dll   1.2.0"])],
+  ["wtf publish", sequence(["Reading signed plugin", "Checking certificates and file digest", "Checking author key",
+    "Security PIN  ••••••", "Published cleme.weather 1.2.0"], ["Release   cleme.weather 1.2.0", "Author    @cleme"])],
+  ["wtf keys", sequence(["Checking author keys", "Author keys · @cleme"])],
+  ["wtf revoke", sequence(["Revoking author key", "Security PIN  ••••••", "Author key revoked"])],
+  ["wtf pin", sequence(["Security PIN  ••••••", "Create PIN  ••••••", "Confirm PIN  ••••••", "PIN saved"])],
+  ["wtf logout", sequence(["Signing out", "Signed out"])],
   ["wtf help", [{ screen: "Transcript", title: "Print help and return to the shell" }]],
   ["wtf preview", sequence(["Choose a command with ↑↓", "Step and pause with ←→", "Press P to resume", "Switch commands to restart playback"])],
 ]);
 
-export const planned = new Map([
-  ["wtf login", "ClemSSO"], ["wtf sign", "Offline signing"],
-  ["wtf verify", "Offline verification"], ["wtf publish", "Marketplace"],
+export const examples = new Map([
+  ["wtf certify", "wtf certify cleme"], ["wtf sign", "wtf sign --version 1.2.0"],
+  ["wtf revoke", "wtf revoke $fingerprint"],
 ]);

@@ -2,11 +2,11 @@
 
 Customize the Windows desktop with plugins in C#, Go or TypeScript. Build a taskbar, add a widget to an existing bar, or register commands in the command palette. You can run a bar alongside the Windows taskbar or opt into replacing it across all displays.
 
-**Display plugins** run once per display and can contribute Settings pages. **Desktop plugins** run once for the whole desktop and can register global shortcuts, draw overlays and manage windows. They require your approval for each build.
+**Display plugins** run once per display at low integrity. **Desktop plugins** run once for the whole desktop and require your approval for direct interaction with Windows using your account’s permissions. Both can register shortcuts and draw overlays.
 
-Use the [WTF CLI](cli/README.md) to choose a plugin language and output format, initialize Git and build locally.
+Use the [WTF CLI](cli/README.md) to create and build plugins, sign releases locally and verify a downloaded file before running it.
 
-The [plugin marketplace](marketplace/README.md) contains the backend skeleton and feature checklist.
+Open [Marketplace](docs/UsingTaskbarHost.md#install-and-update-plugins) from the tray, Quick Actions or Manage Plugins to find and install plugins. TaskbarHost checks [signed releases](docs/PluginSigning.md) against a trusted marketplace root and asks before accepting a changed author or plugin key. The [Go service](marketplace/README.md) uses ClemSSO and Turso.
 
 ## Run Hello World
 
@@ -31,7 +31,7 @@ To disable the sample and stop the host:
 & $hostExe stop
 ```
 
-Choose **Settings → General → Start with Windows** to install a per-user copy of the host and its registered plugins. See [Using TaskbarHost](docs/UsingTaskbarHost.md#start-with-windows).
+Choose **Settings → General → Start with Windows** to install a per-user copy of the host. Signed plugins are already stored per user. Debug sessions end when the runtime stops. See [Using TaskbarHost](docs/UsingTaskbarHost.md#start-with-windows).
 
 **Only load plugins you trust.** Plugins normally run at low integrity and can read user data and interfere with one another. Approving a [desktop plugin](docs/PrivilegeSeparation.md#desktop-plugins) gives that build your normal Windows account permissions.
 

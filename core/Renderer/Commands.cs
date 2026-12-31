@@ -57,6 +57,20 @@ internal sealed partial class BarRenderer
         return new(metrics.WidthIncludingTrailingWhitespace, metrics.Height);
     }
 
+    internal string Ellipsize(string text, float width, float size, Typeface? face = null)
+    {
+        if (text.Length == 0 || MeasureText(text, size, face).Width.Value <= width) return text;
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        int low = 0, high = starts.Length - 1;
+        while (low < high)
+        {
+            int mid = (low + high + 1) / 2;
+            if (MeasureText(text[..starts[mid]] + "…", size, face).Width.Value <= width) low = mid;
+            else high = mid - 1;
+        }
+        return text[..starts[low]].TrimEnd() + "…";
+    }
+
     private void Draw(DrawCommand command)
     {
         switch (command)

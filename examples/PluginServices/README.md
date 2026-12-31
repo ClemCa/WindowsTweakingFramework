@@ -13,7 +13,7 @@ dotnet build examples/PluginServices -c Release
 dotnet publish TaskbarHost -c Release
 $hostExe = (Resolve-Path .\TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe).Path
 $plugin = (Resolve-Path .\examples\PluginServices\bin\Release\net10.0\PluginServices.dll).Path
-& $hostExe register $plugin
+& $hostExe debug $plugin
 ```
 
 Wait for **Ready** on the top bar, then click **+1** a few times. Once you

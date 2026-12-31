@@ -7,7 +7,7 @@ import (
 )
 
 func TestHealth(t *testing.T) {
-	handler := server()
+	handler := new(market).routes()
 	for method, want := range map[string]int{
 		"GET":  http.StatusOK,
 		"HEAD": http.StatusOK,

@@ -33,7 +33,7 @@ test("the login preview confirms a masked PIN before completing account creation
 test("shell previews return the prompt immediately for reports and after the last live frame", () => {
   const write = spyOn(process.stdout, "write").mockReturnValue(true);
   try {
-    for (const command of ["wtf info", "wtf help", "wtf build", "wtf verify"]) {
+    for (const command of ["wtf info", "wtf help", "wtf build", "wtf login", "wtf certify", "wtf sign", "wtf verify", "wtf publish"]) {
       const scenes = stories.get(command)!;
       const once = command === "wtf info" || command === "wtf help";
       expect(scenes.length === 1).toBe(once);
@@ -74,7 +74,9 @@ test("redirected preview prints all commands with mock marketplace output", () =
   expect(output).toContain("Preview only");
   expect(output.match(/^\$ wtf.*$/gm)).toEqual([
     "$ wtf", "$ wtf new", "$ wtf info", "$ wtf build", "$ wtf login",
-    "$ wtf sign", "$ wtf verify", "$ wtf publish", "$ wtf help", "$ wtf preview",
+    "$ wtf certify cleme", "$ wtf sign --version 1.2.0", "$ wtf verify", "$ wtf publish",
+    "$ wtf keys", "$ wtf revoke $fingerprint", "$ wtf pin", "$ wtf logout", "$ wtf help", "$ wtf preview",
   ]);
-  expect(output).toContain("Planned · Marketplace");
+  expect(output).toContain("ML-DSA-87");
+  expect(output).not.toContain("Planned");
 });

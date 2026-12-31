@@ -7,10 +7,13 @@
   },
   "files": ["dist/wtf.exe"],
   "scripts": {
-    "wtf": "bun src/dev.ts",
-    "compile": "bun build --compile src/main.tsx --outfile dist/wtf"
+    "wtf": "bun --no-env-file src/dev.ts",
+    "compile": "bun build --compile --no-compile-autoload-dotenv --no-compile-autoload-bunfig src/main.tsx --outfile dist/wtf"
   },
   "dependencies": {
+    "@peculiar/asn1-schema": "3.3.0",
+    "@peculiar/asn1-x509": "3.3.0",
+    "asn1js": "4.1.0",
     "clemtui": "0.2.2"
   },
   "devDependencies": {

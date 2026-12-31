@@ -12,7 +12,7 @@ dotnet build examples/Counter -c Release
 dotnet publish TaskbarHost -c Release
 $hostExe = (Resolve-Path .\TaskbarHost\bin\Release\net10.0\publish\TaskbarHost.exe).Path
 $plugin = (Resolve-Path .\examples\Counter\bin\Release\net10.0\Counter.dll).Path
-& $hostExe register $plugin
+& $hostExe debug $plugin
 ```
 
 On the primary display, click **Increment** on the top bar. Open **Settings →

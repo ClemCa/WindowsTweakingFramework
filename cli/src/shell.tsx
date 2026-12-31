@@ -12,6 +12,12 @@ export const help: Report = {
     ["wtf info", "Show the current .wtf project"],
     ["wtf new", "Create a plugin and initialize Git"],
     ["wtf build", "Build an unsigned plugin into dist/"],
+    ["wtf login", "Sign in with ClemSSO · --no-browser to open manually"],
+    ["wtf certify", "<namespace> · issue or renew a certificate · --rotate for a new key"],
+    ["wtf sign", "--version 1.0.0 · sign offline into dist/signed/"],
+    ["wtf verify", "[file] · verify offline · --online to check revocation"],
+    ["wtf publish", "[file] · publish a signed release with your PIN"],
+    ["Account", "wtf pin · wtf keys · wtf revoke <fingerprint> · wtf logout"],
     ["wtf help", "Show this help"],
     ["", ""],
     ["Example", "wtf new --name Weather --id cleme.weather --language csharp --output dll --features widget,settings"],
@@ -20,7 +26,6 @@ export const help: Report = {
     ["Display", featureOptions(false).map(f => f.value).join(", ")],
     ["Desktop", featureOptions(true).map(f => f.value).join(", ")],
     ["--desktop", "Optional for C#; required for Go DLLs."],
-    ["Planned", "sign, verify, login, publish"],
   ],
 };
 
@@ -58,7 +63,8 @@ export function printReport(data: Report) {
     ...data.fields.map(([label, text]) => (label.padEnd(12) + text).trimEnd())].join("\n"));
   if (!process.stdout.isTTY || process.env.TERM === "dumb" || width < 40) return plain();
   // Leave long paths unbroken so they can be copied directly from scrollback.
-  if (data.fields.some(([label, value]) => label === "Project" && Bun.stringWidth(value) > width - 13))
+  if (data.fields.some(([label, value]) => (label === "Project" || label === "File" || /^[0-9a-f]{128}$/.test(value))
+      && Bun.stringWidth(value) > width - 13))
     return plain();
   const { view, height } = reportView(data, width - 1);
   if (height > process.stdout.rows) return plain();

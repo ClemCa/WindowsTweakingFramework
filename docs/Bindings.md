@@ -15,7 +15,7 @@ For Go, use Go 1.26 or later:
 
 ```powershell
 go -C frameworks/go build -o example/counter.exe ./example
-& $hostExe register (Resolve-Path frameworks/go/example/counter.exe).Path
+& $hostExe debug (Resolve-Path frameworks/go/example/counter.exe).Path
 ```
 
 For TypeScript, put Node.js on the host’s `PATH` before starting it. The example uses npm and runs the compiled JavaScript:
@@ -23,12 +23,12 @@ For TypeScript, put Node.js on the host’s `PATH` before starting it. The examp
 ```powershell
 npm.cmd --prefix frameworks/ts ci
 npm.cmd --prefix frameworks/ts run build
-& $hostExe register (Resolve-Path frameworks/ts/dist/example.js).Path
+& $hostExe debug (Resolve-Path frameworks/ts/dist/example.js).Path
 ```
 
 In **Manage Plugins**, enable **Taskbar** if it’s off. Both counters use `WhenAvailable` so they can load before the taskbar exists.
 
-Run `& $hostExe disable sample.go` before rebuilding a running Go executable. The TypeScript counter’s ID is `sample.ts`. Register the rebuilt file again, or use `debug <path>` to reload when the entry file changes.
+Run `& $hostExe disable sample.go` before rebuilding a running Go executable, then run `debug` again. The TypeScript counter’s ID is `sample.ts`. Debug sessions watch the entry file and end when the runtime stops.
 
 ## Write a plugin
 
@@ -42,9 +42,9 @@ tb.Run(tb.Metadata{ID: "sample.clock", Name: "Clock"}, initialize)
 run({ id: 'sample.clock', name: 'Clock' }, initialize);
 ```
 
-Register the Go `.exe` or a `.js`, `.mjs`, `.cjs` or `.ts` entry file. The host runs it with `--taskbar-describe` to read the metadata and [SDK API version](Compatibility.md). The SDK exits before calling `initialize`, so keep startup work inside that callback. Optional fields include name, author, description, version and website.
+Use `debug` for a Go `.exe` or a `.js`, `.mjs`, `.cjs` or `.ts` entry file. For distribution, [sign the Go EXE or a single bundled `.mjs`](../cli/README.md#sign-and-publish) and install it with `register` or Marketplace. The host runs the entry with `--taskbar-describe` to read the metadata and [SDK API version](Compatibility.md). The SDK exits before calling `initialize`, so keep startup work inside that callback. Optional fields include name, author, description, version and website.
 
-Scripts use Node.js by default. An exact first line of `#!/usr/bin/env bun` selects Bun for registration and execution. Put the runtime on the host’s `PATH`. The [CLI](../cli/README.md) writes this line for `--runtime bun`. For `.ts` with Node.js, use Node.js 22.18+ and erasable types. Register the `.ts` entry and keep its SDK and package files alongside it.
+Scripts use Node.js by default. An exact first line of `#!/usr/bin/env bun` selects Bun for registration and execution. Put the runtime on the host’s `PATH`. The [CLI](../cli/README.md) writes this line for `--runtime bun`. For `.ts` with Node.js, use Node.js 22.18+ and erasable types. Debug the `.ts` entry and keep its SDK and package files alongside it.
 
 The Go example imports the local module. For a separate module, point a `replace` directive for `windows-tweaking-framework/frameworks/go` at your checkout’s `frameworks/go` directory and run `go mod tidy`. For a separate TypeScript project, build the SDK first, install the local `frameworks/ts` directory with npm and import from `windows-tweaking-framework`.
 
@@ -132,10 +132,10 @@ Build a standalone Go `.exe` or compile TypeScript to a single `.mjs` that impor
 $entry = (Resolve-Path .\example.mjs).Path  # or .\example.exe
 dotnet build frameworks/desktop/Desktop.csproj -c Release "-p:Entry=$entry" -p:PluginId=sample.desktop -p:PluginName=Example
 if ($LASTEXITCODE) { throw 'Packaging failed' }
-& $hostExe register (Resolve-Path frameworks/desktop/bin/Release/net10.0/Desktop.dll).Path
+& $hostExe debug-desktop (Resolve-Path frameworks/desktop/bin/Release/net10.0/Desktop.dll).Path
 ```
 
-Register the resulting DLL for [desktop approval](PrivilegeSeparation.md#desktop-plugins). `PluginVersion` defaults to `1.0`. Optionally pass `-p:TrayIcon=<absolute PNG path>` and use `tray.png` as the icon resource name. Rebuild and register each update. Desktop callbacks run synchronously on the desktop UI thread; keep them short and post results from background work.
+This asks for [desktop approval](PrivilegeSeparation.md#desktop-plugins) for one run. `PluginVersion` defaults to `1.0`. Optionally pass `-p:TrayIcon=<absolute PNG path>` and use `tray.png` as the icon resource name. For installation, sign the complete package DLL. Desktop callbacks run synchronously on the desktop UI thread; keep them short and post results from background work.
 
 ## Asynchronous queries
 
