@@ -93,6 +93,8 @@ export function preview() {
       const shell = !["wtf", "wtf new", "wtf preview"].includes(command.value)
         ? shellPreview(command.value, scene(), last, playing.value, width, ui.rows.value - 6)
         : undefined;
+      const panel = !shell && scene().screen !== "Transcript"
+        ? ui.panel(width, ui.rows.value - 5, frame.value % 4, playing.value) : undefined;
       const hints: [string, string][] = [["↑↓", "Browse"]];
       if (count > 1) hints.push(["←→", "Step"], ["P", playing.value ? "Pause" : "Play"]);
       if (ui.columns.value >= 68 && (command.value === "wtf" || command.value === "wtf new"))
@@ -101,7 +103,7 @@ export function preview() {
       hints.push(["Ctrl+C", "Exit"]);
       return <vertical padding={{ horizontal: 1 }} flexWidth={100} flexHeight={100}>
         <horizontal gap={1}>
-          {brand()}{tag("PREVIEW", peach)}
+          {!panel?.branded && brand()}{tag("PREVIEW", peach)}
           {ui.columns.value >= 56 && <text color={muted}>Sample data only</text>}
         </horizontal>
         <horizontal gap={1} flexWidth={100} height={0} expand={{ height: true }}>
@@ -120,7 +122,7 @@ export function preview() {
               <text bold color={peach}>{`$ ${command.value}`}</text>
               {scene().lines?.map(line => <text color={muted}>{`  ${line}`}</text>)}
               <text color={last ? mint : violet} bold>{`${last ? "✓" : "›"} ${scene().title}`}</text>
-            </selectable> : ui.panel(width, ui.rows.value - 5, frame.value % 4, playing.value))}
+            </selectable> : panel?.view)}
           </Panel>
         </horizontal>
         <horizontal gap={1}>

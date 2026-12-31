@@ -294,7 +294,7 @@ export function workspace(options: WorkspaceOptions, onDispose: OnDispose) {
 
     let banner: ReturnType<typeof skyline> | undefined;
     let bannerKey = "";
-    function panel(width: number, panelHeight: number, phase = 0, playing = true) {
+    function panel(width: number, panelHeight: number, phase = 0, playing = true, reclaimTitle = false) {
       const height = error.value && (page.value === "Build" || panelHeight < 23) ? 0 :
         rows.value >= 36 ? 7 : rows.value >= 28 ? 5 : rows.value >= 24 ? 4 : 0;
       const key = `${width}/${height}/${phase}`;
@@ -302,14 +302,16 @@ export function workspace(options: WorkspaceOptions, onDispose: OnDispose) {
         banner = skyline(width, height, phase);
         bannerKey = key;
       }
-      return <vertical gap={1}>
+      const branded = height > 0 && !!banner?.labels.length;
+      if (branded && reclaimTitle) panelHeight++;
+      return { branded, view: <vertical gap={1}>
         {height > 0 && banner && <vertical width={width} height={height}>
           <image src={banner} width={width} height={height} fit="stretch" highRes={false} alt="Windows Tweaking Framework" />
           {banner.labels.map(({ x, y, text }) =>
             <absolute x={x} y={y}><text bold color="#d4c6ff">{text}</text></absolute>)}
         </vertical>}
         {content(width, panelHeight - (height ? height + 1 : 0), playing)}
-      </vertical>;
+      </vertical> };
     }
 
     return { columns, rows, open, panel };
@@ -321,13 +323,16 @@ export function interactive(mode: "home" | "new", fail: (err: Error) => void) {
       stop: () => app.stop(), parent: process.cwd(), initial: empty(), create,
       repo: mode === "home" ? discover() : undefined, startNew: mode === "new",
     }, onDispose);
-    return () => <vertical padding={{ horizontal: 1 }} flexWidth={100} flexHeight={100}>
-      {brand()}
-      <Panel color={violet} flexWidth={100} height={0} expand={{ height: true }}>
-        {ui.panel(Math.max(12, ui.columns.value - 6), ui.rows.value - 4)}
-      </Panel>
-      {keys([["Tab", "Move"], ["↑↓", "Choose"], ["Enter", "Select"], ["Ctrl+C", "Exit"]])}
-    </vertical>;
+    return () => {
+      const panel = ui.panel(Math.max(12, ui.columns.value - 6), ui.rows.value - 4, 0, true, true);
+      return <vertical padding={{ horizontal: 1 }} flexWidth={100} flexHeight={100}>
+        {!panel.branded && brand()}
+        <Panel color={violet} flexWidth={100} height={0} expand={{ height: true }}>
+          {panel.view}
+        </Panel>
+        {keys([["Tab", "Move"], ["↑↓", "Choose"], ["Enter", "Select"], ["Ctrl+C", "Exit"]])}
+      </vertical>;
+    };
   }, {});
   app.run(fail);
 }

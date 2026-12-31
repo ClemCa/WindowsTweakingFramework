@@ -37,24 +37,29 @@ internal sealed class ManagePluginsPlugin : Plugin
         var busy = Signal(false);
         refreshCli = () => { if (!busy.Value) { status.Value = management.Cli; feedback.Value = ""; } };
         var page = Settings.Page("core.cli", "CLI");
-        page.Widget("path", Row(
-            Column(Text("WTF command-line tool"),
-                Text(() => status.Value switch
+        page.Widget("path", Column(
+            Column(
+                Text("WTF command-line tool").Font(Chrome.Semibold).FontSize(15),
+                Text("Create, build and sign plugins from your terminal.").Color(Chrome.Muted).FontSize(13)
+            ).Gap(4).Width(Fill),
+            Row(
+                Text(() => feedback.Value.Length > 0 ? feedback.Value : status.Value switch
                 {
-                    CliStatus.Missing => "CLI not installed",
-                    CliStatus.Available => "Ready to add to your user PATH",
-                    _ => "On your user PATH"
-                }).FontSize(12).Color(Chrome.Muted)).Gap(4).Width(Fill),
-            Button(Text(() => busy.Value ? "Working…" : status.Value switch
-            {
-                CliStatus.Missing => "Download & add to PATH",
-                CliStatus.Available => "Add to PATH",
-                _ => "Refresh status"
-            }), () => _ = AddAsync()).ContentAlign(Alignment.Center).Width(204).Height(34))
-            .ContentAlign(Alignment.Left).Size(Fill), height: 72);
-        page.Widget("instructions", Text(() => feedback.Value.Length > 0 ? feedback.Value :
-            status.Value == CliStatus.OnPath ? "Open a new terminal and run wtf --version." :
-            "Use wtf to create, build and sign plugins.").Color(Chrome.Muted).Size(Fill), height: 48);
+                    CliStatus.Missing => "Not installed",
+                    CliStatus.Available => "Ready to add to your PATH",
+                    _ => "Run wtf --version in a new terminal."
+                }).FontSize(12).Color(() => feedback.Value.Length > 0 ? Chrome.Foreground : Chrome.Muted)
+                    .ContentAlign(Alignment.Left).Width(Fill),
+                Button(Text(() => busy.Value ? "Working…" : status.Value switch
+                {
+                    CliStatus.Missing => "Install CLI",
+                    CliStatus.Available => "Add to PATH",
+                    _ => "Refresh status"
+                }).Font(Chrome.Semibold).FontSize(13), () => _ = AddAsync())
+                    .Color(() => busy.Value || status.Value == CliStatus.OnPath ? Chrome.Tile : Chrome.Selected)
+                    .ContentAlign(Alignment.Center).Width(124).Height(34)
+            ).Gap(12).ContentAlign(Alignment.Left).Width(Fill)
+        ).Gap(14).ContentAlign(Alignment.Left).Size(Fill), height: 120);
 
         async Task AddAsync()
         {
@@ -62,7 +67,7 @@ internal sealed class ManagePluginsPlugin : Plugin
             refreshCli();
             if (status.Value == CliStatus.OnPath) return;
             busy.Value = true;
-            feedback.Value = "Confirm the change and wait for setup to finish.";
+            feedback.Value = "Confirm setup in the host window.";
             try { feedback.Value = await management.AddCliAsync(Stopping); }
             catch (OperationCanceledException) when (Stopping.IsCancellationRequested) { }
             catch (Exception) { feedback.Value = "CLI setup failed. Please try again."; }
