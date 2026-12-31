@@ -33,6 +33,21 @@ go run .
 
 Route `https://wtf-marketplace.clemcastuff.com` to the container. Register `https://wtf-marketplace.clemcastuff.com/auth/callback` as the exact redirect URI for the public ClemSSO client.
 
+Set **four project secrets**: `DB_URL`, `DB_TOKEN`, `CLEMSSO_CLIENT_ID` and `MARKETPLACE_CREDENTIALS_BASE64`. ClemPloy writes `/app/.env` and injects the environment. No file mount is needed with this configuration.
+
+Build `go build -o ca.exe ./cmd/ca` from `marketplace/`. On a protected offline machine, use these commands for a **new** marketplace:
+
+```powershell
+.\ca.exe init offline
+.\ca.exe issue offline private
+.\ca.exe pin private/pin.key
+.\ca.exe export private private/.env
+```
+
+For an existing deployment run only `export` with the original issuer directory containing `root.pem`, `issuer.pem`, `issuer.key` and `pin.key`, choosing a new output file. In **Projects → Secrets → Import from .env → From File**, select the exported `private/.env` and click **Import .env**. It merges one secret with the other three. Treat the export as a private key: Base64 is reversible. Keep `offline/root.key` off the server and back it up separately. Restrict access to the project and its builders, which also receive project secrets. The Dockerfile does not copy them into the image.
+
+Deploy a fresh container after changing secrets. The server validates configuration, certificates and Turso **before** listening. If ClemPloy reports `connection refused`, check the candidate's startup stderr for missing settings, invalid credentials or a database error. Success logs `Serving marketplace on ...:8080`; verify `GET /healthz` returns 200 and `/plugin/list` returns JSON. `/` is not a health endpoint.
+
 | Setting | Value |
 | --- | --- |
 | Dockerfile / build context | `marketplace/Dockerfile` / `marketplace` |
@@ -41,18 +56,19 @@ Route `https://wtf-marketplace.clemcastuff.com` to the container. Register `http
 | `CLEMSSO_CLIENT_ID` | Public client with `${MARKETPLACE_ORIGIN}/auth/callback` registered exactly |
 | `CLEMSSO_ORIGIN` | Defaults to `https://sso.clemcastuff.com` |
 | `MARKETPLACE_ADDR` | Container `:8080`; local `127.0.0.1:8081` |
-| `MARKETPLACE_CA` | Read-only secret directory: container `/run/secrets/marketplace`; local `private` |
-| `MARKETPLACE_PIN_KEY` | Defaults to `pin.key` under `MARKETPLACE_CA` |
+| `MARKETPLACE_CREDENTIALS_BASE64` | Single-line `ca export` value. Takes precedence over both file settings; invalid values stop startup. |
+| `MARKETPLACE_CA` | File alternative: read-only secret directory, container `/run/secrets/marketplace`; local `private` |
+| `MARKETPLACE_PIN_KEY` | File alternative: defaults to `pin.key` under `MARKETPLACE_CA` |
 | `DB_URL` | Turso database URL (`libsql://` or HTTPS, without credentials or query parameters) |
 | `DB_TOKEN` | Secret with read/write and schema creation access to that database |
 
 The service, CLI and TaskbarHost embed [origin.txt](origin.txt) at build time. To move domains, update that file and the ClemSSO callback, then rebuild. Existing clients can use `WTF_MARKETPLACE_URL` to select the new origin. CLI sessions are scoped to the origin, so users sign in again after a move.
 
-1. Build `./cmd/ca` for a protected **offline** machine. Run `ca init <root-dir>` there. Secure and back up `root.key` offline. Run `ca issue <root-dir> <new-issuer-dir>` there too. Transfer only `root.pem`, `issuer.pem` and `issuer.key` from the issuer directory to the server. The service refuses to load a directory containing `root.key`.
-2. Generate `ca pin <new-file>` once for this marketplace and mount the 32-byte PIN secret separately from the database. Restrict key access with OS permissions or ACLs. The container runs as UID/GID `10001:10001` and needs read access to the secrets and outbound HTTPS to Turso and ClemSSO. Configure `DB_URL` and `DB_TOKEN` as runtime settings. No writable data volume is required.
+1. If your platform supports read-only secret mounts, you can omit the Base64 setting and mount the four issuer directory files instead. The service refuses to load a directory containing `root.key`.
+2. Restrict access with OS permissions or ACLs. The container runs as UID/GID `10001:10001` and needs read access to the secrets and outbound HTTPS to Turso and ClemSSO. No writable data volume is required.
 3. Give users the **public** `root.pem` through a trusted distribution channel. Publish its fingerprint independently, e.g. `Get-FileHash -Algorithm SHA512 .\root.pem` over the exact distributed PEM file. Never derive trust from a downloaded plugin.
 4. Run one instance so in-memory browser challenges and CLI polls reach the same server. Terminate HTTPS at the proxy, forward `Authorization` and `Origin`, disable request/response buffering to disk and allow up to 512 MiB plus 256 KiB for uploads. Apply request rate limits, especially on login and upload routes. Exclude credentials, request bodies and OAuth callback query strings from proxy logs. Keep server time accurate.
-5. To rotate the issuer, run `ca issue` into a fresh directory using the same offline root, deploy the new issuer files and restart. Preserve `pin.key`. Existing signatures carry their own issuer certificate and continue to verify until expiry.
+5. To rotate the issuer, run `ca issue` into a fresh directory using the same offline root, copy the existing `pin.key` there and re-export the credentials or replace the mounted files. Redeploy. Existing signatures carry their own issuer certificate and continue to verify until expiry.
 
 ### Storage and recovery
 

@@ -11,6 +11,14 @@ namespace WindowsTweakingFramework.Tests;
 public class BindingTests
 {
     [Fact]
+    public async Task CancelledRegistrationDoesNotStartTheInstaller()
+    {
+        // Keep the 1.0.x named argument usable by existing callers.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            PluginLauncher.RegisterAsync(assemblyPath: "sample.dll", token: new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public async Task DisabledIdCanImmediatelyMoveToAnotherPath()
     {
         using var temp = new TemporaryDirectory();
@@ -42,7 +50,7 @@ public class BindingTests
     [Fact]
     public void ChecksApiBeforeCreatingPlugins()
     {
-        Assert.Equal("1.0.2", Framework.Version);
+        Assert.Equal("1.1.0", Framework.Version);
         Assert.Equal(Framework.Version, CoreRelease.Current.ToString(3));
         Assert.Equal(Framework.Version + ".0",
             System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Framework).Assembly.Location).FileVersion);

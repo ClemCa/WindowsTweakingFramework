@@ -7,13 +7,13 @@ namespace WindowsTweakingFramework.Hosting;
 /// <summary>Short-lived launcher. Registration always goes through the standard-user installer.</summary>
 public static class PluginLauncher
 {
-    public static async Task RegisterAsync(string pluginPath, string? hostPath = null, CancellationToken token = default)
+    public static async Task RegisterAsync(string assemblyPath, string? hostPath = null, CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
         hostPath ??= Path.Combine(AppContext.BaseDirectory, "TaskbarHost.exe");
         using var installer = Process.Start(new ProcessStartInfo(Path.GetFullPath(hostPath))
         {
-            ArgumentList = { "register", Path.GetFullPath(pluginPath) }, UseShellExecute = false, CreateNoWindow = true
+            ArgumentList = { "register", Path.GetFullPath(assemblyPath) }, UseShellExecute = false, CreateNoWindow = true
         }) ?? throw new InvalidOperationException("Could not start the plugin installer.");
         await installer.WaitForExitAsync(token).ConfigureAwait(false);
         if (installer.ExitCode != 0) throw new InvalidOperationException("Plugin installation declined or failed.");

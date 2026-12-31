@@ -176,11 +176,15 @@ func readPair(dir, name string) (*x509.Certificate, *mldsa.PrivateKey, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	cert, err := x509.ParseCertificate(der)
+	secret, err := readPEM(dir, name+".key", "PRIVATE KEY")
 	if err != nil {
 		return nil, nil, err
 	}
-	secret, err := readPEM(dir, name+".key", "PRIVATE KEY")
+	return parsePair(name, der, secret)
+}
+
+func parsePair(name string, der, secret []byte) (*x509.Certificate, *mldsa.PrivateKey, error) {
+	cert, err := x509.ParseCertificate(der)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -200,11 +204,15 @@ func Load(dir string, now time.Time) (*Authority, error) {
 	if err != nil {
 		return nil, err
 	}
-	root, err := x509.ParseCertificate(der)
+	issuer, key, err := readPair(dir, "issuer")
 	if err != nil {
 		return nil, err
 	}
-	issuer, key, err := readPair(dir, "issuer")
+	return authority(der, issuer, key, now)
+}
+
+func authority(der []byte, issuer *x509.Certificate, key *mldsa.PrivateKey, now time.Time) (*Authority, error) {
+	root, err := x509.ParseCertificate(der)
 	if err != nil {
 		return nil, err
 	}

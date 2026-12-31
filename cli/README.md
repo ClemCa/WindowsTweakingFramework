@@ -9,6 +9,7 @@ bun run wtf help
 bun run compile
 $env:Path = "$(Resolve-Path dist);$env:Path"
 cd $HOME
+wtf --version
 wtf
 ```
 

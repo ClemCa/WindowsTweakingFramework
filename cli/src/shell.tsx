@@ -18,7 +18,7 @@ export const help: Report = {
     ["wtf verify", "[file] · verify offline · --online to check revocation"],
     ["wtf publish", "[file] · publish a signed release with your PIN"],
     ["Account", "wtf pin · wtf keys · wtf revoke <fingerprint> · wtf logout"],
-    ["wtf help", "Show this help"],
+    ["wtf help", "Show this help · wtf --version for the CLI version"],
     ["", ""],
     ["Example", "wtf new --name Weather --id cleme.weather --language csharp --output dll --features widget,settings"],
     ["Outputs", "csharp (dll, exe), go (exe, dll), typescript (ts, mjs)"],

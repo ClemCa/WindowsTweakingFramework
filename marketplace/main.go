@@ -53,16 +53,26 @@ func settings() (config, error) {
 		origin:   cmp.Or(os.Getenv("MARKETPLACE_ORIGIN"), strings.TrimSpace(defaultOrigin)),
 		provider: cmp.Or(os.Getenv("CLEMSSO_ORIGIN"), "https://sso.clemcastuff.com"),
 	}
-	if c.clientID == "" || !originOK(c.origin) || !originOK(c.provider) {
-		return c, errors.New("set CLEMSSO_CLIENT_ID and valid HTTPS origins (HTTP allowed on loopback only)")
+	if strings.TrimSpace(c.clientID) == "" {
+		return c, errors.New("set CLEMSSO_CLIENT_ID to the public OAuth client ID")
+	}
+	if !originOK(c.origin) || !originOK(c.provider) {
+		return c, errors.New("set valid HTTPS origins (HTTP allowed on loopback only)")
 	}
 	if strings.HasPrefix(c.origin, "https:") && !strings.HasPrefix(c.provider, "https:") {
 		return c, errors.New("HTTPS marketplace requires HTTPS ClemSSO")
 	}
 	var err error
+	if value, ok := os.LookupEnv("MARKETPLACE_CREDENTIALS_BASE64"); ok {
+		c.ca, c.pepper, err = signing.DecodeCredentials(value, time.Now())
+		if err != nil {
+			return c, errors.New("invalid or expired MARKETPLACE_CREDENTIALS_BASE64; re-export with ca export")
+		}
+		return c, nil
+	}
 	c.ca, err = signing.Load(dir, time.Now())
 	if err != nil {
-		return c, fmt.Errorf("load issuer: %w", err)
+		return c, fmt.Errorf("set MARKETPLACE_CREDENTIALS_BASE64 or mount issuer files: %w", err)
 	}
 	c.pepper, err = os.ReadFile(cmp.Or(os.Getenv("MARKETPLACE_PIN_KEY"), filepath.Join(dir, "pin.key")))
 	if err != nil || len(c.pepper) != 32 {

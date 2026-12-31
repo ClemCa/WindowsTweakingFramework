@@ -4,7 +4,7 @@ package tweakingframework
 import "context"
 
 const ApiVersion = 1
-const SDKVersion = "1.0.2"
+const SDKVersion = "1.1.0"
 
 type AlignAxis int
 

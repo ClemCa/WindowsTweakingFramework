@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/joho/godotenv"
 	_ "modernc.org/sqlite"
 	"windows-tweaking-framework/marketplace/internal/signing"
 )
@@ -53,8 +54,42 @@ func TestCLIService(t *testing.T) {
 	if !strings.HasPrefix(os.Getenv("MARKETPLACE_ADDR"), "127.0.0.1:") {
 		t.Fatal("expected a loopback test server")
 	}
+	if err := godotenv.Load(); err != nil {
+		t.Fatal("could not load generated test .env")
+	}
 	if err := serve(testDB(t, ":memory:")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestProjectCredentials(t *testing.T) {
+	f := newFixture(t)
+	t.Setenv("CLEMSSO_CLIENT_ID", "test")
+	t.Setenv("CLEMSSO_ORIGIN", "https://login.example")
+	t.Setenv("MARKETPLACE_ORIGIN", testOrigin)
+	t.Setenv("MARKETPLACE_CA", filepath.Join(f.dir, "unmounted"))
+	value, err := f.ca.EncodeCredentials(f.pepper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MARKETPLACE_CREDENTIALS_BASE64", value)
+	cfg, err := settings()
+	if err != nil || !cfg.ca.Root.Equal(f.ca.Root) || !cfg.ca.Issuer.Equal(f.ca.Issuer) || !bytes.Equal(cfg.pepper, f.pepper) {
+		t.Fatal("project credentials did not preserve the marketplace identity")
+	}
+	if _, _, err := signing.DecodeCredentials(value, f.ca.Issuer.NotAfter); err == nil {
+		t.Fatal("accepted expired credentials")
+	}
+	if _, err := f.ca.EncodeCredentials(f.pepper[:31]); err == nil {
+		t.Fatal("exported short PIN secret")
+	}
+	t.Setenv("MARKETPLACE_CA", filepath.Join(f.dir, "issuer"))
+	for _, invalid := range []string{"", "do-not-log-this", value[:len(value)/2]} {
+		t.Setenv("MARKETPLACE_CREDENTIALS_BASE64", invalid)
+		if _, err := settings(); err == nil || !strings.Contains(err.Error(), "MARKETPLACE_CREDENTIALS_BASE64") ||
+			(invalid != "" && strings.Contains(err.Error(), invalid)) {
+			t.Fatal("invalid credentials must fail without disclosure or file fallback")
+		}
 	}
 }
 

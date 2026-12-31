@@ -16,6 +16,8 @@ Open **Settings → General → Start with Windows** and confirm the change. If 
 
 ## Install and update plugins
 
+**Upgrading from 1.0.x:** Unsigned plugins no longer start automatically. Install a signed release to restore a plugin at startup. For development, run `TaskbarHost.exe debug <file>` for a display plugin or `TaskbarHost.exe debug-desktop <file>` for a one-time desktop session.
+
 Marketplace uses `https://wtf-marketplace.clemcastuff.com` by default. Set `WTF_MARKETPLACE_URL` to use another origin.
 
 To install plugins, obtain the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Check its fingerprint independently. Keep it outside plugin folders in a location that low-integrity processes cannot change. Set its absolute path before starting the host:

@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 import { parseArgs } from "node:util";
+import { version } from "../../frameworks/ts/package.json";
 import { planBuild, create, discover, requiresDesktop, outputs } from "./project";
 import { interactive } from "./ui";
 import { buildInShell, help, printReport, projectReport } from "./shell";
@@ -35,6 +36,7 @@ async function main([command, ...args]: string[]) {
     return releaseCommand(command, args, !!hasTerminal);
   if (args.length) throw Error("Unexpected arguments. See wtf help.");
   switch (command) {
+    case "--version": return console.log(version);
     case "-h": case "--help": case "help": return printReport(help);
     case "info": {
       const repo = discover();

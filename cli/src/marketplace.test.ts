@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { version } from "../../frameworks/ts/package.json";
 import { Marketplace, Wallet } from "./marketplace";
 import { checkAuthor, create, discover, planBuild, type Project } from "./project";
 import { artifact, checkVersion, generateSecret, privateKey, publicKey, sha512, signRelease, trustedRoot, verifyRelease } from "./signing";
@@ -109,14 +110,14 @@ function cli(dir: string, cwd: string, url: string) {
 // network or account. Never trust a plugin folder's environment or preloads.
 function checkStandalone(dir: string, cwd: string, file: string) {
   const tool = join(dir, "wtf.exe");
-  run([process.execPath, "build", "--compile", "--no-compile-autoload-dotenv", "--no-compile-autoload-bunfig",
-    entry, "--outfile", tool], resolve(import.meta.dir, ".."));
+  run([process.execPath, "--no-env-file", "compile.ts", tool], resolve(import.meta.dir, ".."));
   const root = join(dir, "offline", "root.pem");
   const env = { ...process.env, HOME: dir, USERPROFILE: dir, WTF_MARKETPLACE_URL: undefined,
     WTF_MARKETPLACE_ROOT: undefined, WTF_ROOT: undefined };
   writeFileSync(join(cwd, ".env"), `WTF_MARKETPLACE_ROOT="${root.replaceAll("\\", "/")}"\n`);
   writeFileSync(join(cwd, "bunfig.toml"), 'preload = ["./unexpected.ts"]\n');
   writeFileSync(join(cwd, "unexpected.ts"), 'throw Error("unexpected checkout preload");\n');
+  expect(run([tool, "--version"], cwd).trim()).toBe(version);
   const withoutPin = Bun.spawnSync([tool, "verify", file], { cwd, env });
   expect(withoutPin.exitCode).toBe(1);
   expect(withoutPin.stderr.toString()).toContain("Set WTF_MARKETPLACE_ROOT");
@@ -230,6 +231,11 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
     run([ca, "init", rootDir], dir);
     run([ca, "issue", rootDir, issuerDir], dir);
     run([ca, "pin", join(issuerDir, "pin.key")], dir);
+    const app = join(dir, "app");
+    mkdirSync(app);
+    const secretFile = join(app, ".env");
+    run([ca, "export", issuerDir, secretFile], dir);
+    writeFileSync(secretFile, `# BEGIN CLEMPLOY PROJECT SECRETS\nCLEMSSO_CLIENT_ID=wtf-test\n${readFileSync(secretFile, "utf8")}# END CLEMPLOY PROJECT SECRETS\n`);
     const root = await trustedRoot(join(rootDir, "root.pem"));
     const market = new Marketplace(new Wallet(root), new AbortController().signal, "");
     expect(market.url).toBe(readFileSync(join(backend, "origin.txt"), "utf8").trim());
@@ -251,10 +257,10 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
       expect(await response.text()).toContain("authorized");
     };
     await reservation.stop(true);
-    const processHandle = Bun.spawn([server, "-test.run=^TestCLIService$"], { cwd: dir, env: { ...process.env, CLEMSSO_CLIENT_ID: "wtf-test",
+    const processHandle = Bun.spawn([server, "-test.run=^TestCLIService$"], { cwd: app, env: { ...process.env, CLEMSSO_CLIENT_ID: undefined,
       CLEMSSO_ORIGIN: sso.url.origin, MARKETPLACE_ORIGIN: url, MARKETPLACE_ADDR: new URL(url).host,
       DB_URL: undefined, DB_TOKEN: undefined, WTF_TEST_MARKET_SERVICE: "1",
-      MARKETPLACE_CA: issuerDir, MARKETPLACE_PIN_KEY: join(issuerDir, "pin.key"),
+      MARKETPLACE_CA: undefined, MARKETPLACE_PIN_KEY: undefined, MARKETPLACE_CREDENTIALS_BASE64: undefined,
     }, stderr: "pipe" });
     service = processHandle;
     const start = await processHandle.stderr.getReader().read();
