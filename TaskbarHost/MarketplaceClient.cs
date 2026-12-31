@@ -26,13 +26,20 @@ internal sealed class MarketplaceClient
     };
     private readonly HttpClient client;
     private readonly Uri origin;
+
+    // Local files stay offline unless the user configured a revocation endpoint.
+    // Browsing and installing from Marketplace always use an online client.
     internal static MarketplaceClient? Configured =>
         Environment.GetEnvironmentVariable("WTF_MARKETPLACE_URL") is { Length: > 0 } url ? new(url) : null;
-    internal static MarketplaceClient Required => Configured ??
-        throw new InvalidOperationException("Set WTF_MARKETPLACE_URL to your marketplace URL.");
+    internal static MarketplaceClient Required => Configured ?? new();
 
-    internal MarketplaceClient(string url, HttpClient? client = null)
+    internal MarketplaceClient(string? url = null, HttpClient? client = null)
     {
+        if (url == null)
+        {
+            using var reader = new StreamReader(typeof(MarketplaceClient).Assembly.GetManifestResourceStream("MarketplaceOrigin")!);
+            url = reader.ReadToEnd().Trim();
+        }
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.UserInfo != "" ||
             (uri.Scheme != "https" && !(uri.Scheme == "http" && uri.Host is "127.0.0.1" or "localhost" or "[::1]")) ||
             url != uri.GetLeftPart(UriPartial.Authority) && url != uri.GetLeftPart(UriPartial.Authority) + "/")

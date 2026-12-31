@@ -166,7 +166,8 @@ func (f *fixture) begin() device {
 		f.t.Fatal(err)
 	}
 	d.params = u.Query()
-	if !strings.HasPrefix(d.URL, f.provider+"/api/oauth/authorize?") || d.params.Get("code_challenge_method") != "S256" ||
+	if !strings.HasPrefix(d.URL, f.provider+"/api/oauth/authorize?") || d.params.Get("redirect_uri") != f.origin+"/auth/callback" ||
+		d.params.Get("code_challenge_method") != "S256" ||
 		d.params.Get("scope") != "openid" || d.params.Get("response_type") != "code" || len(d.Code) != 43 || len(d.User) != 8 ||
 		strings.Contains(d.URL, d.Code) || strings.Contains(d.URL, d.User) {
 		f.t.Fatal("wrong login URL or credentials")
@@ -349,8 +350,12 @@ func TestConfigurationBinding(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "pin.key"), c.pepper, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := settings(); err != nil {
-		t.Fatal(err)
+	if cfg, err := settings(); err != nil || cfg.origin != testOrigin {
+		t.Fatalf("marketplace origin override: %q, %v", cfg.origin, err)
+	}
+	t.Setenv("MARKETPLACE_ORIGIN", "")
+	if cfg, err := settings(); err != nil || cfg.origin != "https://wtf-marketplace.clemcastuff.com" {
+		t.Fatalf("default marketplace origin: %q, %v", cfg.origin, err)
 	}
 	t.Setenv("CLEMSSO_ORIGIN", "http://localhost")
 	if _, err := settings(); err == nil {

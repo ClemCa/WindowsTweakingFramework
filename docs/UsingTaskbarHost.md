@@ -16,11 +16,12 @@ Open **Settings → General → Start with Windows** and confirm the change. If 
 
 ## Install and update plugins
 
-Obtain the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Check its fingerprint independently. Keep it outside plugin folders in a location that low-integrity processes cannot change. Set these variables before starting the host, substituting your actual paths and origin:
+Marketplace uses `https://wtf-marketplace.clemcastuff.com` by default. Set `WTF_MARKETPLACE_URL` to use another origin.
+
+To install plugins, obtain the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Check its fingerprint independently. Keep it outside plugin folders in a location that low-integrity processes cannot change. Set its absolute path before starting the host:
 
 ```powershell
 $env:WTF_MARKETPLACE_ROOT = 'C:\Trusted\WTF\root.pem'
-$env:WTF_MARKETPLACE_URL = 'https://marketplace.example'
 & $hostExe
 ```
 
@@ -30,7 +31,7 @@ Open **Marketplace** from the tray, Quick Actions or **Manage Plugins**. Search 
 
 For a local [signed release](PluginSigning.md), run `& $hostExe register 'C:\Downloads\example.weather.exe'`. This works for a single `.dll`, `.exe` or bundled `.mjs`. A [C# bundle](ExecutablePlugins.md) also registers itself when run directly. For a downloaded EXE, use a trusted host’s `register` command to check the file before running any code in it. The CLI’s `wtf verify` also works without an installed host.
 
-Every installation checks the certificate chain, author’s delegation to this plugin ID, signature and file digest. With `WTF_MARKETPLACE_URL` set, the host also requires a successful revocation check. With only `WTF_MARKETPLACE_ROOT` set, local registration works offline and cannot detect revocations. The Marketplace browser needs both settings to install.
+Every installation checks the certificate chain, author’s delegation to this plugin ID, signature and file digest. Marketplace installs always check for revocation online. Local registration works offline by default and cannot detect revocations. To require an online check for local files too, explicitly set `WTF_MARKETPLACE_URL` to the marketplace origin.
 
 The host remembers both signing keys by plugin ID, even across renames, different download folders and disabled plugins. If a key changes, the warning shows the previous and new fingerprints for each changed key. Check these with the author before accepting. A downgrade or changed contents at the same version also requires confirmation. **Cancel** keeps the previous installation. [Desktop access](PrivilegeSeparation.md#desktop-plugins) requires separate approval for a new build.
 

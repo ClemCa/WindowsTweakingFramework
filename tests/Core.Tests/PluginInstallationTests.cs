@@ -262,7 +262,7 @@ public class PluginInstallationTests
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.Equal("https://marketplace.example/author/verify", request.RequestUri!.AbsoluteUri);
+            Assert.Equal("https://wtf-marketplace.clemcastuff.com/author/verify", request.RequestUri!.AbsoluteUri);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(json) });
         }
     }
@@ -281,7 +281,7 @@ public class PluginInstallationTests
             new { valid = true, author = "sample" } })
         {
             using var http = new HttpClient(new Reply(status));
-            var client = new MarketplaceClient("https://marketplace.example", http);
+            var client = new MarketplaceClient(client: http);
             await Assert.ThrowsAsync<UnauthorizedAccessException>(() => client.CheckAsync(release, default));
         }
     }

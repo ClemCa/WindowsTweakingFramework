@@ -2,6 +2,7 @@
 !Dockerfile
 !go.mod
 !go.sum
+!origin.txt
 !schema.sql
 !*.go
 !internal/

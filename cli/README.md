@@ -69,14 +69,15 @@ For development, use `TaskbarHost.exe debug <entry>` for a display DLL, Go EXE o
 
 ## Verify a download
 
-Get the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Confirm its fingerprint independently and keep the file outside plugin folders. Supply the absolute path and the marketplace's HTTPS origin in your shell:
+Get the public `root.pem` from your [marketplace operator](../marketplace/README.md) through a trusted channel. Confirm its fingerprint independently and keep the file outside plugin folders. Supply its absolute path in your shell:
 
 ```powershell
 $env:WTF_MARKETPLACE_ROOT = 'C:\Trusted\WTF\root.pem'
-$env:WTF_MARKETPLACE_URL = 'https://marketplace.example'
 wtf verify .\example.weather-1.0.0.exe
 wtf verify .\example.weather-1.0.0.exe --online
 ```
+
+Online commands use `https://wtf-marketplace.clemcastuff.com` by default. Set `WTF_MARKETPLACE_URL` to use a different marketplace origin.
 
 The first check works with just the root file, with no login, network, framework checkout or installed host. `--online` also checks the author key for revocation. Check the reported ID, author, version and permissions against what you expected. A valid signature authenticates the signed bytes; you still decide whether to run the code. TaskbarHost verifies signatures when installing through Marketplace, `register` or the bundled C# launcher and asks before accepting changes to either signing key.
 

@@ -3,6 +3,7 @@ import { createHash, generateKeyPairSync } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { Marketplace, Wallet } from "./marketplace";
 import { checkAuthor, create, discover, planBuild, type Project } from "./project";
 import { artifact, checkVersion, generateSecret, privateKey, publicKey, sha512, signRelease, trustedRoot, verifyRelease } from "./signing";
 
@@ -230,6 +231,8 @@ test("a real Go issuer accepts CLI signatures, and offline verification needs ju
     run([ca, "issue", rootDir, issuerDir], dir);
     run([ca, "pin", join(issuerDir, "pin.key")], dir);
     const root = await trustedRoot(join(rootDir, "root.pem"));
+    const market = new Marketplace(new Wallet(root), new AbortController().signal, "");
+    expect(market.url).toBe(readFileSync(join(backend, "origin.txt"), "utf8").trim());
     const cwd = create({ name: "Rain", id: "sample.rain", language: "typescript",
       desktop: false, output: "mjs", runtime: "bun", features: [] }, dir);
     const plan = planBuild(discover(cwd)!);

@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,11 @@ import (
 	"windows-tweaking-framework/marketplace/internal/signing"
 )
 
+// Shared at build time with TaskbarHost and the CLI.
+//
+//go:embed origin.txt
+var defaultOrigin string
+
 type config struct {
 	address, clientID, origin, provider string
 	ca                                  *signing.Authority
@@ -44,7 +50,7 @@ func settings() (config, error) {
 	c := config{
 		address:  cmp.Or(os.Getenv("MARKETPLACE_ADDR"), "127.0.0.1:8081"),
 		clientID: os.Getenv("CLEMSSO_CLIENT_ID"),
-		origin:   cmp.Or(os.Getenv("MARKETPLACE_ORIGIN"), "http://127.0.0.1:8081"),
+		origin:   cmp.Or(os.Getenv("MARKETPLACE_ORIGIN"), strings.TrimSpace(defaultOrigin)),
 		provider: cmp.Or(os.Getenv("CLEMSSO_ORIGIN"), "https://sso.clemcastuff.com"),
 	}
 	if c.clientID == "" || !originOK(c.origin) || !originOK(c.provider) {

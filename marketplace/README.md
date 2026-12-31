@@ -23,6 +23,7 @@ go run ./cmd/ca init offline
 go run ./cmd/ca issue offline private
 go run ./cmd/ca pin private/pin.key
 $env:CLEMSSO_CLIENT_ID = 'your-public-client-id'
+$env:MARKETPLACE_ORIGIN = 'http://127.0.0.1:8081'
 go run .
 ```
 
@@ -30,11 +31,13 @@ go run .
 
 ## Deploy with ClemPloy
 
+Route `https://wtf-marketplace.clemcastuff.com` to the container. Register `https://wtf-marketplace.clemcastuff.com/auth/callback` as the exact redirect URI for the public ClemSSO client.
+
 | Setting | Value |
 | --- | --- |
 | Dockerfile / build context | `marketplace/Dockerfile` / `marketplace` |
 | Container port / health check | `8080` behind HTTPS / `GET /healthz` |
-| `MARKETPLACE_ORIGIN` | Required for deployment: public HTTPS origin with no path or trailing slash |
+| `MARKETPLACE_ORIGIN` | Defaults to `https://wtf-marketplace.clemcastuff.com`. Override with an HTTPS origin without a path or trailing slash. |
 | `CLEMSSO_CLIENT_ID` | Public client with `${MARKETPLACE_ORIGIN}/auth/callback` registered exactly |
 | `CLEMSSO_ORIGIN` | Defaults to `https://sso.clemcastuff.com` |
 | `MARKETPLACE_ADDR` | Container `:8080`; local `127.0.0.1:8081` |
@@ -42,6 +45,8 @@ go run .
 | `MARKETPLACE_PIN_KEY` | Defaults to `pin.key` under `MARKETPLACE_CA` |
 | `DB_URL` | Turso database URL (`libsql://` or HTTPS, without credentials or query parameters) |
 | `DB_TOKEN` | Secret with read/write and schema creation access to that database |
+
+The service, CLI and TaskbarHost embed [origin.txt](origin.txt) at build time. To move domains, update that file and the ClemSSO callback, then rebuild. Existing clients can use `WTF_MARKETPLACE_URL` to select the new origin. CLI sessions are scoped to the origin, so users sign in again after a move.
 
 1. Build `./cmd/ca` for a protected **offline** machine. Run `ca init <root-dir>` there. Secure and back up `root.key` offline. Run `ca issue <root-dir> <new-issuer-dir>` there too. Transfer only `root.pem`, `issuer.pem` and `issuer.key` from the issuer directory to the server. The service refuses to load a directory containing `root.key`.
 2. Generate `ca pin <new-file>` once for this marketplace and mount the 32-byte PIN secret separately from the database. Restrict key access with OS permissions or ACLs. The container runs as UID/GID `10001:10001` and needs read access to the secrets and outbound HTTPS to Turso and ClemSSO. Configure `DB_URL` and `DB_TOKEN` as runtime settings. No writable data volume is required.

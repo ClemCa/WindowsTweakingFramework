@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import defaultOrigin from "../../marketplace/origin.txt" with { type: "text" };
 import { algorithm, checkChain, decode, enrollment, generateSecret, privateKey,
   publicKey, sha512, signRelease, type Chain, type verifyRelease } from "./signing";
 import { checkAuthor, type Project } from "./project";
@@ -109,7 +110,7 @@ export class Marketplace {
   readonly url: string;
   readonly #session: string;
   constructor(readonly wallet: Wallet, private readonly signal: AbortSignal, url = process.env.WTF_MARKETPLACE_URL) {
-    if (!url) throw Error("Set WTF_MARKETPLACE_URL to your marketplace's HTTPS origin.");
+    url ||= defaultOrigin.trim();
     this.url = origin(new URL(url));
     if (this.url !== url.replace(/\/$/, "")) throw Error("Use a marketplace origin without a path, query or fragment.");
     this.#session = `session:${sha512(this.url)}`;
