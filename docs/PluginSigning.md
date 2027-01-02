@@ -71,6 +71,12 @@ Append these bytes to the original file:
 
 The two LF bytes are part of the trailer. The trailer is bounded to 96 KiB, and the complete file to 512 MiB. It is an overlay on a Windows PE or a trailing comment in a module. A verifier rejects a second marker in the final 192 KiB, noncanonical base64 or JSON, missing fields and trailing data. The [Go service](../marketplace/internal/signing/release.go), [Bun CLI](../cli/src/signing.ts) and [host verifier](../TaskbarHost/PluginSignature.cs) share [an integration test](../cli/src/marketplace.test.ts).
 
+## Publishing
+
+The marketplace stages uploads privately. It verifies the certificate chain, delegation for the exact plugin ID, release signature and payload digest without running the plugin. These checks apply even when a publisher sends the file directly to the API.
+
+Before making a release available, the [publish transaction](../marketplace/publish.go) rechecks the session and one-time PIN approval. The signed plugin ID must be in the account’s namespace, and the verified author key must match an active key registered to that account. Both the embedded certificate and the registration must be unexpired. For example, Bob cannot publish Alice’s signed `alice.weather` with his own account. Alice can publish a file she signed offline before renewing the same key, while its original certificate is still valid.
+
 ## Installation and updates
 
 [TaskbarHost](UsingTaskbarHost.md#install-and-update-plugins) verifies a release before probing an independent executable, inspecting a managed declaration or loading a plugin. It checks the ID, name, API and permission against the plugin declaration. The signed version is authoritative. A C# bundle passes its original EXE to the installer; the installer extracts the entry assembly from the verified bytes. Marketplace and file installations use the same flow.

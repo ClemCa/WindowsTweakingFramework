@@ -111,7 +111,7 @@ A certificate record contains `id`, `keyType`, `key` (DER SubjectPublicKeyInfo),
 
 | Method and path | Request and result |
 | --- | --- |
-| `POST /plugin/publish` | PIN. Multipart form: `otc`, optional JSON `metadata` for a new listing, then `plugin` as the last part. The server streams, verifies and stores the signed file. Returns `201` and the release record. |
+| `POST /plugin/publish` | PIN. Multipart form: `otc`, optional JSON `metadata` for a new listing, then `plugin` as the last part. The server [verifies the file, namespace and signing key against the publishing account](../docs/PluginSigning.md#publishing). Returns `201` and the release record. |
 | `GET /plugin/list` | Public. Optional `filter`, `author`, `api`, `sort_by` (`name`, `id`, `rating`, `published_at`), `sort_order` (`asc`, `desc`), `page` (1-based), `per_page` (default 20, max 100). Returns `items`, `page`, `per_page`, `total`. |
 | `GET /plugin/get?id=example.weather` | Public. Latest available release, author, listing metadata and aggregate rating. Optional `version`. |
 | `GET /plugin/versions?id=example.weather` | Public. Available releases in descending numeric version order. |

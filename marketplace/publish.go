@@ -108,11 +108,18 @@ func (m *market) publish(w http.ResponseWriter, r *http.Request) error {
 }
 
 func (m *market) publishRelease(tx *queries, author string, item release, upload string, metadata *listingMetadata) error {
+	// The verifier checked the signed ID against the embedded certificate.
+	// Check the namespace against the session independently of the key lookup.
+	if !strings.HasPrefix(item.ID, author+".") {
+		return forbidden
+	}
 	cert, err := load[certificate](tx, keys, item.AuthorKey)
 	if err != nil && err != notFound {
 		return err
 	}
-	if err == notFound || cert.ID != author || cert.Revoked || !m.now().Before(item.Expires) {
+	now := m.now()
+	if err == notFound || cert.ID != author || cert.Revoked || signing.Fingerprint(cert.Key) != item.AuthorKey ||
+		!now.Before(cert.Expires) || !now.Before(item.Expires) {
 		return forbidden
 	}
 	l, err := tx.listing(item.ID)

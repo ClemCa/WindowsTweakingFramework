@@ -158,6 +158,50 @@ func (f *fixture) upload(s tokens, otc string, file []byte, metadata string, sta
 	return w.Body.Bytes()
 }
 
+func TestPublishBindsSignerToAccount(t *testing.T) {
+	f := newFixture(t)
+	alice := f.signin("alice")
+	key, _ := keypair(t)
+	c := f.certify(alice, "ada", key)
+	file := signedModule(t, c, key, "ada.weather", "1.0.0")
+	renewed := f.certify(alice, "ada", key)
+	otc := f.approval(alice, "/plugin/publish")
+
+	// Issue valid chains independently of the registry, as could happen if
+	// two marketplace databases shared a trust root.
+	issue := func(namespace string, signer *mldsa.PrivateKey) []byte {
+		t.Helper()
+		der, err := f.ca.Certify(namespace, signer.PublicKey(), f.clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		chain := certificate{Issuer: f.ca.Issuer.Raw, Certificate: der}
+		return signedModule(t, chain, signer, namespace+".weather", "1.1.0")
+	}
+	other, pub := keypair(t)
+	wrongKey := issue("ada", other)
+	f.upload(alice, otc, wrongKey, "", 403) // Unregistered key.
+	f.certify(f.signin("bob"), "adam", other)
+	f.upload(alice, otc, wrongKey, "", 403) // Registered to another account.
+	f.upload(alice, otc, issue("adam", key), "", 403)
+
+	// A mismatched key record must also fail closed.
+	if err := f.write(t.Context(), func(tx *queries) error {
+		return put(tx, keys, signing.Fingerprint(pub), c)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.upload(alice, otc, wrongKey, "", 403)
+	f.call("GET", "/plugin/download?id=adam.weather", "", nil, 404)
+	f.call("GET", "/plugin/download?id=ada.weather", "", nil, 404)
+	f.upload(alice, otc, file, "", 201) // Renewal preserves earlier signatures on this key.
+
+	// A separately issued certificate cannot extend the local registration.
+	f.clock = renewed.Expires
+	alice = f.signin("alice")
+	f.upload(alice, f.approval(alice, "/plugin/publish"), issue("ada", key), "", 403)
+}
+
 func TestPublishingAndCatalog(t *testing.T) {
 	f := newFixture(t)
 	a, b := f.signin("alice"), f.signin("bob")
